@@ -1,6 +1,7 @@
 // Plain JavaScript (not .ts): Next would otherwise compile this file on every start, which takes
 // ~10s here because Windows blocks the native compiler and Next falls back to WebAssembly.
 /** @type {import("next").NextConfig} */
+logs
 const nextConfig = {
   images: {
     remotePatterns: [
