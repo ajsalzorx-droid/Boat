@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Gamepad2, Fish, Phone, MessageCircle, RefreshCw, Receipt, Check, Clock, BellRing, Trash2, Tablet } from "lucide-react";
-import { applyGameClaim, deleteGameClaim, getGameTablet, switchGameTablet, type GameClaimFilter, type GameClaimRow } from "../actions";
+import { Gamepad2, Fish, Phone, MessageCircle, RefreshCw, Receipt, Check, Clock, BellRing, Trash2, Tablet, Gift } from "lucide-react";
+import { applyGameClaim, deleteGameClaim, getGameTablet, switchGameTablet, type AppliedClaim, type GameClaimFilter, type GameClaimRow } from "../actions";
 import { actionFailed, confirmDialog } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
@@ -11,6 +12,8 @@ import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { formatPrice } from "@/lib/offers";
 import { CLAIM_CHANCES, formatPercent, RULES } from "@/lib/game-claims";
+import { SkeletonCards } from "../Skeleton";
+import { dubaiDateTime } from "@/lib/deliveries";
 
 // Catbo Racing played for a discount (src/lib/game-claims.ts). At the till: search the customer's
 // code (or phone number), enter the bill number and amount, and apply the discount: once per claim.
@@ -36,7 +39,18 @@ type ClaimsData = {
   offersCount: number;
 };
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) => dubaiDateTime(iso); // Dubai time, like every time in the admin
+
+// A claim notification (the bell, /admin/game-claims?code=...): that customer's card is searched
+// for, with the bill number they typed already in it. In <Suspense>: it reads the URL
+function OpenClaimFromLink({ onCode }: { onCode: (code: string) => void }) {
+  const code = useSearchParams().get("code")?.toUpperCase().replace(/[^A-Z0-9]/g, "") ?? "";
+  useEffect(() => {
+    if (code) onCode(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per code linked
+  }, [code]);
+  return null;
+}
 
 export default function AdminGameClaimsPage() {
   const [filter, setFilter] = useState<GameClaimFilter>("ready");
@@ -109,13 +123,22 @@ export default function AdminGameClaimsPage() {
     setPage(0);
   };
 
-  const applied = (row: GameClaimRow) => {
-    setNotice(`Applied: ${formatPercent(row.percent)}% off bill ${row.bill_no} for ${row.name}, AED ${formatPrice(row.discount_amount ?? 0)} discount.`);
+  const applied = ({ row, whatsapp, whatsappError }: AppliedClaim) => {
+    const sent =
+      whatsapp === "sent"
+        ? " The customer got an \"offer claimed\" message on WhatsApp."
+        : whatsapp === "failed"
+          ? ` The WhatsApp message could not be sent (${whatsappError ?? "error"}).`
+          : "";
+    setNotice(`Applied: ${formatPercent(row.percent)}% off bill ${row.bill_no} for ${row.name}, AED ${formatPrice(row.discount_amount ?? 0)} discount.${sent}`);
     reload();
   };
 
   return (
     <div className="space-y-6">
+      <Suspense fallback={null}>
+        <OpenClaimFromLink onCode={s.setSearch} />
+      </Suspense>
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Game Claims</h1>
@@ -191,7 +214,7 @@ export default function AdminGameClaimsPage() {
       )}
 
       {list.loading ? (
-        <p className="p-10 text-center text-gray-400 bg-white rounded-xl border border-gray-100">Loading claims...</p>
+        <SkeletonCards count={6} lines={2} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6" label="Loading claims" />
       ) : claims.length === 0 ? (
         <div className={`p-10 text-center bg-white rounded-xl border border-gray-100 transition-opacity duration-150 ${busy ? "opacity-60" : ""}`}>
           <Gamepad2 size={40} className="mx-auto mb-3 text-gray-300" />
@@ -201,7 +224,8 @@ export default function AdminGameClaimsPage() {
         // The old cards stay (dimmed) until the new results arrive: no blank flash while typing
         <div aria-busy={busy} className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6 transition-opacity duration-150 ${busy ? "opacity-60" : ""}`}>
           {claims.map((c) => (
-            <ClaimCard key={c.id} claim={c} onApplied={applied} onDeleted={reload} />
+            // (keyed by the claim request too: a bill number that arrives later is filled in)
+            <ClaimCard key={`${c.id}:${c.redeem_requested_at ?? ""}`} claim={c} onApplied={applied} onDeleted={reload} />
           ))}
         </div>
       )}
@@ -217,10 +241,12 @@ function ClaimCard({
   onDeleted,
 }: {
   claim: GameClaimRow;
-  onApplied: (row: GameClaimRow) => void;
+  onApplied: (res: AppliedClaim) => void;
   onDeleted: () => void;
 }) {
-  const [billNo, setBillNo] = useState("");
+  // The customer claimed it on Play & Win: their bill number is filled in
+  const [billNo, setBillNo] = useState(c.redeem_bill_no ?? "");
+  const claiming = c.status === "open" && !!c.redeem_requested_at;
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -264,12 +290,21 @@ function ClaimCard({
     const res = await applyGameClaim(c.id, billNo, bill);
     setSaving(false);
     if (actionFailed(res) || !res.ok || !res.data) return;
-    toast(`Discount applied to bill ${billNo}`);
+    toast(`Discount applied to bill ${billNo}${res.data.whatsapp === "sent" ? ". WhatsApp sent to the customer" : ""}`);
     onApplied(res.data);
   };
 
   return (
-    <article className={`bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col ${c.status !== "open" ? "opacity-75" : ""}`}>
+    <article className={`bg-white rounded-xl shadow-sm border overflow-hidden flex flex-col ${claiming ? "border-[#C49A3C] ring-2 ring-[#C49A3C]/30" : "border-gray-100"} ${c.status !== "open" ? "opacity-75" : ""}`}>
+      {/* The customer pressed "Claim" on Play & Win: waiting at the till */}
+      {claiming && (
+        <p role="status" className="flex items-center gap-2 bg-[#C49A3C]/15 px-4 py-2.5 text-[13px] text-[#6f5418]">
+          <Gift size={15} className="shrink-0 animate-pulse" />
+          <span>
+            <b>Claiming now</b> on bill <b>{c.redeem_bill_no}</b> · {when(c.redeem_requested_at!)}. Enter the bill amount below.
+          </span>
+        </p>
+      )}
       <div className="p-4 md:p-5 border-b border-gray-100 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">Claim code</p>
@@ -350,7 +385,7 @@ function ClaimCard({
             </label>
             <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
               Bill (AED)
-              <input value={amount} onChange={(e) => setAmount(e.target.value)} required type="number" min="0.01" step="0.01" inputMode="decimal" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 text-navy text-sm normal-case font-normal tracking-normal" />
+              <input autoFocus={claiming} value={amount} onChange={(e) => setAmount(e.target.value)} required type="number" min="0.01" step="0.01" inputMode="decimal" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 text-navy text-sm normal-case font-normal tracking-normal" />
             </label>
           </div>
           {/* What the customer pays once the discount is taken off, shown while the bill is typed */}

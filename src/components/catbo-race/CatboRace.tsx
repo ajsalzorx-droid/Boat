@@ -8,11 +8,12 @@ import type { Race, RaceState } from "./race";
 import { CAUSES } from "./sim";
 import { checkNumberToday, claimHeartbeat, devGameCode, getClaim, keepClaimScore, leaveClaim, onGameTablet, startClaimChance, submitClaimScore, verifyClaimCode } from "./claims";
 import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
-import { AWAY_ENDED_TEXT, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, RULES, type ClaimView, type PlayerSpot } from "@/lib/game-claims";
+import { AWAY_ENDED_TEXT, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
 import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
 import { WhatsAppQr } from "./WhatsAppQr";
 import { Buoy, Dolphin, ElectricEel, Gull, Jelly, Octopus } from "./GuideArt";
+import { dubaiDateTime } from "@/lib/deliveries";
 
 // The Catbo Racing popup, opened from the Play button or the peeking cat (FloatingActions.tsx, CatFishGrab.tsx). It is
 // loaded only then, with the game (race.ts) and its pictures (/public/race), so the pages carry
@@ -34,13 +35,34 @@ const TABLET_IDLE_MS = 180_000; // the restaurant's tablet, left alone this long
 const RESEND_WAIT_S = 30; // before "Resend code" can be used again
 const HEARTBEAT_MS = 30_000; // a discount claim checks in this often while the game is on screen (claims.ts)
 
-const readStoredClaim = () => {
+// Away from the game longer than this (another page, closed, the screen off): this device forgets
+// the claim, so the game opens with just Play free and Play for a discount (no "Continue as ...").
+// The discount stays with the phone number: a new WhatsApp code brings it back
+const AWAY_FORGET_MS = CLAIM_AWAY_MINUTES * 60_000;
+const readStoredRecord = () => {
   try {
     const v = JSON.parse(localStorage.getItem(CLAIM_KEY) || "null");
-    return v && v.day === dubaiNow().date && typeof v.id === "string" ? (v.id as string) : null;
+    return v && v.day === dubaiNow().date && typeof v.id === "string" ? (v as { id: string; day: string; seen?: number }) : null;
   } catch {
     return null;
   }
+};
+const awayTooLong = (seen?: number) => typeof seen === "number" && Date.now() - seen > AWAY_FORGET_MS;
+const readStoredClaim = () => {
+  const v = readStoredRecord();
+  if (v && awayTooLong(v.seen)) {
+    forgetClaim();
+    return null;
+  }
+  return v ? v.id : null;
+};
+// The game is on screen now: the remembered claim's "last seen" moves on
+const touchClaim = () => {
+  const v = readStoredRecord();
+  if (!v) return;
+  try {
+    localStorage.setItem(CLAIM_KEY, JSON.stringify({ ...v, seen: Date.now() }));
+  } catch {}
 };
 // A server call that takes too long (a bad connection) stops being waited for: the customer sees a
 // message and can try again, instead of a button spinning for a minute
@@ -77,7 +99,13 @@ const locate = () =>
 
 const storeClaim = (id: string) => {
   try {
-    localStorage.setItem(CLAIM_KEY, JSON.stringify({ id, day: dubaiNow().date }));
+    localStorage.setItem(CLAIM_KEY, JSON.stringify({ id, day: dubaiNow().date, seen: Date.now() }));
+  } catch {}
+};
+const rememberReward = (c: ClaimView) => {
+  try {
+    const reward: StoredReward = { code: c.code, name: firstName(c.name), percent: c.percent, expiresAt: c.expiresAt };
+    localStorage.setItem(REWARD_KEY, JSON.stringify(reward));
   } catch {}
 };
 // For buttons: short enough to fit
@@ -170,6 +198,40 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       beat(); // the game is closed (or the claim is done here)
     };
   }, [liveClaim]);
+
+  // A discount won (the races are over, with a discount): kept for Play & Win's "Claim" button
+  // (src/app/play-win/ClaimReward.tsx), apart from the claim itself, which is forgotten after
+  // AWAY_FORGET_MS
+  useEffect(() => {
+    // (as soon as there is a discount, races left or not: claiming ends the races, the best counts)
+    if (claim && claim.percent > 0 && claim.status === "open") rememberReward(claim);
+  }, [claim]);
+
+  // While a claim is remembered here: its "last seen" moves on while the game is on screen, and is
+  // kept when the game is hidden or closed. Back after AWAY_FORGET_MS (the game stayed open in a
+  // background tab): forgotten here too, and the game is back to its first choice
+  const hasClaim = !!claim;
+  useEffect(() => {
+    if (!hasClaim) return;
+    touchClaim();
+    const timer = setInterval(() => document.visibilityState === "visible" && touchClaim(), HEARTBEAT_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") return touchClaim();
+      const v = readStoredRecord();
+      if (v && !awayTooLong(v.seen)) return touchClaim();
+      forgetClaim();
+      setClaim(null);
+      setPendingChance(null);
+      setError(null);
+      setMode((m) => (m === "claim" || m === "register" ? "choose" : m));
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      touchClaim(); // the game is closed (or another page): away from now
+    };
+  }, [hasClaim]);
 
   // Hooked an electric eel: the race-over card waits ZAP_MS, so Catbo's shock (race.ts) is seen
   // first. Keyed by the race's end, so each race's eel gets its moment
@@ -1061,7 +1123,7 @@ function ClaimCard({
   const saving = busy && raceOver && c.scores.length < c.chancesUsed;
   const best = c.scores.reduce<RaceScore | null>((b, r) => (!b || r.fish > b.fish ? r : b), null);
   const latest = c.scores[c.scores.length - 1];
-  const valid = new Date(c.expiresAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const valid = dubaiDateTime(c.expiresAt); // Dubai time, the restaurant's clock
 
   // a race's score, as a line: "Race 1 · 12 fish · 3% off"
   const scoreLine = (r: RaceScore) => (
@@ -1178,6 +1240,13 @@ function ClaimCard({
                   <p className="text-navy/75 text-[13px] mb-1">Show this code when you pay:</p>
                   <p className="font-mono text-[28px] sm:text-[34px] font-bold tracking-[4px] sm:tracking-[6px] text-navy bg-white rounded-xl py-2 mb-1 select-all">{c.code}</p>
                   <p className="text-navy/60 text-[12px]">Valid until {valid} · one discount per bill: in a group, use one person&rsquo;s code</p>
+                  {/* Play & Win's Claim form, with this code already filled in (src/app/play-win/ClaimReward.tsx) */}
+                  <a
+                    href={`/play-win?code=${encodeURIComponent(c.code)}#claim`}
+                    className="mt-3 inline-flex items-center justify-center gap-2 rounded-full bg-[#C49A3C] px-6 py-2.5 text-[12px] font-bold uppercase tracking-[2px] text-navy no-underline transition-colors hover:bg-navy hover:text-[#C49A3C]"
+                  >
+                    <Gift size={15} aria-hidden /> Claim on your bill
+                  </a>
                 </>
               ) : (
                 <p className="text-navy text-[14px]">No discount this time. Come back tomorrow for new races!</p>

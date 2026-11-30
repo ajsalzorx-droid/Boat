@@ -77,7 +77,7 @@ export default function BlogArticle({ post, date, dateTime, readTime, url, more 
                 </Link>
               )}
             </nav>
-            <h1 className="font-playfair text-[clamp(30px,4.4vw,56px)] font-bold leading-[1.1] text-balance break-words">
+            <h1 className="font-playfair text-[clamp(24px,4.4vw,56px)] font-bold leading-[1.1] text-balance break-words">
               {post.title || <span className="text-white/30">Untitled</span>}
             </h1>
             {post.description && <p className="mt-4 md:mt-6 max-w-2xl text-[16px] md:text-[18px] leading-relaxed text-white/75">{post.description}</p>}

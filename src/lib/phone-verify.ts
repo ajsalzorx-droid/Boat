@@ -58,3 +58,11 @@ export async function rememberPhone(phone: string) {
     maxAge: REMEMBER_MS / 1000,
   })
 }
+
+// "Use another number" (My Orders): this device forgets the number it proved
+export async function forgetPhone() {
+  const jar = await cookies()
+  const token = jar.get(PHONE_COOKIE)?.value
+  if (token) await (await verifiedPhones()).deleteOne({ _id: tokenHash(token) })
+  jar.delete(PHONE_COOKIE)
+}

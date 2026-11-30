@@ -1,18 +1,26 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { cancelOrder as cancelOrderAction, completeOrder as completeOrderAction, clearPendingOrders, deleteOrder as deleteOrderAction, listOrders, type OrderFilter } from "./actions";
-import { actionFailed, confirmDialog } from "./client-helpers";
+import { useState } from "react";
+import { cancelOrder as cancelOrderAction, completeOrder as completeOrderAction, clearPendingOrders, deleteOrder as deleteOrderAction, moveToKitchen, notifyCookingStarted, type OrderFilter } from "./actions";
+import SearchBox from "./SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
+import type { KitchenInfo, KitchenItem } from "@/lib/kitchen";
+import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason } from "./client-helpers";
 import { toast } from "./Toaster";
 import Pagination from "./Pagination";
 import BookingOrders from "./BookingOrders";
-import { ChefHat, MapPin, Truck, TrendingUp, Utensils, DollarSign, Clock, Check, AlertCircle, RefreshCw, BellOff, ChevronDown, ChevronUp, User, Phone, Trash2, X, CalendarDays } from "lucide-react";
+import LocationMap from "./LocationMap";
+import { ChefHat, MapPin, Truck, TrendingUp, Utensils, DollarSign, Clock, Check, AlertCircle, RefreshCw, BellOff, User, Phone, ChevronDown, Trash2, X, CalendarDays, Flame, Send, CookingPot } from "lucide-react";
+import DishChoiceNote from "@/components/DishChoiceNote";
 import { motion, AnimatePresence } from "framer-motion";
-import { cookingLabel, dubaiClock } from "@/lib/deliveries";
+import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
+import { SkeletonCards } from "./Skeleton";
 
 
 // Orders per page (2 rows of 4 on wide screens)
 const ORDERS_PAGE_SIZE = 8;
+// Dishes shown on a card before "+N more"
+const COMPACT_ITEMS = 3;
 
 // true = the live feed shows the website orders (All / Pending / Completed / Cancelled, with
 // Complete, Cancel and Delete on each order) next to the table bookings; false = bookings only
@@ -20,13 +28,14 @@ const MENU_ORDERS_FEED = true;
 
 // The tabs: orders by status, and the upcoming table bookings (with their pre-ordered food)
 type Tab = OrderFilter | "bookings";
-const FILTERS: { value: Tab; label: string }[] = [
+// short: the label on phones, where the tabs are a 2-column grid
+const FILTERS: { value: Tab; label: string; short?: string }[] = [
   { value: "all", label: "All" },
   { value: "pending", label: "Pending" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
   { value: "delivery", label: "Delivery" },
-  { value: "bookings", label: "Table Bookings" },
+  { value: "bookings", label: "Table Bookings", short: "Bookings" },
 ];
 
 const LIST_TITLE: Record<Tab, string> = { all: "All Orders", pending: "Active Orders", completed: "Completed Orders", cancelled: "Cancelled Orders", delivery: "Delivery Orders", bookings: "Table Bookings" };
@@ -41,14 +50,23 @@ const EMPTY_TEXT: Record<OrderFilter, string> = {
 // How often the live feed checks for new orders
 const ORDER_POLL_MS = 5000;
 
+type OrdersData = {
+  orders: Order[];
+  total: number;
+  counts: { all: number; pending: number; completed: number; cancelled: number; delivery: number };
+  bookings: number;
+  revenue: number;
+};
+
 interface Order {
   id: string;
   table: string;
   name?: string | null; // who ordered (orders from before this have none)
   phone?: string | null;
-  items: { name: string; quantity: number }[];
+  items: KitchenItem[]; // with the dish photo, when the menu has one
   total: number;
   timestamp: string;
+  kitchen?: KitchenInfo | null; // once moved to the kitchen: waiting, cooking (by whom), done
   status: 'pending' | 'completed' | 'cancelled';
   source?: 'booking' | 'delivery' | null; // a confirmed booking's pre-order, or a delivery
   booking_date?: string | null;
@@ -61,84 +79,86 @@ interface Order {
 }
 
 export default function AdminDashboard() {
-  const [stats, setStats] = useState({
-    totalOrders: 0,
-    revenue: 0,
-    pendingOrdersCount: 0,
+  // Which orders and which page (0-based) are shown
+  const [view, setView] = useState<{ filter: Tab; page: number }>({ filter: MENU_ORDERS_FEED ? "pending" : "bookings", page: 0 });
+  // Refresh on the bookings feed: a new key reloads it
+  const [bookingsKey, setBookingsKey] = useState(0);
+  // Search on the server (name, phone, table, address, dish, order number), for the orders and the
+  // Table Bookings tab: debounced, and an older request is aborted when a newer one starts
+  // (src/app/admin/use-admin-list.ts). A new search starts on page 1.
+  const s = useDebouncedSearch(() => setView((v) => ({ ...v, page: 0 })));
+  const onBookings = view.filter === "bookings"; // that tab lists itself (BookingOrders): only the totals here
+  const url = `/api/admin/orders?${new URLSearchParams({
+    page: String(onBookings ? 0 : view.page),
+    size: String(ORDERS_PAGE_SIZE),
+    filter: onBookings ? "pending" : view.filter,
+    q: onBookings ? "" : s.query,
+  })}`;
+  // Live feed: checks for new orders every few seconds (and right away when the tab is shown again)
+  const f = useAbortableFetch<OrdersData>(url, {
+    pollMs: ORDER_POLL_MS,
+    // This page has emptied (e.g. orders completed): go to the last page that still has orders
+    onData: ({ orders, total }) => {
+      if (!onBookings && orders.length === 0 && total > 0 && view.page > 0) {
+        setView((v) => ({ ...v, page: Math.ceil(total / ORDERS_PAGE_SIZE) - 1 }));
+        return false;
+      }
+    },
   });
+  const orders = f.data?.orders ?? [];
+  const listTotal = f.data?.total ?? 0;
+  const counts = { ...(f.data?.counts ?? { all: 0, pending: 0, completed: 0, cancelled: 0, delivery: 0 }), bookings: f.data?.bookings ?? 0 };
+  const stats = { totalOrders: counts.all, revenue: f.data?.revenue ?? 0, pendingOrdersCount: counts.pending };
+  // Loaded once; another tab shows its last rows only until its own arrive
+  const loaded = !f.loading && !f.changing;
+  const loadData = f.reload;
 
-  const [orders, setOrders] = useState<Order[]>([]);
-  // Order ids whose ordered items are open ("View Order Items")
-  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
+  const show = (filter: Tab, page: number) => setView({ filter, page });
 
-  const toggleExpanded = (id: string) => {
-    setExpandedOrders((prev) => {
+  const completeOrder = async (id: string) => {
+    if (actionFailed(await completeOrderAction(id))) return;
+    toast("Order marked as completed");
+    loadData();
+  };
+
+  // Which cards are open ("View more")
+  const [openMore, setOpenMore] = useState<Set<string>>(new Set());
+  const toggleMore = (id: string) =>
+    setOpenMore((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
 
-  // Which orders and which page (0-based) are shown. The ref lets the polling timer load them.
-  const [view, setView] = useState<{ filter: Tab; page: number }>({ filter: MENU_ORDERS_FEED ? "pending" : "bookings", page: 0 });
-  // Refresh on the bookings feed: a new key reloads it
-  const [bookingsKey, setBookingsKey] = useState(0);
-  const viewRef = useRef(view);
-  const [counts, setCounts] = useState({ all: 0, pending: 0, completed: 0, cancelled: 0, delivery: 0, bookings: 0 });
-  const [listTotal, setListTotal] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-
-  const loadData = async () => {
-    const requested = viewRef.current;
-    const onBookings = requested.filter === "bookings"; // that tab lists itself (BookingOrders): only the counts here
-    const res = await listOrders(onBookings ? 0 : requested.page, ORDERS_PAGE_SIZE, onBookings ? "pending" : (requested.filter as OrderFilter));
-    if (requested !== viewRef.current) return; // another filter or page was opened meanwhile
-    if (!res.ok) {
-      // Logged out: back to login. Other errors (e.g. offline): keep showing the last data
-      if (res.status === 401) actionFailed(res);
-      return;
-    }
-    const { orders: rows, total, counts, revenue, bookings } = res.data!;
-    setStats({ totalOrders: counts.all, revenue, pendingOrdersCount: counts.pending });
-    setCounts({ ...counts, bookings });
-    if (onBookings) return;
-    // This page has emptied (e.g. orders completed): go to the last page that still has orders
-    if (rows.length === 0 && total > 0 && requested.page > 0) {
-      show(requested.filter, Math.ceil(total / ORDERS_PAGE_SIZE) - 1);
-      return;
-    }
-    setListTotal(total);
-    setOrders(rows);
-    setLoaded(true);
-  };
-
-  const show = (filter: Tab, page: number) => {
-    viewRef.current = { filter, page };
-    setView(viewRef.current);
-    if (filter !== view.filter) setLoaded(false);
+  // "Move to kitchen": the kitchen screen shows it, waiting for a chef
+  const [sending, setSending] = useState<string | null>(null);
+  const sendToKitchen = async (order: Order) => {
+    setSending(order.id);
+    const res = await moveToKitchen(order.id);
+    setSending(null);
+    if (actionFailed(res)) return;
+    toast(`${order.name ? `${order.name}'s order` : "The order"} is in the kitchen`);
     loadData();
   };
 
-  // Live feed: check for new orders every few seconds (and right away when the tab is shown again)
-  useEffect(() => {
-    loadData();
-    const timer = setInterval(() => {
-      if (!document.hidden) loadData();
-    }, ORDER_POLL_MS);
-    const onVisible = () => {
-      if (!document.hidden) loadData();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-
-  const completeOrder = async (id: string) => {
-    if (actionFailed(await completeOrderAction(id))) return;
-    toast("Order marked as completed");
+  // "Tell the customer": WhatsApp that the chef has started (only once the kitchen pressed Start)
+  const tellCustomer = async (order: Order) => {
+    // The time it will take (from the list) and a short note go in the message
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${order.name || "the customer"} cooking has started?`,
+      text: `${order.name || "The customer"} (${order.phone}) gets a WhatsApp message that the chef has started preparing their order, with the time below.`,
+      confirmText: "Send WhatsApp",
+      timeLabel: "Ready in",
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setSending(order.id);
+    const res = await notifyCookingStarted(order.id, picked.minutes, picked.note);
+    setSending(null);
+    if (actionFailed(res)) return;
+    toast("Message sent on WhatsApp");
     loadData();
   };
 
@@ -156,16 +176,19 @@ export default function AdminDashboard() {
   };
 
   const cancelOrder = async (order: Order) => {
-    const ok = await confirmDialog({
+    // An optional reason: it goes in the WhatsApp message the customer gets (when they gave a number)
+    const reason = await cancelWithReason({
       title: "Cancel this order?",
-      text: `${order.name ? `${order.name}'s order` : "This order"} (AED ${order.total}) will leave the kitchen screen and won't count in revenue. You can delete it afterwards.`,
+      text: `${order.name ? `${order.name}'s order` : "This order"} (AED ${order.total}) will leave the kitchen screen and won't count in revenue.${order.phone ? " The customer gets a WhatsApp message." : ""}`,
       confirmText: "Yes, cancel order",
-      cancelText: "Keep order",
-      danger: true,
     });
-    if (!ok) return;
-    if (actionFailed(await cancelOrderAction(order.id))) return;
+    if (reason === null) return;
+    const res = await cancelOrderAction(order.id, reason);
+    if (actionFailed(res)) return;
+    const wa = res.ok ? res.data : undefined;
     toast("Order cancelled");
+    if (wa?.whatsapp === "sent") toast(`${order.name || "The customer"} was told on WhatsApp`);
+    else if (wa?.whatsapp === "failed") toast(`Cancelled, but the WhatsApp message was not sent: ${wa.error}`, "error");
     loadData();
   };
 
@@ -234,55 +257,76 @@ export default function AdminDashboard() {
             <h3 className="text-xl md:text-2xl font-playfair font-bold text-navy whitespace-nowrap">{LIST_TITLE[view.filter]}</h3>
           </div>
 
-          <div className="flex items-center gap-3 md:gap-4 w-full md:w-auto">
+          <div className="grid grid-cols-2 md:flex items-center gap-2 sm:gap-3 md:gap-4 w-full md:w-auto">
             <button
               onClick={() => {
                 loadData();
                 if (view.filter === "bookings") setBookingsKey((k) => k + 1);
               }}
-              className="flex-1 md:flex-none flex items-center justify-center gap-2 whitespace-nowrap bg-gray-50 hover:bg-gray-100 text-gray-600 px-4 py-2.5 md:py-2 rounded-lg transition-all"
+              className="min-w-0 flex items-center justify-center gap-2 whitespace-nowrap bg-gray-50 hover:bg-gray-100 text-gray-600 px-3 md:px-4 py-2.5 md:py-2 rounded-lg transition-all"
             >
-              <RefreshCw size={16} />
-              <span className="text-xs font-bold uppercase tracking-wider">Refresh</span>
+              <RefreshCw size={16} className="shrink-0" />
+              <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wide sm:tracking-wider">Refresh</span>
             </button>
             {MENU_ORDERS_FEED && <button
               onClick={clearAll}
-              className="flex-1 md:flex-none flex items-center justify-center gap-2 whitespace-nowrap bg-red-50 text-red-600 hover:bg-red-100 px-4 py-2.5 md:py-2 rounded-lg transition-all"
+              className="min-w-0 flex items-center justify-center gap-2 whitespace-nowrap bg-red-50 text-red-600 hover:bg-red-100 px-3 md:px-4 py-2.5 md:py-2 rounded-lg transition-all"
             >
-              <AlertCircle size={16} />
-              <span className="text-xs font-bold uppercase tracking-wider">Clear Pending</span>
+              <AlertCircle size={16} className="shrink-0" />
+              <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wide sm:tracking-wider truncate">Clear Pending</span>
             </button>}
           </div>
         </div>
 
         {/* Filter: which orders from the database are listed */}
-        {MENU_ORDERS_FEED && <div role="tablist" aria-label="Show orders" className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 p-1 mb-6 md:mb-8 bg-gray-100 rounded-lg w-full sm:w-fit">
+        {MENU_ORDERS_FEED && <div role="tablist" aria-label="Show orders" className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 p-1 mb-6 md:mb-8 bg-gray-100 rounded-xl sm:rounded-lg w-full sm:w-fit">
           {FILTERS.map((f) => (
             <button
               key={f.value}
               role="tab"
               aria-selected={view.filter === f.value}
               onClick={() => show(f.value, 0)}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
+              // Phones: label left, count right, so the two columns line up
+              className={`min-w-0 flex items-center justify-between sm:justify-center gap-2 px-3 sm:px-4 py-2.5 sm:py-2 rounded-lg sm:rounded-md text-[11px] sm:text-xs font-bold uppercase tracking-wide sm:tracking-wider whitespace-nowrap transition-all ${
                 view.filter === f.value ? "bg-white text-navy shadow-sm" : "text-gray-500 hover:text-navy"
               }`}
             >
-              {f.label}
-              <span className={`min-w-6 px-1.5 py-0.5 rounded-full text-[10px] ${view.filter === f.value ? "bg-navy text-white" : "bg-gray-200 text-gray-600"}`}>
+              {f.short ? (
+                <>
+                  <span className="truncate sm:hidden">{f.short}</span>
+                  <span className="hidden sm:inline">{f.label}</span>
+                </>
+              ) : (
+                <span className="truncate">{f.label}</span>
+              )}
+              <span className={`shrink-0 min-w-6 text-center px-1.5 py-0.5 rounded-full text-[10px] ${view.filter === f.value ? "bg-navy text-white" : "bg-gray-200 text-gray-600"}`}>
                 {counts[f.value]}
               </span>
             </button>
           ))}
         </div>}
 
+        {/* Search: the orders, or the bookings on the Table Bookings tab */}
+        <div className="mb-6">
+          <SearchBox
+            value={s.search}
+            onChange={s.setSearch}
+            onEnter={s.searchNow}
+            onClear={s.clearSearch}
+            busy={s.typing || (!onBookings && f.pending)}
+            placeholder={onBookings ? "Search name, phone, table or dish" : "Search name, phone, table, dish or order no."}
+            label={onBookings ? "Search table bookings" : "Search orders"}
+          />
+        </div>
+
         {view.filter === "bookings" ? (
-          <BookingOrders key={bookingsKey} />
+          <BookingOrders key={bookingsKey} query={s.query} />
         ) : (
         <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6">
           <AnimatePresence mode="popLayout">
             {!loaded ? (
-              <div className="col-span-full h-40 flex items-center justify-center text-gray-400 text-sm">Loading orders...</div>
+              <SkeletonCards key="loading" count={4} className="contents" label="Loading orders" />
             ) : orders.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0 }}
@@ -290,160 +334,132 @@ export default function AdminDashboard() {
                 className="col-span-full h-40 flex flex-col items-center justify-center text-gray-400"
               >
                 <Utensils size={40} className="mb-4 opacity-20" />
-                <p className="font-playfair text-xl italic text-gray-400">{EMPTY_TEXT[view.filter]}</p>
+                <p className="font-playfair text-xl italic text-gray-400">{s.query ? `No orders match “${s.query}”.` : EMPTY_TEXT[view.filter]}</p>
               </motion.div>
             ) : (
-              orders.map((order) => (
+              orders.map((order) => {
+                const open = openMore.has(order.id);
+                const count = order.items.reduce((n, i) => n + i.quantity, 0);
+                // Collapsed: the first dishes; "more" shows the rest (and a delivery's map)
+                const items = open ? order.items : order.items.slice(0, COMPACT_ITEMS);
+                const hidden = order.items.length - items.length;
+                const delivery = order.source === "delivery";
+                const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;
+                const chip = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide";
+                return (
                 <motion.div
                   key={order.id}
                   layout
                   initial={{ opacity: 0, y: 20, scale: 0.95 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
-                  className="bg-gray-50 border border-gray-100 rounded-xl overflow-hidden flex flex-col"
+                  className={`bg-white border rounded-xl shadow-sm overflow-hidden flex flex-col ${k?.status === "done" && order.status === "pending" ? "border-green-300 ring-1 ring-green-200" : "border-gray-100"}`}
                 >
-                  {/* Who ordered and where: the name leads, then the table (none for takeaway) and
-                      the number to call. Time, order number and total sit on the right, or under it
-                      on a narrow card */}
-                  <div className="p-4 md:p-5 border-b border-gray-100 bg-white flex flex-wrap justify-between items-start gap-x-3 gap-y-2">
-                    <div className="min-w-0 flex-1 basis-40">
-                      <p className="flex items-start gap-1.5 text-lg sm:text-xl font-playfair font-bold text-navy leading-tight break-words">
-                        <User size={16} className="shrink-0 mt-1 text-gray-400" aria-hidden />
-                        <span className="min-w-0">{order.name || <span className="text-gray-400 font-normal italic text-base">No name given</span>}</span>
+                  {/* Who and how much, then where / how, then when (Dubai time) */}
+                  <div className="px-4 pt-4 pb-3 flex flex-col gap-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="min-w-0 flex items-center gap-1.5 text-lg font-playfair font-bold text-navy leading-tight">
+                        <User size={15} className="shrink-0 text-gray-400" aria-hidden />
+                        <span className="truncate">{order.name || <span className="text-gray-400 font-normal italic text-base">No name given</span>}</span>
                       </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {order.source === "booking" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                            <CalendarDays size={11} aria-hidden /> Booking {order.booking_date}{order.booking_time ? `, ${order.booking_time}` : ""}
-                          </span>
-                        )}
-                        {order.source === "delivery" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                            <Truck size={11} aria-hidden /> Delivery
-                          </span>
-                        )}
-                        {order.cooking_minutes ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-green-100 text-green-800 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                            <ChefHat size={12} aria-hidden /> {cookingLabel(order.cooking_minutes)}
-                            {order.ready_at ? ` · ready ${dubaiClock(order.ready_at)}` : order.cook_at ? ` · start ${dubaiClock(order.cook_at)}` : ""}
-                          </span>
-                        ) : null}
-                        {order.table && order.table !== "Takeaway" && order.source !== "delivery" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                            <Utensils size={11} aria-hidden /> Table {order.table}
-                          </span>
-                        )}
-                        {order.phone ? (
-                          <a href={`tel:${order.phone.replace(/[^0-9+]/g, "")}`} className="inline-flex items-center gap-1 rounded-full border border-ocean/40 text-ocean hover:bg-ocean/10 px-2.5 py-1 text-xs font-semibold">
-                            <Phone size={12} aria-hidden /> {order.phone}
-                          </a>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs text-gray-400"><Phone size={12} aria-hidden /> No number</span>
-                        )}
-                      </div>
-                      {/* Delivery: where to bring it (and the customer's map pin, when shared) */}
-                      {order.source === "delivery" && order.location && (
-                        <p className="mt-2 flex items-start gap-1.5 text-sm text-gray-700 break-words">
-                          <MapPin size={14} className="shrink-0 mt-0.5 text-emerald-600" aria-hidden />
-                          <span className="min-w-0">
-                            {order.location}
-                            {order.location_map && (
-                              <a href={order.location_map} target="_blank" rel="noopener noreferrer" className="ml-2 whitespace-nowrap text-xs font-bold text-ocean hover:underline">
-                                Open map
-                              </a>
-                            )}
-                          </span>
-                        </p>
+                      <p className="shrink-0 text-base font-bold text-navy whitespace-nowrap leading-tight">AED {order.total}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {order.source === "booking" && (
+                        <span className={`${chip} bg-amber-100 text-amber-800`}>
+                          <CalendarDays size={11} aria-hidden /> Booking {order.booking_date}{order.booking_time ? `, ${order.booking_time}` : ""}
+                        </span>
+                      )}
+                      {delivery && (
+                        <span className={`${chip} bg-emerald-600 text-white`}>
+                          <Truck size={11} aria-hidden /> Delivery
+                        </span>
+                      )}
+                      {order.table && order.table !== "Takeaway" && !delivery && (
+                        <span className={`${chip} bg-navy text-white`}>
+                          <Utensils size={11} aria-hidden /> Table {order.table}
+                        </span>
+                      )}
+                      {order.table === "Takeaway" && !delivery && <span className={`${chip} border border-gray-200 text-gray-600`}>Takeaway</span>}
+                      {order.cooking_minutes ? (
+                        <span className={`${chip} bg-green-100 text-green-800`}>
+                          <ChefHat size={11} aria-hidden /> {cookingLabel(order.cooking_minutes)}
+                          {order.ready_at ? ` · ready ${dubaiClock(order.ready_at)}` : order.cook_at ? ` · start ${dubaiClock(order.cook_at)}` : ""}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={12} aria-hidden /> {dubaiDateTime(order.timestamp)}
+                        <span className="text-gray-300">·</span> #{order.id.slice(0, 8)}
+                      </span>
+                      {order.phone ? (
+                        <a href={`tel:${order.phone.replace(/[^0-9+]/g, "")}`} className="inline-flex items-center gap-1 font-semibold text-ocean hover:underline">
+                          <Phone size={12} aria-hidden /> {order.phone}
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-gray-400"><Phone size={12} aria-hidden /> No number</span>
                       )}
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="flex items-center justify-end gap-1.5 text-gray-400 mb-1">
-                        <Clock size={12} aria-hidden />
-                        <span className="text-[10px] font-bold whitespace-nowrap">
-                          {new Date(order.timestamp).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-gray-400">#{order.id.slice(0,8)}</div>
-                      <div className="text-sm font-bold text-navy mt-1 whitespace-nowrap">AED {order.total}</div>
-                    </div>
-                  </div>
-
-                  {/* The ordered food: hidden until "View Order Items" is pressed */}
-                  <div className="p-4 md:p-5 flex-grow flex flex-col gap-3">
-                    <button
-                      onClick={() => toggleExpanded(order.id)}
-                      aria-expanded={expandedOrders.has(order.id)}
-                      aria-controls={`items-${order.id}`}
-                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-navy/15 bg-white px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-navy hover:border-navy transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Utensils size={14} aria-hidden />
-                        {expandedOrders.has(order.id) ? "Hide Order Items" : "View Order Items"}
-                        <span className="rounded-full bg-navy/10 px-2 py-0.5 text-[10px]">{order.items.reduce((n, i) => n + i.quantity, 0)}</span>
-                      </span>
-                      {expandedOrders.has(order.id) ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
-                    </button>
-                    {expandedOrders.has(order.id) && (
-                      <ul id={`items-${order.id}`} className="flex flex-col gap-2.5">
-                        {order.items.map((item, idx) => (
-                          <li key={idx} className="flex items-start gap-3">
-                            <span className="bg-navy text-white min-w-[24px] h-6 px-1 rounded flex items-center justify-center text-xs font-bold shrink-0">
-                              {item.quantity}
-                            </span>
-                            <span className="text-sm font-medium text-navy/80 break-words min-w-0">{item.name}</span>
-                          </li>
-                        ))}
-                      </ul>
+                    {delivery && order.location && (
+                      <p className="flex items-start gap-1.5 text-[12px] text-gray-600">
+                        <MapPin size={13} className="shrink-0 mt-0.5 text-emerald-600" aria-hidden />
+                        <span className={`min-w-0 ${open ? "break-words" : "truncate"}`}>{order.location}</span>
+                      </p>
                     )}
                   </div>
 
-                  <div className="p-4 bg-white border-t border-gray-100">
-                    {order.status !== "pending" ? (
-                      <div className="flex gap-2">
-                        {order.status === "completed" ? (
-                          <div className="flex-1 bg-green-50 text-green-700 py-3 rounded-lg flex items-center justify-center gap-2 font-bold text-xs uppercase tracking-wider">
-                            <Check size={16} aria-hidden />
-                            Completed
-                          </div>
-                        ) : (
-                          <div className="flex-1 bg-red-50 text-red-700 py-3 rounded-lg flex items-center justify-center gap-2 font-bold text-xs uppercase tracking-wider">
-                            <X size={16} aria-hidden />
-                            Cancelled
-                          </div>
-                        )}
-                        <button
-                          onClick={() => deleteOrder(order)}
-                          aria-label={`Delete ${order.name ? `${order.name}'s` : "this"} order`}
-                          title="Delete order"
-                          className="shrink-0 flex items-center justify-center gap-1.5 px-3.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors font-bold text-xs uppercase tracking-wider"
-                        >
-                          <Trash2 size={15} aria-hidden />
-                          <span className="hidden min-[400px]:inline">Delete</span>
-                        </button>
-                      </div>
-                    ) : (
-                    <div className="flex gap-2">
+                  {/* The dishes, with what the customer chose (spice level, ingredients left out) */}
+                  <div className="px-4 pb-3">
+                    <ul className="rounded-lg border border-gray-100 bg-gray-50/70 divide-y divide-gray-100">
+                      {items.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5 px-3 py-2">
+                          <span className="mt-px bg-navy text-white min-w-[22px] h-[22px] px-1 rounded flex items-center justify-center text-[11px] font-bold shrink-0">{item.quantity}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13px] font-medium text-navy leading-snug break-words">{item.name}</span>
+                            <DishChoiceNote item={item} className="mt-1" />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {(hidden > 0 || open || (delivery && order.location_map)) && (
                       <button
-                        onClick={() => completeOrder(order.id)}
-                        className="flex-1 bg-green-500 hover:bg-green-600 text-white py-3 rounded-lg flex items-center justify-center gap-2 transition-all font-bold text-xs uppercase tracking-wider shadow-sm"
+                        type="button"
+                        onClick={() => toggleMore(order.id)}
+                        aria-expanded={open}
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ocean hover:text-navy"
                       >
-                        <Check size={16} aria-hidden />
-                        Complete Order
+                        {open ? "Show less" : hidden > 0 ? `+${hidden} more ${hidden === 1 ? "dish" : "dishes"}` : "Show map"}
+                        <span className="font-normal normal-case tracking-normal text-gray-400">· {count} {count === 1 ? "item" : "items"}</span>
+                        <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
                       </button>
-                      <button
-                        onClick={() => cancelOrder(order)}
-                        aria-label={`Cancel ${order.name ? `${order.name}'s` : "this"} order`}
-                        title="Cancel order"
-                        className="shrink-0 flex items-center justify-center gap-1.5 px-3.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors font-bold text-xs uppercase tracking-wider"
-                      >
-                        <X size={15} aria-hidden />
-                        <span className="hidden min-[400px]:inline">Cancel</span>
-                      </button>
-                    </div>
                     )}
+                    {open && delivery && order.location_map && (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        <LocationMap url={order.location_map} label={`${order.name || "Customer"}'s location`} />
+                        <a href={order.location_map} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-ocean hover:underline">Open map</a>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Where it stands and what to do next */}
+                  <div className="mt-auto border-t border-gray-100 bg-gray-50/60 p-3 flex flex-col gap-2">
+                    <KitchenStatus order={order} />
+                    {order.status === "pending" && k && order.phone && (
+                      <TellCustomer order={order} busy={sending === order.id} onTell={() => tellCustomer(order)} />
+                    )}
+                    <OrderActions
+                      order={order}
+                      busy={sending === order.id}
+                      onMove={() => sendToKitchen(order)}
+                      onComplete={() => completeOrder(order.id)}
+                      onCancel={() => cancelOrder(order)}
+                      onDelete={() => deleteOrder(order)}
+                    />
                   </div>
                 </motion.div>
-              ))
+                );
+              })
             )}
           </AnimatePresence>
         </div>
@@ -461,6 +477,121 @@ export default function AdminDashboard() {
         </>
         )}
       </div>
+    </div>
+  );
+}
+
+// What the kitchen is doing with the order, in one line: waiting for a chef, cooking (by whom,
+// since when), or ready. Times in Dubai.
+function KitchenStatus({ order }: { order: Order }) {
+  const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;
+  if (order.status !== "pending") return null;
+  if (!k)
+    return (
+      <p className="flex items-center gap-1.5 text-[11px] text-gray-500">
+        <CookingPot size={13} aria-hidden /> Not in the kitchen yet
+      </p>
+    );
+  const look =
+    k.status === "waiting"
+      ? { tone: "bg-amber-50 text-amber-800 border-amber-200", icon: <Clock size={13} aria-hidden />, text: "Waiting for a chef", time: `sent ${dubaiClock(k.sent_at)}` }
+      : k.status === "cooking"
+        ? { tone: "bg-orange-50 text-orange-800 border-orange-200", icon: <Flame size={13} aria-hidden />, text: `Cooking · ${k.chef ?? "chef"}`, time: k.started_at ? `since ${dubaiClock(k.started_at)}` : "" }
+        : { tone: "bg-green-50 text-green-800 border-green-200", icon: <Check size={13} aria-hidden />, text: `Ready · ${k.chef ?? "kitchen"}`, time: k.completed_at ? `done ${dubaiClock(k.completed_at)}` : "" };
+  const all = `Sent ${dubaiClock(k.sent_at)}${k.started_at ? ` · started ${dubaiClock(k.started_at)}` : ""}${k.completed_at ? ` · done ${dubaiClock(k.completed_at)}` : ""}`;
+  return (
+    <div className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] ${look.tone}`} title={all}>
+      <span className="flex min-w-0 items-center gap-1.5 font-bold uppercase tracking-wide">
+        {look.icon} <span className="truncate">{look.text}</span>
+      </span>
+      {look.time && <span className="shrink-0 opacity-80">{look.time}</span>}
+    </div>
+  );
+}
+
+// "Tell customer": WhatsApp that the chef has started; shows once a chef has pressed Start
+function TellCustomer({ order, busy, onTell }: { order: Order; busy: boolean; onTell: () => void }) {
+  const k = order.kitchen!;
+  const started = k.status === "cooking" || k.status === "done";
+  if (k.customer_notified_at)
+    return (
+      <p className="flex flex-wrap items-center justify-center gap-x-1.5 text-[11px] font-semibold text-[#128C7E]">
+        <Check size={13} aria-hidden /> Customer told on WhatsApp · {dubaiClock(k.customer_notified_at)}
+        <button type="button" onClick={onTell} disabled={busy} className="underline hover:text-navy disabled:opacity-50">Send again</button>
+      </p>
+    );
+  if (!started) return null;
+  return (
+    <button
+      onClick={onTell}
+      disabled={busy}
+      className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 py-2 text-[11px] font-bold uppercase tracking-wide transition-colors disabled:opacity-60"
+    >
+      <Send size={13} aria-hidden /> Tell customer: cooking started
+    </button>
+  );
+}
+
+// The buttons. A pending order: "Move to kitchen" first; while the kitchen has it, only Cancel;
+// "Complete Order" once a chef has pressed Complete on the kitchen screen.
+function OrderActions({
+  order,
+  busy,
+  onMove,
+  onComplete,
+  onCancel,
+  onDelete,
+}: {
+  order: Order;
+  busy: boolean;
+  onMove: () => void;
+  onComplete: () => void;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const btn = "flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors disabled:opacity-60";
+  const iconBtn = `${btn} shrink-0 px-3 border border-red-200 text-red-600 hover:bg-red-50`;
+  const who = order.name ? `${order.name}'s` : "this";
+  if (order.status !== "pending")
+    return (
+      <div className="flex gap-2">
+        <div className={`${btn} flex-1 ${order.status === "completed" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+          {order.status === "completed" ? <Check size={15} aria-hidden /> : <X size={15} aria-hidden />}
+          {order.status === "completed" ? "Completed" : "Cancelled"}
+        </div>
+        <button onClick={onDelete} aria-label={`Delete ${who} order`} title="Delete order" className={iconBtn}>
+          <Trash2 size={14} aria-hidden />
+        </button>
+      </div>
+    );
+  const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;
+  const cancel = (
+    <button onClick={onCancel} aria-label={`Cancel ${who} order`} title="Cancel order" className={iconBtn}>
+      <X size={14} aria-hidden /> <span className="hidden min-[400px]:inline">Cancel</span>
+    </button>
+  );
+  if (!k)
+    return (
+      <div className="flex gap-2">
+        <button onClick={onMove} disabled={busy} className={`${btn} flex-1 bg-ocean text-navy hover:bg-navy hover:text-white`}>
+          <CookingPot size={15} aria-hidden /> {busy ? "Moving..." : "Move to kitchen"}
+        </button>
+        {cancel}
+      </div>
+    );
+  if (k.status === "done")
+    return (
+      <div className="flex gap-2">
+        <button onClick={onComplete} className={`${btn} flex-1 bg-green-500 text-white shadow-sm hover:bg-green-600`}>
+          <Check size={15} aria-hidden /> Complete Order
+        </button>
+        {cancel}
+      </div>
+    );
+  return (
+    <div className="flex items-center gap-2">
+      <p className="flex-1 text-[11px] leading-snug text-gray-500">Complete Order shows when the chef finishes.</p>
+      {cancel}
     </div>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, Minus, Plus, Search, UtensilsCrossed } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Minus, Plus, Search, SlidersHorizontal, UtensilsCrossed } from "lucide-react";
 import { formatPrice } from "@/lib/offers";
 import { MAX_PREORDER_QTY, type PreorderLine } from "@/lib/bookings";
+import { choiceKey, choiceText, hasChoices, savedChoices, type DishChoices } from "@/lib/dish-options";
+import DishChoicePicker, { canChoose } from "@/components/DishChoicePicker";
 
 export type PreorderDish = {
   id: string;
@@ -13,6 +15,8 @@ export type PreorderDish = {
   price: number; // menu price
   offerPrice: number; // price now (offer applied)
   discount: number; // % off, 0 = none
+  ingredients?: string[]; // the customer can leave any of these out
+  spice_choice?: boolean; // the customer can pick a spice level (src/lib/dish-options.ts)
 };
 
 // "Pre-order dishes" in the booking form: search the menu and pick quantities. Optional; the
@@ -27,12 +31,59 @@ export default function PreorderPicker({
   onChange: (lines: PreorderLine[]) => void;
 }) {
   const [open, setOpen] = useState(value.length > 0);
+  // The latest lines, also between two quick taps before the form re-renders (so the second
+  // tap never works from an old list and undoes the first)
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
+  const change = (next: PreorderLine[]) => {
+    latest.current = next;
+    onChange(next);
+  };
   const [query, setQuery] = useState("");
 
-  const qty = (id: string) => value.find((l) => l.id === id)?.quantity ?? 0;
+  // A dish can have several lines (e.g. from the cart: one "Mild", one "Extra Spicy"). The count is
+  // all of them. The first line is the one edited here: + adds to it, "Spice & ingredients" changes
+  // its choices; − takes from the last line first.
+  const qty = (id: string) => value.filter((l) => l.id === id).reduce((n, l) => n + l.quantity, 0);
   const setQty = (id: string, quantity: number) => {
-    const q = Math.max(0, Math.min(MAX_PREORDER_QTY, quantity));
-    onChange(q ? (qty(id) ? value.map((l) => (l.id === id ? { ...l, quantity: q } : l)) : [...value, { id, quantity: q }]) : value.filter((l) => l.id !== id));
+    const value = latest.current;
+    const delta = Math.max(0, Math.min(MAX_PREORDER_QTY, quantity)) - qty(id);
+    if (!delta) return;
+    const first = value.find((l) => l.id === id);
+    if (delta > 0) {
+      change(first ? value.map((l) => (l === first ? { ...l, quantity: Math.min(MAX_PREORDER_QTY, l.quantity + delta) } : l)) : [...value, { id, quantity: delta }]);
+      return;
+    }
+    let left = -delta;
+    const order = value.filter((l) => l.id === id).reverse();
+    const less = new Map<typeof value[number], number>();
+    for (const l of order) {
+      if (!left) break;
+      const take = Math.min(left, l.quantity);
+      less.set(l, take);
+      left -= take;
+    }
+    change(value.map((l) => ({ ...l, quantity: l.quantity - (less.get(l) ?? 0) })).filter((l) => l.quantity > 0));
+  };
+  const choicesOf = (id: string) => value.filter((l) => l.id === id && hasChoices(l)).map((l) => `${l.quantity} × ${choiceText(l)}`);
+
+  // The dish whose "Spice & ingredients" is open
+  const [editing, setEditing] = useState<string | null>(null);
+  // Change the first line's choices; a line that ends up the same as another of the dish joins it
+  const changeChoices = (id: string, update: (prev: DishChoices) => DishChoices) => {
+    const value = latest.current;
+    const first = value.find((l) => l.id === id);
+    if (!first) return;
+    // Only the id and quantity carry over: a spice turned off or the last ingredient put back must go
+    const next: PreorderLine = { id: first.id, quantity: first.quantity, ...savedChoices(update(first)) };
+    const twin = value.find((l) => l !== first && l.id === id && choiceKey(l) === choiceKey(next));
+    if (twin) {
+      change(value.filter((l) => l !== twin).map((l) => (l === first ? { ...next, quantity: Math.min(MAX_PREORDER_QTY, next.quantity + twin.quantity) } : l)));
+      return;
+    }
+    change(value.map((l) => (l === first ? next : l)));
   };
 
   const count = value.reduce((sum, l) => sum + l.quantity, 0);
@@ -81,8 +132,11 @@ export default function PreorderPicker({
             ) : (
               shown.map((d) => {
                 const n = qty(d.id);
+                const choosing = editing === d.id && n > 0;
+                const first = value.find((l) => l.id === d.id);
                 return (
-                  <li key={d.id} className={`flex items-center gap-3 px-3 sm:px-4 py-2.5 ${n ? "bg-ocean/5" : ""}`}>
+                  <li key={d.id} className={`px-3 sm:px-4 py-2.5 ${n ? "bg-ocean/5" : ""}`}>
+                    <div className="flex items-center gap-3">
                     {d.image ? (
                       <img src={d.image} alt="" loading="lazy" className="w-11 h-11 rounded-md object-cover shrink-0 bg-cream" />
                     ) : (
@@ -90,6 +144,22 @@ export default function PreorderPicker({
                     )}
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-medium text-navy leading-snug line-clamp-2">{d.name}</p>
+                      {choicesOf(d.id).map((c) => (
+                        <p key={c} className="text-[11px] font-medium text-offer leading-snug">{c}</p>
+                      ))}
+                      {/* Added: choose how it is made (spice level, ingredients left out) */}
+                      {n > 0 && canChoose(d) && (
+                        <button
+                          type="button"
+                          onClick={() => setEditing(choosing ? null : d.id)}
+                          aria-expanded={choosing}
+                          className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[1px] text-ocean hover:text-navy"
+                        >
+                          <SlidersHorizontal size={11} aria-hidden />
+                          {choosing ? "Done" : first && hasChoices(first) ? "Change" : "Spice & ingredients"}
+                          <ChevronDown size={11} aria-hidden className={`transition-transform ${choosing ? "rotate-180" : ""}`} />
+                        </button>
+                      )}
                       <p className="text-[12px] text-navy/60">
                         {d.discount ? (
                           <>
@@ -120,6 +190,12 @@ export default function PreorderPicker({
                       >
                         <Plus size={13} /> Add
                       </button>
+                    )}
+                    </div>
+                    {choosing && first && (
+                      <div className="mt-2 rounded-xl border border-navy/10 bg-white p-3">
+                        <DishChoicePicker compact dish={d} value={first} onChange={(update) => changeChoices(d.id, update)} />
+                      </div>
                     )}
                   </li>
                 );

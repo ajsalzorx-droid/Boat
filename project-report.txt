@@ -1,0 +1,148 @@
+BOAT SEAFOOD RESTAURANT - WEBSITE PROJECT REPORT
+================================================
+Date: 30 November 2026
+Project: boatweb (Next.js 16 website, admin panel and Catbo Racing game)
+Status: All changes are in the working copy. Nothing has been committed or deployed yet.
+
+
+1. SUMMARY
+----------
+This report covers the work done in this session:
+
+  - Navbar fixes for mobile and desktop
+  - Catbo Racing: "continue as player" expires after 5 minutes away
+  - New claim flow: the customer claims their game discount with a code and bill number,
+    staff are notified, apply it with the bill amount, and the customer gets a WhatsApp message
+  - Claimed rewards history (with delete) on the Play & Win page
+  - Daily play limits (one number per day, one phone per day; game tablet checks the number only)
+  - New game controller icon and a new Catbo "gamer" picture on Play & Win (stored on Cloudinary)
+
+
+2. NAVBAR (src/components/Navbar.tsx, src/components/MyOrdersBell.tsx)
+----------------------------------------------------------------------
+2.1 Mobile menu button was missing
+    Problem: the logo link had a fixed width of 208 px while the logo is only 96 px, so on
+    phones narrower than about 360 px the menu button (three lines) was pushed off the screen.
+    Fix: the logo link now takes only the logo's width; less side padding on phones; the icon
+    group can no longer shrink.
+    Checked: at 320 px the menu button is on screen and opens the menu.
+
+2.2 Mobile header icons
+    - The "My Orders" box icon was replaced by a round gold Play & Win button.
+    - The My Orders update count now shows as a red badge on the three-line menu button, and
+      next to "My Orders" inside the menu.
+
+2.3 Desktop: "Order Online" button was cut off on the right
+    Problem: between about 1440 px and 1800 px the navbar row was wider than the screen.
+    Fix: smaller Order Online button; the wide menu gaps start at 1800 px; the "My Orders"
+    text label shows from 1600 px (icon only below that).
+    Checked: fits at 1100, 1280, 1440, 1536, 1599, 1600, 1800 and 1920 px.
+
+2.4 Play & Win icon
+    The trophy icon was replaced by a game controller icon (like a PS5 controller) on the
+    mobile button, the desktop pill and the mobile menu item.
+
+
+3. CATBO RACING GAME (src/components/catbo-race/CatboRace.tsx, claims.ts)
+-------------------------------------------------------------------------
+3.1 "Continue as <name>" after leaving the game
+    After more than 5 minutes away (another page, closed, screen off), the phone forgets the
+    player. The game then shows only "Play free" and "Play for a discount".
+    The discount itself stays with the phone number (a new WhatsApp code brings it back).
+
+3.2 Daily limits
+    - One discount game per phone number per day (Dubai day).
+    - One phone number per phone (browser) per day; changed from 2 to 1.
+    - With "Game tablet: on" (Admin > Game Claims), only the number is checked, so many
+      customers can play one after another on the restaurant's tablet.
+    - Each discount game still has 5 races (CLAIM_CHANCES); the best one is the discount.
+    Note: a phone is recognised by a browser cookie; clearing it gets around the phone rule,
+    but the number rule still applies.
+
+3.3 Won discount remembered for Play & Win
+    As soon as the player has a discount, the game remembers it on the phone, and the result
+    screen has a "Claim on your bill" button that opens Play & Win with the code filled in.
+
+
+4. CLAIMING THE DISCOUNT (new flow)
+-----------------------------------
+Files: src/app/play-win/ClaimReward.tsx (new), src/app/play-win/page.tsx,
+       src/components/catbo-race/claims.ts, src/app/admin/actions.ts,
+       src/app/admin/game-claims/page.tsx, src/app/admin/NotificationBell.tsx,
+       src/lib/admin-lists.ts, src/lib/whatsapp-api.ts, src/lib/game-claims.ts
+
+Customer (Play & Win page):
+  1. Sees "<name>, you won X% off" with the code and a Claim button.
+     (Without a saved reward: "Won a discount? Claim".)
+  2. Claim opens two fields: Game code (filled in automatically) and Bill no.
+  3. After sending: "Our staff are applying your X% off" (checked every 6 seconds).
+  4. When staff apply it, the reward moves into "Your claimed rewards" (see section 5).
+
+Admin:
+  - A notification (bell, pop-up and chime) within about 5 seconds:
+    "<name> is claiming a game discount", with the bill no, % and code.
+  - Clicking it opens Game Claims on that customer's card.
+  - The card shows a gold "Claiming now on bill X" banner, the bill no is already filled in,
+    and the cursor is in the Bill (AED) field.
+  - Staff type the bill amount, see Bill / Discount / Customer pays, and press Apply.
+
+WhatsApp:
+  - On Apply, the customer gets "Your Catbo Racing offer has been claimed!" with the bill no,
+    bill, discount and amount paid.
+  - Sent as a normal text (the customer messaged us for their game code within 24 hours).
+    Optional fallback template: WATI_GAME_CLAIMED_TEMPLATE (not set up yet).
+  - The admin notice says whether the message was sent.
+
+Rules:
+  - A claimed offer can never be claimed again, on any bill.
+  - One game discount per bill.
+  - Claiming ends any races left; the best score counts.
+  - Too many wrong codes from one network are blocked for a while (correct codes and status
+    checks do not count, so guests on the restaurant Wi-Fi are not blocked).
+  - Used, expired or deleted rewards disappear from the Play & Win page by themselves.
+
+
+5. CLAIMED REWARDS HISTORY (Play & Win)
+---------------------------------------
+  - "Your claimed rewards": every reward claimed on this phone, newest first.
+  - Each entry: discount %, date and time, code, bill no, bill, discount, amount paid.
+    The newest shows a "Just claimed" badge.
+  - Each entry has a Delete button with a confirm step (Keep it / Yes, delete).
+  - Delete removes it from the phone only; the claim stays in Admin > Game Claims.
+  - The history is saved on the customer's phone (lost if they clear their browser data).
+
+
+6. PLAY & WIN PICTURE AND CLOUDINARY
+------------------------------------
+  - New picture: Catbo holding a game controller, in the top section of Play & Win.
+  - Uploaded to Cloudinary as catbo/catbo-gamer (1188 x 1324, transparent):
+    https://res.cloudinary.com/xmjctuc9/image/upload/v1796035617/catbo/catbo-gamer.webp
+  - The page loads it at 720 px through cdn(). Recorded in backup/cloudinary-public.json.
+  - A local copy is also in public/catbo/catbo-gamer.webp.
+
+
+7. TESTING
+----------
+Passed:
+  - TypeScript type check and ESLint on all changed files (only old <img> warnings remain).
+  - Browser checks: navbar at phone and desktop widths, the 5-minute rule with sample saved
+    data, Play & Win reward card, claim form, code auto-fill from the link, wrong-code
+    message, claimed history and Delete (with sample data), new picture from Cloudinary.
+
+Not tested yet (needs a real claim on the live database and WhatsApp):
+  - A full claim from start to finish: customer Claim -> admin notification -> Apply ->
+    WhatsApp message -> entry in the customer's history.
+  - The "already claimed" block with a real used code.
+
+Note: the development server uses the cloud database "boat" and live WhatsApp (Wati)
+settings, so no test claims were created or applied.
+
+
+8. OPEN ITEMS / NEXT STEPS
+--------------------------
+  1. Test a full claim end to end (see section 7).
+  2. Optional: create the WhatsApp template WATI_GAME_CLAIMED_TEMPLATE in Wati as a fallback
+     for when the 24-hour window has closed.
+  3. Upload the remaining site images to Cloudinary when ready (menu-book pages and others):
+       node --env-file=.env.local scripts/upload-public-images.mjs
+  4. Review and commit the changes, then deploy.

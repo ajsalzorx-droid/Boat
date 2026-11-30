@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ShoppingBag, Plus, Minus, X, Check, Utensils, Truck, Tag, ChevronLeft, ChevronRight } from "lucide-react";
-import { TABLE_AREAS, TABLES, tableLabel } from "@/lib/bookings";
+import { TABLE_AREAS, tableLabel, type Table } from "@/lib/bookings";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FlipBookPopup from "@/components/FlipBookPopup";
 import DishDetail from "@/components/DishDetail";
+import TabScroller from "@/components/TabScroller";
 import { scrollPageTo } from "@/components/SmoothScroll";
 import { MENU_CATEGORIES, type MenuItem } from "@/data/menu";
 import Link from "next/link";
@@ -16,20 +17,29 @@ import { useSection } from "@/context/ContentContext";
 import { StyledHeading } from "@/components/ContentText";
 import { placeOrder, type PlaceOrderResult } from "./actions";
 import { formatPrice, unitPrice } from "@/lib/offers";
+import { flyToCart } from "@/lib/fly-to-cart";
+import { CartLineChoicePanel, CartLineChoices, InOrderNote } from "@/components/DishChoicePicker";
 
 // Shown as a tab only while some dish has a live offer
 const OFFERS_TAB = "Offers";
+// The category tab drawn as a highlighted pill
+const HIGHLIGHT_TAB = "Lunch";
 // Dishes per page: 3 rows of 3 on a wide screen
 const MENU_PAGE_SIZE = 9;
 
 // Dishes come from the server (page.tsx), so they are in the HTML Google reads.
 // tableNumber = ?table= from the QR code on the restaurant table. openOffers = ?offers (from the
 // homepage offers popup): start on the Offers tab.
-export default function MenuClient({ initialItems, tableNumber, openOffers = false, openDish = null }: { initialItems: MenuItem[]; tableNumber: string | null; openOffers?: boolean; openDish?: string | null }) {
-  const { cart, addToCart, updateQuantity, clearCart, cartTotal, cartCount, isCartOpen, setIsCartOpen } = useCart();
+export default function MenuClient({ initialItems, menuCategories = MENU_CATEGORIES, tableNumber, openOffers = false, openDish = null, tables = [] }: { initialItems: MenuItem[]; menuCategories?: string[]; tableNumber: string | null; openOffers?: boolean; openDish?: string | null; tables?: Table[] }) {
+  const { cart, addToCart, updateQuantity, clearCart, cartTotal, cartCount, isCartOpen, setIsCartOpen, setAtTable } = useCart();
+  // At a table its order bar shows at the bottom (the floating buttons move up for it)
+  useEffect(() => {
+    setAtTable(!!tableNumber);
+    return () => setAtTable(false);
+  }, [tableNumber, setAtTable]);
   const hero = useSection("menu_hero").fields;
   const hasOffers = initialItems.some((item) => item.discount);
-  const categories = hasOffers ? ["All", OFFERS_TAB, ...MENU_CATEGORIES] : ["All", ...MENU_CATEGORIES];
+  const categories = hasOffers ? ["All", OFFERS_TAB, ...menuCategories] : ["All", ...menuCategories];
   const [activeCategory, setActiveCategory] = useState(openOffers && hasOffers ? OFFERS_TAB : "All");
 
   // Opened from an offer link (navbar "Offer", "View More Offers"): glide down past the hero to
@@ -44,6 +54,7 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
     return () => clearTimeout(t);
   }, [openOffers, hasOffers]);
   const [showSuccess, setShowSuccess] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null); // the order line (uid) whose choices are open
   const [isConfirming, setIsConfirming] = useState(false);
   const [orderStatus, setOrderStatus] = useState<'idle' | 'submitting' | 'complete'>('idle');
   // When the page opened: the server refuses orders sent instantly (bots), see src/lib/rate-limit.ts
@@ -80,10 +91,15 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
   // A shared dish link (?dish=<id>) opens with that dish's details
   const [viewing, setViewing] = useState<MenuItem | null>(() => (openDish ? initialItems.find((i) => i.id === openDish) ?? null : null));
 
+  // addedAt restarts the button's animation when the same dish is added again
+  const [addedAt, setAddedAt] = useState(0);
+  const successTimer = useRef<number | undefined>(undefined);
   const handleAddToCart = (item: MenuItem) => {
     addToCart(item);
     setShowSuccess(item.id);
-    setTimeout(() => setShowSuccess(null), 2000);
+    setAddedAt((n) => n + 1);
+    window.clearTimeout(successTimer.current);
+    successTimer.current = window.setTimeout(() => setShowSuccess(null), 1600);
   };
 
   // Who is ordering (required: shown to the staff on the order), and a table when there's no QR
@@ -116,7 +132,7 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
     // browser can't choose the total or insert into orders directly.
     let result: PlaceOrderResult;
     try {
-      result = await placeOrder(tableNumber || typedTable.trim() || null, cart.map(c => ({ id: c.item.id, quantity: c.quantity })), { hp: "", ms: Date.now() - openedAt.current }, customer);
+      result = await placeOrder(tableNumber || typedTable.trim() || null, cart.map(c => ({ id: c.item.id, quantity: c.quantity, ...c.choices })), { hp: "", ms: Date.now() - openedAt.current }, customer);
     } catch (e) {
       console.error("Unexpected error saving order:", e);
       result = { ok: false, error: "Could not send your order. Please try again or ask a waiter." };
@@ -174,7 +190,7 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                   </div>
                 )}
               </div>
-              <StyledHeading as="h1" choice={hero.title_style} className="font-playfair text-[clamp(40px,6vw,84px)] font-bold leading-none mb-6">
+              <StyledHeading as="h1" choice={hero.title_style} className="font-playfair text-[clamp(32px,6vw,84px)] font-bold leading-none mb-6">
                 {hero.title}
               </StyledHeading>
               <p className="text-[15px] text-white/60 max-w-xl leading-relaxed font-light">
@@ -187,26 +203,34 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
         </section>
 
         {/* Menu Navigation */}
-        <nav ref={categoriesRef} aria-label="Menu categories" className="sticky top-[75px] z-30 bg-white/95 backdrop-blur-md border-b border-navy/10 px-8 md:px-20 py-6 overflow-x-auto">
-          <div className="flex items-center gap-8 no-scrollbar">
+        <nav ref={categoriesRef} aria-label="Menu categories" className="sticky top-[75px] z-30 bg-white/95 backdrop-blur-md border-b border-navy/10 px-5 sm:px-8 md:px-20 py-4 md:py-5">
+          {/* No scrollbar: arrows on the right move the tabs (src/components/TabScroller.tsx) */}
+          <TabScroller label="menu categories">
+          <div className="flex w-max items-center gap-6 md:gap-8">
             {categories.map(cat => (
               <button
                 key={cat}
                 onClick={() => showCategory(cat)}
-                className={`whitespace-nowrap text-[10px] tracking-[3px] uppercase transition-all relative ${
+                className={`whitespace-nowrap text-xs md:text-[13px] tracking-[3px] uppercase transition-all relative ${
                   cat === OFFERS_TAB
                     ? `inline-flex items-center gap-1.5 text-offer ${activeCategory === cat ? "font-bold" : "hover:font-bold"}`
-                    : activeCategory === cat ? "text-navy font-bold" : "text-navy/60 hover:text-navy"
+                    : cat === HIGHLIGHT_TAB
+                      // Lunch stands out: a filled pill. A border (inside the pill, so the scrolling
+                      // row never cuts it off), and 3px more on the left: the letter-spacing also
+                      // follows the last letter, which would push the word off centre
+                      ? `inline-flex items-center justify-center rounded-full border border-ocean pl-[19px] pr-4 py-1.5 leading-none font-bold ${activeCategory === cat ? "bg-ocean text-white" : "bg-ocean/20 text-navy hover:bg-ocean/30"}`
+                      : activeCategory === cat ? "text-navy font-bold" : "text-navy/60 hover:text-navy"
                 }`}
               >
                 {cat === OFFERS_TAB && <Tag size={11} />}
                 {cat}
-                {activeCategory === cat && (
+                {activeCategory === cat && cat !== HIGHLIGHT_TAB && (
                   <motion.div layoutId="activeCat" className={`absolute -bottom-1 left-0 right-0 h-[2px] ${cat === OFFERS_TAB ? "bg-offer" : "bg-ocean"}`} />
                 )}
               </button>
             ))}
           </div>
+          </TabScroller>
         </nav>
 
         {/* Menu Grid */}
@@ -231,7 +255,14 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                 <div className={`relative aspect-[4/3] overflow-hidden mb-6 rounded-sm shadow-sm ${item.discount ? "ring-2 ring-offer ring-offset-4 ring-offset-white" : ""}`}>
                   {/* The page's first row loads right away; the rest only when scrolled near (lazy:
                       a hidden page's pictures don't load until it is shown) */}
-                  <img src={item.image} alt={item.name} loading={onPage && i % MENU_PAGE_SIZE < 3 ? "eager" : "lazy"} decoding="async" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                  {item.image ? (
+                    <img src={item.image} alt={item.name} loading={onPage && i % MENU_PAGE_SIZE < 3 ? "eager" : "lazy"} decoding="async" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                  ) : (
+                    // A dish saved without a photo: a plain tile instead of an empty src
+                    <div role="img" aria-label={item.name} className="w-full h-full bg-cream flex items-center justify-center text-navy/25">
+                      <Utensils size={40} strokeWidth={1.25} />
+                    </div>
+                  )}
                   <div className="absolute top-4 left-4 flex flex-col gap-2">
                     {item.tag && (
                       <span className="bg-navy/90 backdrop-blur-md text-cream text-[8px] font-bold tracking-[3px] uppercase py-1.5 px-3 rounded-full">
@@ -252,15 +283,23 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      // At a table: straight onto the table's order. Otherwise the dish opens, where
-                      // "Add to order" offers Table Booking or Delivery
-                      if (tableNumber) handleAddToCart(item);
-                      else setViewing(item);
+                      // Straight into the cart (at a table: the table's order), and the photo flies
+                      // to the navbar's cart icon
+                      handleAddToCart(item);
+                      flyToCart(e.currentTarget, item.image);
                     }}
-                    aria-label={`Add ${item.name} to order`}
-                    className="absolute bottom-3 right-3 md:bottom-4 md:right-4 bg-navy text-cream p-2.5 md:p-4 rounded-full shadow-2xl md:translate-y-4 md:opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 hover:bg-ocean hover:text-navy opacity-100 translate-y-0"
+                    aria-label={`Add ${item.name} to cart`}
+                    className={`absolute bottom-3 right-3 md:bottom-4 md:right-4 p-2.5 md:p-4 rounded-full shadow-2xl md:translate-y-4 md:opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 opacity-100 translate-y-0 ${
+                      showSuccess === item.id ? "bg-green-500 text-white md:translate-y-0 md:opacity-100" : "bg-navy text-cream hover:bg-ocean hover:text-navy"
+                    }`}
                   >
-                    {showSuccess === item.id ? <Check size={20} className="w-4 h-4 md:w-5 md:h-5" /> : <Plus size={20} className="w-4 h-4 md:w-5 md:h-5" />}
+                    {/* Added: a ring ripples out and the check pops in */}
+                    {showSuccess === item.id && (
+                      <span key={addedAt} aria-hidden className="cart-ripple pointer-events-none absolute inset-0 rounded-full" />
+                    )}
+                    <span key={showSuccess === item.id ? `done-${addedAt}` : "plus"} className={`relative block ${showSuccess === item.id ? "cart-pop" : ""}`}>
+                      {showSuccess === item.id ? <Check size={20} className="w-4 h-4 md:w-5 md:h-5" /> : <Plus size={20} className="w-4 h-4 md:w-5 md:h-5" />}
+                    </span>
                   </button>
                 </div>
 
@@ -296,6 +335,8 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                     {item.ingredients.join(", ")}
                   </p>
                 ) : null}
+                {/* What the customer chose for this dish (spice, ingredients left out), once in the order */}
+                <InOrderNote dishId={item.id} className="mb-5" />
                 <div className="h-[1px] w-12 bg-ocean/30"></div>
               </motion.article>
               );
@@ -405,26 +446,32 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                       <p className="text-navy/60 font-light italic">Your cart is empty.</p>
                     </div>
                   ) : (
-                    cart.map(({ item, quantity }) => (
-                      <div key={item.id} className="flex gap-4">
+                    cart.map((line) => { const { key, item, quantity } = line; return (
+                      <div key={line.uid} className="flex gap-4">
                         <div className="w-20 h-20 shrink-0 rounded-sm overflow-hidden">
-                          <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                          {item.image ? (
+                            <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full bg-cream flex items-center justify-center text-navy/25"><Utensils size={24} strokeWidth={1.25} /></div>
+                          )}
                         </div>
                         <div className="flex-grow">
                           <div className="flex justify-between items-start mb-1">
                             <h4 className="font-playfair font-bold text-lg leading-tight">{item.name}</h4>
                             <span className={`font-medium ${item.discount ? "text-offer" : "text-ocean"}`}>AED {formatPrice(unitPrice(item) * quantity)}</span>
                           </div>
+                          <CartLineChoices line={line} open={editing === line.uid} onToggle={() => setEditing(editing === line.uid ? null : line.uid)} />
+                          {editing === line.uid && <CartLineChoicePanel line={line} className="mt-3" />}
                           <div className="flex items-center gap-4 mt-4">
                             <div className="flex items-center border border-navy/20 rounded-full px-2 py-1">
-                              <button onClick={() => updateQuantity(item.id, -1)} className="p-1 text-navy/50 hover:text-navy"><Minus size={14} /></button>
+                              <button onClick={() => updateQuantity(key, -1)} className="p-1 text-navy/50 hover:text-navy"><Minus size={14} /></button>
                               <span className="w-8 text-center text-xs font-bold">{quantity}</span>
-                              <button onClick={() => updateQuantity(item.id, 1)} className="p-1 text-navy/50 hover:text-navy"><Plus size={14} /></button>
+                              <button onClick={() => updateQuantity(key, 1)} className="p-1 text-navy/50 hover:text-navy"><Plus size={14} /></button>
                             </div>
                           </div>
                         </div>
                       </div>
-                    ))
+                    ); })
                   )}
                 </div>
 
@@ -495,7 +542,7 @@ export default function MenuClient({ initialItems, tableNumber, openOffers = fal
                             <option value="">Takeaway (no table)</option>
                             {TABLE_AREAS.map((a) => (
                               <optgroup key={a.area} label={a.label}>
-                                {TABLES.filter((t) => t.area === a.area).map((t) => (
+                                {tables.filter((t) => t.area === a.area).map((t) => (
                                   <option key={t.id} value={tableLabel(t.id)}>{tableLabel(t.id)}</option>
                                 ))}
                               </optgroup>

@@ -8,6 +8,7 @@ import { Plus, Edit, Trash2, X, AlertCircle, Upload } from "lucide-react";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { useAdminList } from "../use-admin-list";
+import { SkeletonRows } from "../Skeleton";
 
 const PAGE_SIZE = 8;
 
@@ -166,7 +167,7 @@ export default function AdminDailyCatchPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="p-8 text-center text-gray-400">Loading daily catch...</td></tr>
+              <SkeletonRows cols={5} withImage label="Loading daily catch" />
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={5} className="p-8 text-center text-gray-400">

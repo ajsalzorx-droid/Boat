@@ -44,7 +44,7 @@ export default function Experience() {
               <span className="w-6.5 h-[1px] bg-ocean shrink-0"></span>
               {c.fields.eyebrow}
             </span>
-            <StyledHeading as="h2" choice={c.fields.title_style} className="font-playfair font-bold leading-[1.07] text-white text-[clamp(32px,3.6vw,54px)] mb-6.5 drop-shadow-sm">
+            <StyledHeading as="h2" choice={c.fields.title_style} className="font-playfair font-bold leading-[1.07] text-white text-[clamp(26px,3.6vw,54px)] mb-6.5 drop-shadow-sm">
               <Heading c={c} emClassName="italic text-ocean" />
             </StyledHeading>
             <p className="text-[14px] leading-[2.1] text-white/70 font-medium max-w-[400px] mb-12.5">

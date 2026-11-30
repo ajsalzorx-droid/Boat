@@ -6,6 +6,7 @@ import { ArrowLeft, Check, MessageCircle, ShieldCheck } from "lucide-react";
 import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { devPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
+import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 
 // "Verify your WhatsApp number", in the delivery and booking forms: the customer sends GET OTP to
 // our WhatsApp (the button opens it with that typed), we reply with a 6-digit code in that chat
@@ -90,13 +91,22 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
             <p className="text-[14px] text-navy">
               Send <b>{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{phone}</b>.
             </p>
-            <button
-              type="button"
-              onClick={open}
-              className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-[11px] font-bold uppercase tracking-[2px] text-white transition-colors hover:bg-[#1ebe5b]"
-            >
-              <MessageCircle size={16} aria-hidden /> {opened ? "Open WhatsApp again" : "Open WhatsApp"}
-            </button>
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={open}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-[11px] font-bold uppercase tracking-[2px] text-white transition-colors hover:bg-[#1ebe5b]"
+              >
+                <MessageCircle size={16} aria-hidden /> {opened ? "Open WhatsApp again" : "Open WhatsApp"}
+              </button>
+              {/* On a computer: scan it with the phone, WhatsApp opens there with GET OTP typed
+                  (on a phone a QR code can't be scanned by itself: the button does it) */}
+              <div className="hidden md:flex items-center gap-3">
+                <span className="text-[10px] font-bold uppercase tracking-[2px] text-navy/40">or</span>
+                <WhatsAppQr className="w-24 border border-navy/10 p-1" />
+                <span className="max-w-[7rem] text-[12px] leading-snug text-navy/60">Scan with your phone&apos;s camera</span>
+              </div>
+            </div>
           </div>
         </li>
         <li className="flex gap-3">

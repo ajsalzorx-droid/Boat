@@ -102,6 +102,9 @@ async function sendTemplate(to: string, template: string, params: Record<string,
 
 // A plain reply inside the 24 hours after the customer's last message (no template needed).
 // target = international digits, or a Wati conversation id. Accepted is not yet delivered.
+// The close of every message the restaurant sends
+export const SIGN_OFF = 'Warm regards,\nTeam Boat Seafood Restaurant'
+
 export async function sendText(target: string, text: string): Promise<SendResult> {
   if (!whatsappChatReady()) return { ok: false, error: 'WhatsApp API is not set up.' }
   const host = process.env.WATI_API_HOST!.replace(/\/+$/, '')
@@ -112,9 +115,33 @@ export async function sendText(target: string, text: string): Promise<SendResult
       body: JSON.stringify({ target, text }),
       signal: AbortSignal.timeout(15_000),
     })
-    if (res.ok) return { ok: true }
-    const body = await res.text().catch(() => '')
-    return { ok: false, error: `WhatsApp error ${res.status}: ${body.slice(0, 200)}` }
+    // Wati can answer 200 and still refuse the message in the body (most often: WhatsApp's 24-hour
+    // window has closed, so only an approved template may go). Read it, so a refused message is a
+    // failure (and the template fallback, textThenTemplate, gets its turn)
+    const raw = await res.text().catch(() => '')
+    let body: Record<string, unknown> | null = null
+    try {
+      body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null
+    } catch {}
+    const refused =
+      !!body &&
+      (body.result === false ||
+        body.success === false ||
+        body.ok === false ||
+        (Array.isArray(body.errors) && body.errors.length > 0) ||
+        (typeof body.status === 'string' && /fail|error|expired/i.test(body.status)))
+    if (process.env.NODE_ENV !== 'production') console.log(`[whatsapp] text to ${target.slice(-4).padStart(target.length, '•')}: HTTP ${res.status} ${raw.slice(0, 300)}`)
+    if (res.ok && !refused) return { ok: true }
+    const why =
+      errorText(body?.info) || errorText(body?.message) || errorText(Array.isArray(body?.errors) ? body!.errors[0] : body?.error) || raw.slice(0, 200)
+    console.error('WhatsApp text not sent:', res.status, raw.slice(0, 500))
+    const windowClosed = /expired|24|window|session|re-?engage|131047/i.test(why)
+    return {
+      ok: false,
+      error: windowClosed
+        ? 'The customer has not messaged us in the last 24 hours, so WhatsApp only allows an approved template message.'
+        : `WhatsApp error ${res.status}: ${why}`.slice(0, 220),
+    }
   } catch (e) {
     console.error('WhatsApp send failed:', e)
     return { ok: false, error: 'Could not reach WhatsApp.' }
@@ -185,8 +212,25 @@ const named = (names: string[], values: string[]) => Object.fromEntries(names.ma
 export async function sendBookingReceived(to: string, parts: string[]): Promise<SendResult | null> {
   if (!whatsappChatReady()) return null
   const [name, booking, date, time] = parts
-  const text = `Hello ${name}, thank you for booking with Boat Seafood Restaurant!\n\nWe have received your booking for ${booking} on ${date} at ${time}. Our team is reviewing it now and will get back to you shortly.`
+  const text = `Dear ${name},\n\nThank you for choosing Boat Seafood Restaurant. We have received your booking for ${booking} on ${date} at ${time}.\n\nOur team is kindly reviewing it and will confirm it with you shortly.\n\n${SIGN_OFF}`
   return textThenTemplate(to, text, process.env.WATI_RECEIVED_TEMPLATE?.trim() ?? '', named(RECEIVED_PARAMS, parts))
+}
+
+// Catbo Racing: the discount has been taken off the customer's bill (Admin -> Game Claims).
+// The customer messaged us for their game code ("GET OTP") within the claim's 24 hours, so a
+// plain text usually goes. Optional fallback template, WATI_GAME_CLAIMED_TEMPLATE, e.g.
+// game_offer_claimed with {{customer_name}} {{percent}} {{bill_no}} {{bill}} {{discount}} {{paid}}.
+// null = WhatsApp is not set up (skipped)
+export async function sendGameClaimed(
+  to: string,
+  p: { customer_name: string; percent: string; bill_no: string; bill: string; discount: string; paid: string }
+): Promise<SendResult | null> {
+  if (!whatsappChatReady()) return null
+  const text =
+    `Dear ${p.customer_name},\n\nYour Catbo Racing offer has been claimed! 🎉\n\n` +
+    `Bill no: ${p.bill_no}\nBill: AED ${p.bill}\nDiscount (${p.percent}%): − AED ${p.discount}\nYou paid: AED ${p.paid}\n\n` +
+    `Thank you for playing. See you again soon!\n\n${SIGN_OFF}`
+  return textThenTemplate(to, text, process.env.WATI_GAME_CLAIMED_TEMPLATE?.trim() ?? '', p)
 }
 
 // A free text first; when WhatsApp refuses it (the 24-hour window has closed), the template
@@ -201,7 +245,13 @@ async function textThenTemplate(to: string, text: string, template: string, para
 // With dishes, the pre-order template is tried first. If Wati can't send it (not created or not
 // approved yet: Wati answers 404), the basic template goes instead: it still says how many dishes
 // and the total (message.parts), so the customer always gets a confirmation
-export async function sendConfirmation(to: string, message: { parts: string[]; preorderParts: string[] | null }, cookingTime?: string | null) {
+export async function sendConfirmation(to: string, message: { parts: string[]; preorderParts: string[] | null; text: string }, cookingTime?: string | null) {
+  // A free text first, like deliveries: it carries the cooking time without any new template. The
+  // customer messaged us to verify their number, so it goes within WhatsApp's 24-hour window; after
+  // that WhatsApp refuses it and the approved templates below go instead
+  const text = await sendText(to, message.text)
+  if (text.ok) return text
+  console.error(`Booking confirmation text not sent (${text.error}); sending a template instead`)
   // With a cooking time: the template that says it, when set up (else the ones below)
   const cookingTemplate = process.env.WATI_PREORDER_COOKING_TEMPLATE?.trim()
   if (message.preorderParts && cookingTime && cookingTemplate) {
@@ -234,13 +284,15 @@ export const deliveryWhatsappReady = () => whatsappChatReady()
 // null = WhatsApp not set up (skipped)
 export async function sendDeliveryReceived(to: string, params: DeliveryParams): Promise<SendResult | null> {
   if (!whatsappChatReady()) return null
-  const text = `Hello ${params.customer_name}, thank you for ordering from Boat Seafood Restaurant!\n\nYour delivery order: ${params.dishes}\nTotal: ${params.total}\nDelivery to: ${params.location}\n\nWe will confirm it shortly, with the cooking time.`
+  const text = `Dear ${params.customer_name},\n\nThank you very much for your order with Boat Seafood Restaurant.\n\nYour order: ${params.dishes}\nTotal: ${params.total}\nDelivery to: ${params.location}\n\nWe will confirm it with you shortly.\n\n${SIGN_OFF}`
   return textThenTemplate(to, text, deliveryTemplate('WATI_DELIVERY_RECEIVED_TEMPLATE'), params)
 }
 
-// Confirmed, with the cooking time ("30 minutes") and when it is ready ("7:45 PM")
-export async function sendDeliveryConfirmation(to: string, params: DeliveryParams & { cooking_time: string; ready_time: string }): Promise<SendResult> {
+// Confirmed: the order is being prepared (the text gives no ready time; the template's variables stay)
+// note: the admin's short note to the customer, typed when confirming (the text only: the template has none)
+export async function sendDeliveryConfirmation(to: string, params: DeliveryParams & { cooking_time: string; ready_time: string }, note?: string | null): Promise<SendResult> {
   if (!deliveryWhatsappReady()) return { ok: false, error: 'WhatsApp API is not set up.' }
-  const text = `Hello ${params.customer_name}, your delivery order from Boat Seafood Restaurant is confirmed!\n\n${params.dishes}\nTotal: ${params.total}\nCooking time: ${params.cooking_time}\nReady at about ${params.ready_time}, then on its way to ${params.location}.\n\nNeed help? Just reply to this message.`
+  const extra = note ? `\n\nNote from Boat: ${note}` : ''
+  const text = `Dear ${params.customer_name},\n\nThank you for your patience. We are pleased to confirm your delivery order, and it is now being prepared with care in our kitchen.\n\nYour order: ${params.dishes}\nTotal: ${params.total}\nDelivery to: ${params.location}${extra}\n\nWe will be on our way to you as soon as it is ready. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
   return textThenTemplate(to, text, deliveryTemplate('WATI_DELIVERY_CONFIRM_TEMPLATE'), params)
 }

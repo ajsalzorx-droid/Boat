@@ -38,6 +38,8 @@ const outfit = localFont({
 
 import SmoothScroll from "@/components/SmoothScroll";
 import FloatingActions from "@/components/FloatingActions";
+import { getBusinessInfo } from "@/lib/seo-data";
+import { DEFAULT_BUSINESS } from "@/lib/seo";
 
 // Fallback for pages without their own SEO entry (admin, kitchen). Public pages set their
 // title/description from the SEO dashboard via pageMetadata() in their page or layout.
@@ -55,6 +57,7 @@ import { getSiteContent } from "@/lib/content-data";
 import { DeliveryProvider } from "@/context/DeliveryContext";
 import { getDeliveryApps } from "@/lib/delivery-data";
 import PreviewBadge from "@/components/PreviewBadge";
+import LiveSiteRefresh from "@/components/LiveSiteRefresh";
 
 // Pages are kept ready on the server and rebuilt at most every 60 s (ISR). Saving in the admin or
 // Confirm & Publish in the SEO Studio rebuilds them straight away (updateTag), and purges the
@@ -72,7 +75,8 @@ export default async function RootLayout({
   // Editable site text (SEO Studio) for every client component, via useSection()
   // SEO Studio preview (draft mode, /api/preview): unpublished changes are shown, caches skipped
   // and the navbar's delivery apps (Admin -> Delivery Apps)
-  const [content, deliveryApps, { isEnabled: previewing }] = await Promise.all([getSiteContent(), getDeliveryApps(), draftMode()]);
+  // and the YouTube channel for the floating Catbo-on-YouTube button (SEO Studio -> Business info)
+  const [content, deliveryApps, { isEnabled: previewing }, business] = await Promise.all([getSiteContent(), getDeliveryApps(), draftMode(), getBusinessInfo()]);
 
   return (
     <html lang="en">
@@ -86,9 +90,11 @@ export default async function RootLayout({
           <CartProvider>
             <SmoothScroll>
               {children}
-              <FloatingActions />
+              <FloatingActions youtubeUrl={business.youtube || DEFAULT_BUSINESS.youtube} />
             </SmoothScroll>
             {previewing && <PreviewBadge />}
+            {/* Staff saved new content: the open page shows it in place (src/lib/live-bus.ts) */}
+            {!previewing && <LiveSiteRefresh />}
           </CartProvider>
           </DeliveryProvider>
         </ContentProvider>

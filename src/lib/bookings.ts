@@ -3,6 +3,7 @@
 // show right away) and createBooking on the server (the check that counts).
 
 import { formatPrice } from '@/lib/offers'
+import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
 
 export type BookingType = 'table' | 'fish'
 export type BookingStatus = 'new' | 'confirmed' | 'cancelled'
@@ -26,10 +27,10 @@ export type BookingInput = {
   items: PreorderLine[]
 }
 
-export type PreorderLine = { id: string; quantity: number }
+export type PreorderLine = { id: string; quantity: number } & DishChoices // choices: from the cart's dish details
 
 // A pre-ordered dish as saved with the booking (price = one portion, offer applied)
-export type PreorderItem = { name: string; quantity: number; price: number }
+export type PreorderItem = { name: string; quantity: number; price: number; image?: string | null } & DishChoices // image: added for the admin cards, never saved
 
 export const MAX_PREORDER_LINES = 30
 export const MAX_PREORDER_QTY = 20
@@ -45,33 +46,68 @@ export const MIN_NOTICE_MIN = 30
 // refuses them. Set back to true to offer it again.
 export const FISH_PREP_ENABLED = false
 
-// The restaurant's tables, for choosing one when booking: Inside 1-10 and Outside 1-36.
+// The restaurant's tables, kept in the database ("restaurant_tables", Admin -> Tables; read with
+// src/lib/tables-data.ts). It starts with DEFAULT_TABLES: Inside 1-10 and Outside 1-36.
 // id is what is saved ("in-3", "out-12"); the customer and staff see "Inside 3", "Outside 12".
-// seats: the most guests a table takes. Not set = any group size; add it per table to limit one,
-// e.g. { id: 'in-1', area: 'inside', number: 1, seats: 2 }.
+// seats: the most guests a table takes (not set = any group size). status: set by the admin; only
+// an available table can be booked (one booked at the chosen time is left out too).
 export type TableArea = 'inside' | 'outside'
-export type Table = { id: string; area: TableArea; number: number; seats?: number }
+export type TableStatus = 'available' | 'reserved' | 'occupied' | 'unavailable'
+// reserved_by: the booking that reserved it on its own (a customer booked it while it was available);
+// reserved_for: that booking's name and time, for the admin's table cards
+export type Table = {
+  id: string
+  area: TableArea
+  number: number
+  seats?: number | null
+  status: TableStatus
+  reserved_by?: string | null
+  reserved_for?: { name: string; date: string; time: string } | null
+}
+export const TABLE_STATUSES: { value: TableStatus; label: string }[] = [
+  { value: 'available', label: 'Available' },
+  { value: 'reserved', label: 'Reserved' },
+  { value: 'occupied', label: 'Occupied' },
+  { value: 'unavailable', label: 'Not available' },
+]
+export const tableStatusLabel = (s: TableStatus) => TABLE_STATUSES.find((x) => x.value === s)?.label ?? s
 export const TABLE_AREAS: { area: TableArea; label: string; count: number }[] = [
   { area: 'inside', label: 'Inside', count: 10 },
   { area: 'outside', label: 'Outside', count: 36 },
 ]
-export const TABLES: Table[] = TABLE_AREAS.flatMap(({ area, count }) =>
-  Array.from({ length: count }, (_, i) => ({ id: `${area === 'inside' ? 'in' : 'out'}-${i + 1}`, area, number: i + 1 }))
+export const tableId = (area: TableArea, number: number) => `${area === 'inside' ? 'in' : 'out'}-${number}`
+export const MAX_TABLE_NUMBER = 999
+export const MAX_TABLE_SEATS = 50
+// The tables the restaurant started with (copied into the database the first time it is read)
+export const DEFAULT_TABLES: Table[] = TABLE_AREAS.flatMap(({ area, count }) =>
+  Array.from({ length: count }, (_, i) => ({ id: tableId(area, i + 1), area, number: i + 1, status: 'available' as const }))
 )
 // "Any table": no longer offered on the form; kept so older bookings that chose it still read right
 export const ANY_TABLE = 'any'
 // A booked table is kept this long: another booking can't take it within this many minutes
 export const TABLE_HOLD_MIN = 120
-// "in-3" -> "Inside 3"; older bookings saved "T5" -> "Table T5"
-export const tableLabel = (id: string | null | undefined) => {
+// A booking can take several tables: they are saved together, comma separated ("in-3,in-4")
+export const MAX_TABLES_PER_BOOKING = 6
+export const tableIds = (value: string | null | undefined) =>
+  [...new Set(String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean))]
+export const joinTables = (ids: string[]) => ids.join(',')
+
+// "in-3" -> "Inside 3" (read from the id, so it works anywhere, even for a deleted table); several
+// tables: "Inside 3 + Inside 4". Older bookings saved "T5" -> "Table T5"
+export const tableLabel = (id: string | null | undefined): string => {
   if (!id || id === ANY_TABLE) return 'Any table'
-  const t = TABLES.find((x) => x.id === id)
-  return t ? `${TABLE_AREAS.find((a) => a.area === t.area)!.label} ${t.number}` : `Table ${id}`
+  const ids = tableIds(id)
+  if (ids.length > 1) return ids.map((x) => tableLabel(x)).join(' + ')
+  const m = /^(in|out)-(\d+)$/.exec(ids[0] ?? id)
+  return m ? `${m[1] === 'in' ? 'Inside' : 'Outside'} ${m[2]}` : `Table ${id}`
 }
+// Seats of the chosen tables together; null = one of them takes any group size
+export const seatsOf = (chosen: Table[]) => (chosen.some((t) => !t.seats) ? null : chosen.reduce((n, t) => n + (t.seats ?? 0), 0))
 // Does the table take a group this size?
 export const fitsGroup = (t: Table, guests: number) => !t.seats || t.seats >= guests
-// Tables that fit the group, apart from those already taken at that time
-export const tablesFor = (guests: number, taken: string[] = []) => TABLES.filter((t) => fitsGroup(t, guests) && !taken.includes(t.id))
+// Tables that can be booked for the group: available, big enough, and not taken at that time
+export const tablesFor = (tables: Table[], guests: number, taken: string[] = []) =>
+  tables.filter((t) => t.status === 'available' && fitsGroup(t, guests) && !taken.includes(t.id))
 // Two booking times on the same date too close for one table
 export const clashes = (a: string, b: string) => Math.abs(toMinutes(a) - toMinutes(b)) < TABLE_HOLD_MIN
 
@@ -146,7 +182,8 @@ export function whatsappDigits(phone: string) {
 }
 
 // Returns a message for the customer, or null when the booking is fine
-export function checkBooking(b: BookingInput, hours: { opens: string; closes: string }, now = Date.now()): string | null {
+// tables: the restaurant's tables (src/lib/tables-data.ts on the server; the page's list in the form)
+export function checkBooking(b: BookingInput, hours: { opens: string; closes: string }, tables: Table[], now = Date.now()): string | null {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   if (b?.type !== 'table' && b?.type !== 'fish') return 'Please choose what you would like to book.'
   if (b.type === 'fish' && !FISH_PREP_ENABLED) return 'Fish preparation bookings are not open right now. Please book a table.'
@@ -180,11 +217,20 @@ export function checkBooking(b: BookingInput, hours: { opens: string; closes: st
     return `Number of guests must be 1 to ${MAX_GUESTS}. For bigger groups please call us.`
 
   if (b.type === 'table') {
-    const table = s(b.table)
-    if (!table) return 'Please choose a table.'
-    const t = TABLES.find((x) => x.id === table)
-    if (!t) return 'Please choose one of the tables shown.'
-    if (!fitsGroup(t, guests)) return `${tableLabel(t.id)} seats up to ${t.seats}. Please choose a bigger table.`
+    // One table or several (a big group): each must be available, and together seat the group
+    const ids = tableIds(s(b.table))
+    if (!ids.length) return 'Please choose a table.'
+    if (ids.length > MAX_TABLES_PER_BOOKING) return `Please choose at most ${MAX_TABLES_PER_BOOKING} tables. For a bigger party please call us.`
+    const chosen: Table[] = []
+    for (const id of ids) {
+      const t = tables.find((x) => x.id === id)
+      if (!t) return 'Please choose one of the tables shown.'
+      if (t.status !== 'available') return `${tableLabel(t.id)} is ${tableStatusLabel(t.status).toLowerCase()} right now. Please choose another table.`
+      chosen.push(t)
+    }
+    const seats = seatsOf(chosen)
+    if (seats !== null && seats < guests)
+      return `${tableLabel(joinTables(ids))} ${ids.length > 1 ? 'seat' : 'seats'} up to ${seats}. For ${guests} guests, please add a table or choose a bigger one.`
   }
 
   if (b.type === 'fish') {
@@ -211,7 +257,7 @@ export function checkBooking(b: BookingInput, hours: { opens: string; closes: st
 }
 
 // "out-6" -> "Outside Table No. 6", as the WhatsApp messages say it
-const tableNo = (id: string) => tableLabel(id).replace(/^(.+) (\d+)$/, '$1 Table No. $2')
+const tableNo = (id: string) => tableIds(id).map((x) => tableLabel(x).replace(/^(.+) (\d+)$/, '$1 Table No. $2')).join(' + ')
 
 // Sent on WhatsApp right after the customer books, before staff confirm it. Values for the
 // approved booking_received template (src/lib/whatsapp-api.ts): customer_name, booking, date, time
@@ -244,24 +290,32 @@ export function confirmationMessage(b: {
   time: string
   items?: PreorderItem[] | null
   items_total?: number | null
-}) {
+}, cookingTime?: string | null, note?: string | null) {
   const items = b.items ?? []
   const table =
     b.type === 'fish' ? `Fish preparation (${b.fish_type})` : b.table && b.table !== ANY_TABLE ? tableNo(b.table) : 'Any available table'
   const base = [b.name, table, String(b.guests), formatDate(visitDate(b.date, b.time)), formatTime(b.time)]
   const contact = ' at +971 50 748 7220' // the number the WhatsApp templates give
+  // The cooking time chosen when confirming (text only; the templates have their own variable)
+  const cooking = cookingTime
+    ? items.length
+      ? `\nCooking time: ${cookingTime} (we start your dishes before you arrive)`
+      : `\nCooking time: ${cookingTime}`
+    : ''
+  // The admin's short note, typed when confirming (the text only: the templates have none)
+  const noted = note ? `\n\nNote from Boat: ${note}` : ''
   const say = (extra = '') =>
-    `Hello ${base[0]}, your booking at Boat Seafood Restaurant is confirmed!\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}\n\nWe look forward to welcoming you!\nNeed help? Call or WhatsApp us${contact}.`
+    `Dear ${base[0]},\n\nThank you for choosing Boat Seafood Restaurant. We are delighted to confirm your booking.\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}${cooking}${noted}\n\nWe look forward to welcoming you. Should you need any help, please call or WhatsApp us${contact}.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
   if (!items.length) return { parts: base, preorderParts: null, text: say() }
 
   const lineTotal = (i: PreorderItem) => `AED ${formatPrice(Math.round(i.price * i.quantity * 100) / 100)}`
   const total = `AED ${formatPrice(b.items_total ?? Math.round(items.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100)}`
-  const dishes = items.map((i) => `${i.quantity} x ${i.name} (${lineTotal(i)})`).join(', ')
+  const dishes = items.map((i) => `${i.quantity} x ${dishWithChoices(i)} (${lineTotal(i)})`).join(', ')
   const count = items.reduce((s, i) => s + i.quantity, 0)
   return {
     // Basic template only (no pre-order template set up): the dishes are mentioned briefly
     parts: [base[0], `${table} (${count} pre-ordered ${count === 1 ? 'dish' : 'dishes'}, total ${total})`, ...base.slice(2)],
     preorderParts: [...base, dishes, total],
-    text: say(`\n\nYour pre-order:\n${items.map((i) => `• ${i.quantity} x ${i.name} – ${lineTotal(i)}`).join('\n')}\nTotal: ${total}`),
+    text: say(`\n\nYour pre-order:\n${items.map((i) => `• ${i.quantity} x ${dishWithChoices(i)} – ${lineTotal(i)}`).join('\n')}\nTotal: ${total}`),
   }
 }

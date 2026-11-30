@@ -81,6 +81,20 @@ export const SEO_PAGES = [
       'Stories, recipes and tips from Boat Seafood, Waterfront Market, Dubai: fresh fish, seasonal catch, cooking styles and what is new at the restaurant.',
   },
   {
+    path: '/tables',
+    label: 'Our Tables',
+    title: 'Our Tables | Boat Seafood Restaurant Dubai',
+    description:
+      'See our tables inside and outside at Waterfront Market, Deira, Dubai: how many guests each seats, and which are free right now. Book yours online.',
+  },
+  {
+    path: '/play-win',
+    label: 'Play & Win',
+    title: 'Play & Win: Catbo Racing | Boat Seafood Dubai',
+    description:
+      'Race Catbo across the waves, catch fish and win up to 15% off your bill at Boat Seafood Restaurant, Waterfront Market, Dubai. Free to play.',
+  },
+  {
     path: '/links',
     label: 'Links',
     title: 'Links | Boat Seafood Restaurant',
@@ -118,6 +132,7 @@ export type BusinessInfo = {
   instagram: string
   facebook: string
   tiktok: string
+  youtube: string
   default_og_image: string
 }
 
@@ -140,6 +155,7 @@ export const DEFAULT_BUSINESS: BusinessInfo = {
   instagram: 'https://www.instagram.com/boat_seafood_/',
   facebook: 'https://www.facebook.com/boatseafoodrestaurant/',
   tiktok: 'https://www.tiktok.com/@boatseafoodrestaurant',
+  youtube: 'https://www.youtube.com/@boatseafood',
   default_og_image: '',
 }
 
@@ -160,7 +176,7 @@ const absolute = (business: BusinessInfo, src: string) => new URL(src, siteUrl(b
 // schema.org Restaurant data for Google (address, hours, phone, socials)
 export function restaurantJsonLd(business: BusinessInfo) {
   const url = siteUrl(business).origin
-  const sameAs = [business.instagram, business.facebook, business.tiktok].filter(Boolean)
+  const sameAs = [business.instagram, business.facebook, business.tiktok, business.youtube].filter(Boolean)
 
   return {
     '@context': 'https://schema.org',

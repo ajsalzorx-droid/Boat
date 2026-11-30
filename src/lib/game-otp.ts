@@ -115,7 +115,7 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
     return sendText(target, text)
   }
   if (overNumber || overNumberDay || overSite) {
-    await reply('You have asked for several codes just now. Please wait a few minutes and send GET OTP again.')
+    await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send GET OTP again.')
     return true
   }
   const code = await issueOtp(phone)

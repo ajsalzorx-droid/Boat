@@ -157,6 +157,7 @@ export const CONTENT_SECTIONS = [
       text('nav_tour', 'Link – 360 View', '360 View'),
       text('nav_blog', 'Link – Blog', 'Blog'),
       text('nav_fresh', 'Link – Fresh Catch', 'Fresh Catch'),
+      text('nav_game', 'Link – Play & Win (opens the Catbo Racing game: a discount on the bill)', 'Play & Win'),
       text('order', 'Order button (its menu lists the delivery apps)', 'Order Online'),
       fixedAlt('logo_alt', 'Logo – alt text', cdn('/logo.webp'), 'Boat Seafood Logo'),
     ],

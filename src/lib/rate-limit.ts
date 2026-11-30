@@ -54,8 +54,15 @@ export async function hits(key: string, windowMs: number) {
 // The visitor's IP. The hosting's own header is preferred (Vercel sets x-vercel-forwarded-for and
 // Cloudflare cf-connecting-ip; visitors can't fake those). X-Forwarded-For comes last, as it can be
 // faked: that's why logins are also limited per account, and orders/bookings also site-wide.
+// The visitor's IP, for the per-network limits. A visitor can send any of these headers
+// themselves; only the one your host or CDN sets (and overwrites) can be trusted. Set
+// TRUSTED_IP_HEADER in the environment to that one (e.g. "cf-connecting-ip" behind Cloudflare,
+// "x-real-ip" behind nginx): then only it is read, and a faked header can't dodge the limits.
+// Not set: the first of these that is present (as before).
 export async function clientIp() {
   const h = await headers()
+  const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase()
+  if (trusted) return (h.get(trusted)?.split(',')[0].trim() || 'unknown').slice(0, 64)
   return (
     h.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||
     h.get('cf-connecting-ip')?.trim() ||

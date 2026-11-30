@@ -1,4 +1,4 @@
-import { createImageUpload, type ActionResult, type UploadFolder } from "./actions";
+import { createImageUpload, createVideoUpload, type ActionResult, type UploadFolder } from "./actions";
 import { toast } from "./Toaster";
 import { COOKING_TIMES, cookingLabel, DEFAULT_COOKING_MIN } from "@/lib/deliveries";
 
@@ -64,24 +64,96 @@ export async function messageDialog({
 
 // "How long will it take to cook?" when confirming a delivery or a booking's pre-order. Resolves
 // the minutes chosen, or null when closed without confirming.
-export async function cookingTimeDialog({ title, text, confirmText = "Confirm" }: { title: string; text?: string; confirmText?: string }): Promise<number | null> {
+export async function cookingTimeDialog(opts: { title: string; text?: string; confirmText?: string }): Promise<number | null> {
+  return (await confirmWithCookingTime(opts))?.minutes ?? null;
+}
+
+// The same, with a short note for the customer (optional): it goes in their WhatsApp confirmation
+// and shows in My Orders. Resolves the minutes and the note, or null when closed without confirming.
+export const CUSTOMER_NOTE_MAX = 200;
+export async function confirmWithCookingTime({
+  title,
+  text,
+  confirmText = "Confirm",
+  withNote = false,
+  timeLabel = "Cooking time",
+  confirmColor = "#16a34a",
+  route,
+  defaultMinutes = DEFAULT_COOKING_MIN,
+  withTime = true,
+}: {
+  title: string;
+  text?: string;
+  confirmText?: string;
+  withNote?: boolean;
+  timeLabel?: string; // the time list's label, e.g. "Ready in"
+  confirmColor?: string;
+  // A drive to show above the time list: Google's route map (with its time in today's traffic) and a link
+  // to the directions
+  route?: { embedUrl: string; directionsUrl: string };
+  defaultMinutes?: number;
+  withTime?: boolean; // false: only the note (e.g. "table ready")
+}): Promise<{ minutes: number; note: string } | null> {
   const Swal = await swal();
+  // The cooking time, then the note: both drawn here, so they stay in that order
+  const field = "width:100%;box-sizing:border-box;border:1px solid #d9d9d9;border-radius:.3em;padding:.6em .75em;font:inherit;font-size:1em;color:#003049;background:#fff";
+  const label = "display:block;margin:1.1em 0 .4em;font-size:.9em;color:#545454";
+  const options = COOKING_TIMES.map((m) => `<option value="${m}"${m === defaultMinutes ? " selected" : ""}>${escapeHtml(cookingLabel(m))}</option>`).join("");
+  const routeHtml = route
+    ? `<iframe title="Route from the restaurant" src="${escapeHtml(route.embedUrl)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" style="display:block;width:100%;height:240px;border:0;border-radius:.4em;margin-top:1em"></iframe>` +
+      `<a href="${escapeHtml(route.directionsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:.5em;font-size:.85em;font-weight:700;color:#669BBC">Open directions with live traffic ↗</a>`
+    : "";
+  const html =
+    (textHtml(text) ?? "") +
+    routeHtml +
+    (withTime ? `<label for="swal-cooking-time" style="${label}">${escapeHtml(timeLabel)}</label><select id="swal-cooking-time" style="${field}">${options}</select>` : "") +
+    (withNote
+      ? `<label for="swal-customer-note" style="${label}">Note to the customer <span style="opacity:.6">(optional, in their WhatsApp)</span></label>` +
+        `<textarea id="swal-customer-note" maxlength="${CUSTOMER_NOTE_MAX}" rows="2" placeholder="e.g. Our rider will call you on arrival" style="${field};resize:none"></textarea>`
+      : "");
   const result = await Swal.fire({
     title,
-    html: textHtml(text),
-    icon: "question",
-    input: "select",
-    inputLabel: "Cooking time",
-    inputOptions: Object.fromEntries(COOKING_TIMES.map((m) => [String(m), cookingLabel(m)])),
-    inputValue: String(DEFAULT_COOKING_MIN),
+    html,
+    icon: route ? undefined : "question",
+    width: route ? 560 : undefined,
+    focusConfirm: false,
+    preConfirm: () => ({
+      minutes: withTime ? Number((document.getElementById("swal-cooking-time") as HTMLSelectElement | null)?.value ?? defaultMinutes) : 0,
+      note: withNote ? ((document.getElementById("swal-customer-note") as HTMLTextAreaElement | null)?.value ?? "").trim().slice(0, CUSTOMER_NOTE_MAX) : "",
+    }),
     showCancelButton: true,
     confirmButtonText: confirmText,
     cancelButtonText: "Cancel",
-    confirmButtonColor: "#16a34a",
+    confirmButtonColor: confirmColor,
     cancelButtonColor: "#9ca3af",
     reverseButtons: true,
   });
-  return result.isConfirmed ? Number(result.value) : null;
+  return result.isConfirmed && result.value ? (result.value as { minutes: number; note: string }) : null;
+}
+
+// "Cancel this booking / delivery / order?" with an optional reason for the customer: it goes in
+// the cancellation message on WhatsApp. Resolves the reason ("" = none), or null when kept.
+export async function cancelWithReason({ title, text, confirmText = "Yes, cancel it" }: { title: string; text?: string; confirmText?: string }): Promise<string | null> {
+  const Swal = await swal();
+  const field = "width:100%;box-sizing:border-box;border:1px solid #d9d9d9;border-radius:.3em;padding:.6em .75em;font:inherit;font-size:1em;color:#003049;background:#fff;resize:none";
+  const label = "display:block;margin:1.1em 0 .4em;font-size:.9em;color:#545454";
+  const result = await Swal.fire({
+    title,
+    html:
+      (textHtml(text) ?? "") +
+      `<label for="swal-cancel-reason" style="${label}">Reason <span style="opacity:.6">(optional, sent to the customer on WhatsApp)</span></label>` +
+      `<textarea id="swal-cancel-reason" maxlength="${CUSTOMER_NOTE_MAX}" rows="2" placeholder="e.g. We are fully booked tonight" style="${field}"></textarea>`,
+    icon: "warning",
+    focusConfirm: false,
+    preConfirm: () => ((document.getElementById("swal-cancel-reason") as HTMLTextAreaElement | null)?.value ?? "").trim().slice(0, CUSTOMER_NOTE_MAX),
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: "Keep it",
+    confirmButtonColor: "#dc2626",
+    cancelButtonColor: "#9ca3af",
+    reverseButtons: true,
+  });
+  return result.isConfirmed ? String(result.value ?? "") : null;
 }
 
 // Shows the error from an admin action (as a toast). Returns true if the action failed.
@@ -129,4 +201,44 @@ export async function uploadAdminImage(folder: UploadFolder, file: File): Promis
     toast(`Upload failed: ${e instanceof Error ? e.message : "please try again."}`, "error");
     return null;
   }
+}
+
+// Event videos: straight to Cloudinary (signed by createVideoUpload), with the progress 0-100.
+// Returns the video's Cloudinary URL, or null (the reason is shown)
+export async function uploadAdminVideo(file: File, maxMb: number, onProgress: (percent: number) => void): Promise<string | null> {
+  if (file.size > maxMb * 1024 * 1024) {
+    toast(`Video is too large (max ${maxMb} MB). Shorten it, or put it on YouTube and add the link.`, "error");
+    return null;
+  }
+  const res = await createVideoUpload(file.name);
+  if (actionFailed(res) || !res.ok || !res.data) return null;
+  const { uploadUrl, apiKey, timestamp, signature, folder, publicId, eager, eagerAsync } = res.data;
+  const form = new FormData();
+  form.append("file", file);
+  form.append("api_key", apiKey);
+  form.append("timestamp", String(timestamp));
+  form.append("signature", signature);
+  form.append("folder", folder);
+  form.append("public_id", publicId);
+  form.append("eager", eager);
+  form.append("eager_async", eagerAsync);
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", uploadUrl);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => {
+      let body: { secure_url?: string; error?: { message?: string } } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && body.secure_url) return resolve(body.secure_url);
+      toast(`Upload failed: ${body.error?.message ?? `Cloudinary error ${xhr.status}`}`, "error");
+      resolve(null);
+    };
+    xhr.onerror = () => {
+      toast("Upload failed: please check the connection and try again.", "error");
+      resolve(null);
+    };
+    xhr.send(form);
+  });
 }

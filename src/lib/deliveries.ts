@@ -5,11 +5,12 @@
 // Safe in client components (no database here).
 
 import { formatPrice } from '@/lib/offers'
+import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
 
 export type DeliveryStatus = 'new' | 'confirmed' | 'cancelled'
 
 // A dish as saved with the delivery (price = one portion, offer applied when ordered)
-export type DeliveryItem = { name: string; quantity: number; price: number }
+export type DeliveryItem = { name: string; quantity: number; price: number } & DishChoices // spice, ingredients left out
 
 // The choices when confirming (minutes)
 export const COOKING_TIMES = [10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120]
@@ -25,9 +26,22 @@ export function cookingLabel(min: number) {
   return [hours, mins].filter(Boolean).join(' ')
 }
 
-// A time of day in Dubai: "7:45 PM"
+// A time of day in Dubai: "7:45 PM". Every time in the admin and kitchen is shown in Dubai time
+// (the restaurant's clock, as the booking times and WhatsApp messages are), whatever the device's
+// own time zone, so the same moment never shows as two different times.
 export const dubaiClock = (d: Date | string) =>
   new Date(d).toLocaleTimeString('en-US', { timeZone: 'Asia/Dubai', hour: 'numeric', minute: '2-digit' })
+
+// "Today, 9:23 AM", "Yesterday, 11:05 PM" or "28 Nov, 9:23 AM": a date and time in Dubai
+export function dubaiDateTime(d: Date | string, now: Date = new Date()) {
+  const day = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }) // 2026-11-30
+  const at = new Date(d)
+  const today = day(now)
+  const yesterday = day(new Date(now.getTime() - 86_400_000))
+  const date =
+    day(at) === today ? 'Today' : day(at) === yesterday ? 'Yesterday' : at.toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })
+  return `${date}, ${dubaiClock(at)}`
+}
 
 const lineTotal = (i: DeliveryItem) => `AED ${formatPrice(Math.round(i.price * i.quantity * 100) / 100)}`
 
@@ -36,7 +50,7 @@ const lineTotal = (i: DeliveryItem) => `AED ${formatPrice(Math.round(i.price * i
 export function deliveryMessageParams(d: { name: string; items: DeliveryItem[]; items_total: number; location: string }) {
   return {
     customer_name: d.name,
-    dishes: d.items.map((i) => `${i.quantity} x ${i.name} (${lineTotal(i)})`).join(', '),
+    dishes: d.items.map((i) => `${i.quantity} x ${dishWithChoices(i)} (${lineTotal(i)})`).join(', '),
     total: `AED ${formatPrice(d.items_total)}`,
     location: d.location,
   }

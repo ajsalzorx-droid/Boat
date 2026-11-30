@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronDown, ChevronUp, Phone, User, Users, Utensils } from "lucide-react";
-import { listUpcomingBookings, type BookingRow } from "./actions";
-import { actionFailed } from "./client-helpers";
+import { CalendarDays, ChevronDown, Phone, User, Users, Utensils } from "lucide-react";
+import DishChoiceNote from "@/components/DishChoiceNote";
+import type { BookingRow } from "./actions";
+import { useAbortableFetch } from "./use-admin-list";
 import Pagination from "./Pagination";
 import { formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
 import { formatPrice } from "@/lib/offers";
+import { SkeletonCards } from "./Skeleton";
 
 // The dashboard's "Table Bookings" tab: upcoming table bookings (new or confirmed), soonest first,
 // with who booked, the table, the visit time and the food they pre-ordered. Confirming or
@@ -21,58 +23,35 @@ const STATUS_STYLE: Record<string, string> = {
   confirmed: "bg-green-50 text-green-700",
 };
 
-export default function BookingOrders() {
-  const [rows, setRows] = useState<BookingRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const pageRef = useRef(0);
+// query: the dashboard's search box (already debounced there). Searched on the server; a newer
+// search or page aborts the request still running (src/app/admin/use-admin-list.ts).
+export default function BookingOrders({ query = "" }: { query?: string }) {
+  // The page is for one search: a new search starts on page 1
+  const [paged, setPaged] = useState({ query, page: 0 });
+  const page = paged.query === query ? paged.page : 0;
+  const url = `/api/admin/upcoming-bookings?${new URLSearchParams({ page: String(page), size: String(PAGE_SIZE), q: query })}`;
+  const f = useAbortableFetch<{ bookings: BookingRow[]; total: number }>(url, { pollMs: POLL_MS });
+  const rows = f.data?.bookings ?? [];
+  const total = f.data?.total ?? 0;
 
-  const load = async () => {
-    const requested = pageRef.current;
-    const res = await listUpcomingBookings(requested, PAGE_SIZE);
-    if (requested !== pageRef.current) return;
-    if (!res.ok) {
-      if (res.status === 401) actionFailed(res);
-      return;
-    }
-    setRows(res.data!.bookings);
-    setTotal(res.data!.total);
-    setLoaded(true);
-  };
+  const goTo = (p: number) => setPaged({ query, page: p });
 
-  useEffect(() => {
-    const first = window.setTimeout(load, 0);
-    const timer = setInterval(() => {
-      if (!document.hidden) load();
-    }, POLL_MS);
-    return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    };
-  }, []);
-
-  const goTo = (p: number) => {
-    pageRef.current = p;
-    setPage(p);
-    load();
-  };
-
-  const toggle = (id: string) =>
-    setOpen((prev) => {
+  // Which cards are open ("View more")
+  const [openMore, setOpenMore] = useState<Set<string>>(new Set());
+  const toggleMore = (id: string) =>
+    setOpenMore((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
 
-  if (!loaded) return <div className="h-40 flex items-center justify-center text-gray-400 text-sm">Loading bookings...</div>;
+  if (f.loading) return <SkeletonCards count={4} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6" label="Loading bookings" />;
   if (rows.length === 0)
     return (
       <div className="h-40 flex flex-col items-center justify-center text-gray-400">
         <CalendarDays size={40} className="mb-4 opacity-20" />
-        <p className="font-playfair text-xl italic text-gray-400">No upcoming table bookings.</p>
+        <p className="font-playfair text-xl italic text-gray-400">{query ? `No upcoming bookings match “${query}”.` : "No upcoming table bookings."}</p>
       </div>
     );
 
@@ -82,7 +61,6 @@ export default function BookingOrders() {
         {rows.map((b) => {
           const items = b.items ?? [];
           const count = items.reduce((n, i) => n + i.quantity, 0);
-          const isOpen = open.has(b.id);
           return (
             <article key={b.id} className="bg-gray-50 border border-gray-100 rounded-xl overflow-hidden flex flex-col">
               <div className="p-4 md:p-5 border-b border-gray-100 bg-white flex flex-wrap justify-between items-start gap-x-3 gap-y-2">
@@ -122,25 +100,36 @@ export default function BookingOrders() {
                   <p className="text-xs text-gray-400 italic">No food pre-ordered.</p>
                 ) : (
                   <>
+                    {/* "View more": the pre-ordered dishes with their photos */}
                     <button
-                      onClick={() => toggle(b.id)}
-                      aria-expanded={isOpen}
-                      aria-controls={`bitems-${b.id}`}
-                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-navy/15 bg-white px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-navy hover:border-navy transition-colors"
+                      type="button"
+                      onClick={() => toggleMore(b.id)}
+                      aria-expanded={openMore.has(b.id)}
+                      aria-controls={`bmore-${b.id}`}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-navy/10 bg-white px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-navy hover:border-navy/40 transition-colors"
                     >
                       <span className="flex items-center gap-2">
-                        <Utensils size={14} aria-hidden />
-                        {isOpen ? "Hide Pre-Order" : "View Pre-Order"}
-                        <span className="rounded-full bg-navy/10 px-2 py-0.5 text-[10px]">{count}</span>
+                        <Utensils size={14} aria-hidden /> Pre-order · {count} {count === 1 ? "dish" : "dishes"}
                       </span>
-                      {isOpen ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+                      <span className="flex items-center gap-1">
+                        {openMore.has(b.id) ? "View less" : "View more"}
+                        <ChevronDown size={15} className={`transition-transform ${openMore.has(b.id) ? "rotate-180" : ""}`} aria-hidden />
+                      </span>
                     </button>
-                    {isOpen && (
-                      <ul id={`bitems-${b.id}`} className="flex flex-col gap-2.5">
+                    {openMore.has(b.id) && (
+                      <ul id={`bmore-${b.id}`} className="flex flex-col gap-2.5">
                         {items.map((item, idx) => (
-                          <li key={idx} className="flex items-start gap-3">
+                          <li key={idx} className="flex items-center gap-3">
+                            <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-navy/5">
+                              {item.image ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- menu photos come from Cloudinary as they are
+                                <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+                              ) : (
+                                <Utensils size={16} className="absolute inset-0 m-auto text-navy/25" aria-hidden />
+                              )}
+                            </span>
                             <span className="bg-navy text-white min-w-[24px] h-6 px-1 rounded flex items-center justify-center text-xs font-bold shrink-0">{item.quantity}</span>
-                            <span className="text-sm font-medium text-navy/80 break-words min-w-0 flex-1">{item.name}</span>
+                            <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-navy/80 break-words">{item.name}</span><DishChoiceNote item={item} className="mt-1" /></span>
                             <span className="text-xs text-gray-500 whitespace-nowrap">AED {formatPrice(Math.round(item.price * item.quantity * 100) / 100)}</span>
                           </li>
                         ))}

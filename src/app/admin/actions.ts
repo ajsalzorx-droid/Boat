@@ -4,28 +4,33 @@ import type { Db } from 'mongodb'
 import { v2 as cloudinary } from 'cloudinary'
 import { refreshSite } from '@/lib/site-refresh'
 import { AuthError, verifyAdmin } from '@/lib/auth'
+import { deleteSessionsFor, hashPassword } from '@/lib/session'
 import { newId, toPlain, type IdDoc, type Plain } from '@/lib/mongodb'
 import { DEFAULT_BUSINESS, SEO_PAGES, SEO_TAG, type BusinessInfo } from '@/lib/seo'
 import { formatHeadingStyle, isHeadingTag, parseHeadingStyle } from '@/lib/heading-style'
 import { CONTENT_TAG, getSectionDef, type FieldType, type SectionData } from '@/lib/content'
 import { BLOG_LIMITS, BLOG_TAG, isBlogLevel, publishProblems, SLUG_RE, type BlogBlock, type BlogPostInput, type BlogStatus } from '@/lib/blog'
 import { toPost } from '@/lib/blog-data'
-import { EVENT_LIMITS, EVENTS_TAG, isEventImage, type EventPhoto, type SiteEventInput } from '@/lib/events'
+import { EVENT_LIMITS, EVENT_VIDEO_PLAY, EVENT_VIDEO_POSTER, EVENTS_TAG, isEventImage, isEventVideoUpload, YOUTUBE_ID, type EventPhoto, type EventVideo, type SiteEventInput } from '@/lib/events'
 import { newestFirst, toEvent } from '@/lib/events-data'
 import { deliveryAppProblem, DELIVERY_LIMITS, DELIVERY_TAG, type DeliveryApp } from '@/lib/delivery'
 import { DELIVERY_DOC, savedApps, type DeliverySettings } from '@/lib/delivery-data'
-import { MENU_TAG } from '@/lib/menu-data'
-import { MENU_CATEGORIES } from '@/data/menu'
+import { MENU_TAG, readMenuCategories } from '@/lib/menu-data'
 import { dubaiDay, MAX_OFFER_PERCENT, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
-import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, whatsappApiReady } from '@/lib/whatsapp-api'
+import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
+import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
+import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
+import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
-import type { ClaimStatus, RaceScore } from '@/lib/game-claims'
+import { formatPercent, type ClaimStatus, type RaceScore } from '@/lib/game-claims'
+import { formatPrice } from '@/lib/offers'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
-import { claimRow, queryDailyCatch, queryGameClaims, queryMenuItems } from '@/lib/admin-lists'
+import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
+import { claimRow, queryDailyCatch, queryGameClaims, queryMenuItems, searchFilter } from '@/lib/admin-lists'
 
 // Every admin write goes through here: verify the token first, then touch the database.
 // Server Actions are reachable by direct POST, so the check must live inside each action.
@@ -47,6 +52,16 @@ async function withAdmin<T>(
     console.error('Admin action failed:', e)
     return { ok: false, error: e instanceof Error ? e.message : 'Something went wrong.' }
   }
+}
+
+// The admin's note to the customer (confirming a booking or delivery): one line, at most 200
+// characters, or null when empty
+const CUSTOMER_NOTE_MAX = 200
+function customerNoteText(value: unknown) {
+  const s = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+  if (s.length > CUSTOMER_NOTE_MAX) fail(`The note is too long (max ${CUSTOMER_NOTE_MAX} characters).`)
+  if (/[<>]/.test(s)) fail('The note can not contain < or >.')
+  return s || null
 }
 
 function fail(message: string): never {
@@ -90,6 +105,7 @@ export type MenuItemInput = {
   ingredients: string[]
   is_tall: boolean
   is_wide: boolean
+  spice_choice: boolean // the customer can pick a spice level
 }
 
 export async function saveMenuItem(id: string | null, input: MenuItemInput) {
@@ -111,7 +127,10 @@ export async function saveMenuItem(id: string | null, input: MenuItemInput) {
         .slice(0, 30),
       is_tall: !!input?.is_tall,
       is_wide: !!input?.is_wide,
+      spice_choice: !!input?.spice_choice,
     }
+    if (!(await readMenuCategories(db)).some((c) => c.name === row.category))
+      fail(`"${row.category}" is not a category. Add it under Menu & Content -> Categories first.`)
 
     const items = db.collection<IdDoc>('menu_items')
     if (id) found(await items.updateOne({ _id: String(id) }, { $set: row }))
@@ -123,6 +142,91 @@ export async function saveMenuItem(id: string | null, input: MenuItemInput) {
 export async function deleteMenuItem(id: string) {
   return withAdmin(async (db) => {
     found(await db.collection<IdDoc>('menu_items').deleteOne({ _id: String(id) }))
+    refreshSite(MENU_TAG)
+  })
+}
+
+// ---------- Menu categories ----------
+// Stored in menu_categories ({ name, sort }); the menu tabs and the dish form's dropdown read them.
+
+export type MenuCategoryRow = { id: string; name: string; sort: number; dishes: number }
+
+const CATEGORY_NAME_MAX = 60
+
+// Every category in display order, with how many dishes use each. search: part of the name,
+// searched in the database (Admin -> Categories reads it through GET /api/admin/menu-categories,
+// debounced and abortable); empty = all.
+export async function listMenuCategories(search = '') {
+  return withAdmin(async (db): Promise<MenuCategoryRow[]> => {
+    const all = await readMenuCategories(db) // also fills an empty list with the starting categories
+    const filter = searchFilter(search, ['name'])
+    const [matched, counts] = await Promise.all([
+      Object.keys(filter).length
+        ? db.collection('menu_categories').find(filter, { projection: { _id: 1 } }).toArray().then((d) => new Set(d.map((x) => String(x._id))))
+        : null,
+      db.collection('menu_items').aggregate<{ _id: string; n: number }>([{ $group: { _id: '$category', n: { $sum: 1 } } }]).toArray(),
+    ])
+    const countOf = new Map(counts.map((c) => [String(c._id), c.n]))
+    return all.filter((c) => !matched || matched.has(c.id)).map((c) => ({ ...c, dishes: countOf.get(c.name) ?? 0 }))
+  })
+}
+
+async function uniqueCategoryName(db: Db, value: unknown, exceptId?: string) {
+  const name = text(value, 'Category name', CATEGORY_NAME_MAX, true).replace(/\s+/g, ' ')
+  if (/[<>]/.test(name)) fail('The name can not contain < or >.')
+  const taken = (await readMenuCategories(db)).find((c) => c.name.toLowerCase() === name.toLowerCase() && c.id !== exceptId)
+  if (taken) fail(`"${taken.name}" is already a category.`)
+  return name
+}
+
+export async function addMenuCategory(name: string) {
+  return withAdmin(async (db) => {
+    const clean = await uniqueCategoryName(db, name)
+    const last = (await readMenuCategories(db)).at(-1)
+    await db.collection<IdDoc>('menu_categories').insertOne({ _id: newId(), name: clean, sort: (last?.sort ?? -1) + 1, created_at: new Date() })
+    refreshSite(MENU_TAG)
+  })
+}
+
+// Renaming also moves its dishes and the offers that name it to the new name
+export async function renameMenuCategory(id: string, name: string) {
+  return withAdmin(async (db) => {
+    const current = (await readMenuCategories(db)).find((c) => c.id === String(id))
+    if (!current) fail('This category no longer exists. Please refresh.')
+    const clean = await uniqueCategoryName(db, name, current.id)
+    if (clean === current.name) return
+    await db.collection<IdDoc>('menu_categories').updateOne({ _id: current.id }, { $set: { name: clean } })
+    await db.collection('menu_items').updateMany({ category: current.name }, { $set: { category: clean } })
+    await db.collection('offers').updateMany({ categories: current.name }, { $set: { 'categories.$[c]': clean } }, { arrayFilters: [{ c: current.name }] })
+    refreshSite(MENU_TAG)
+  })
+}
+
+// Only an empty category can go (its dishes would vanish from the menu tabs)
+export async function deleteMenuCategory(id: string) {
+  return withAdmin(async (db) => {
+    const current = (await readMenuCategories(db)).find((c) => c.id === String(id))
+    if (!current) fail('This category no longer exists. Please refresh.')
+    const used = await db.collection('menu_items').countDocuments({ category: current.name })
+    if (used) fail(`${used} ${used === 1 ? 'dish is' : 'dishes are'} in "${current.name}". Move ${used === 1 ? 'it' : 'them'} to another category first.`)
+    found(await db.collection<IdDoc>('menu_categories').deleteOne({ _id: current.id }))
+    refreshSite(MENU_TAG)
+  })
+}
+
+// Move a category one place up or down (the order of the menu tabs)
+export async function moveMenuCategory(id: string, direction: 'up' | 'down') {
+  return withAdmin(async (db) => {
+    const list = await readMenuCategories(db)
+    const i = list.findIndex((c) => c.id === String(id))
+    if (i < 0) fail('This category no longer exists. Please refresh.')
+    const j = direction === 'up' ? i - 1 : i + 1
+    if (j < 0 || j >= list.length) return
+    ;[list[i], list[j]] = [list[j], list[i]]
+    // Renumber all, so old ties in sort can't keep two in place
+    await db.collection<IdDoc>('menu_categories').bulkWrite(
+      list.map((c, sort) => ({ updateOne: { filter: { _id: c.id }, update: { $set: { sort } } } }))
+    )
     refreshSite(MENU_TAG)
   })
 }
@@ -206,7 +310,8 @@ export async function saveOffer(id: string | null, input: OfferInput) {
       fail(`Discount must be a whole number from 1 to ${MAX_OFFER_PERCENT} %.`)
     const scope = input?.scope
     if (!['all', 'categories', 'items'].includes(scope)) fail('Choose what the offer applies to.')
-    const categories = scope === 'categories' ? (Array.isArray(input.categories) ? input.categories : []).filter((c) => MENU_CATEGORIES.includes(c)) : []
+    const known = scope === 'categories' ? (await readMenuCategories(db)).map((c) => c.name) : []
+    const categories = scope === 'categories' ? (Array.isArray(input.categories) ? input.categories : []).filter((c) => known.includes(c)) : []
     const itemIds = scope === 'items' ? (Array.isArray(input.item_ids) ? input.item_ids : []).map(String).slice(0, 200) : []
     if (scope === 'categories' && !categories.length) fail('Choose at least one category.')
     if (scope === 'items' && !itemIds.length) fail('Choose at least one dish.')
@@ -293,9 +398,22 @@ function eventPhotos(value: unknown): EventPhoto[] {
     .filter((p) => p.src)
 }
 
-// All events (hidden ones too), newest first
-export async function listEvents() {
-  return withAdmin(async (db) => (await db.collection('events').find().toArray()).map(toEvent).sort(newestFirst))
+// An event's videos: uploaded to our Cloudinary, or a YouTube video (its id)
+function eventVideos(value: unknown): EventVideo[] {
+  const raw = Array.isArray(value) ? value : []
+  if (raw.length > EVENT_LIMITS.videos) fail(`An event can have at most ${EVENT_LIMITS.videos} videos.`)
+  return raw.map((v, i) => {
+    const title = oneLine(text(v?.title, `Video ${i + 1} title`, EVENT_LIMITS.alt))
+    const src = text(v?.src, `Video ${i + 1}`, 1000)
+    if (v?.kind === 'upload' && isEventVideoUpload(src)) return { kind: 'upload' as const, src, title }
+    if (v?.kind === 'youtube' && YOUTUBE_ID.test(src)) return { kind: 'youtube' as const, src, title }
+    return fail(`Video ${i + 1}: please upload it again or check the YouTube link.`)
+  })
+}
+
+// All events (hidden ones too), newest first. search: title, badge, web address, summary
+export async function listEvents(search = '') {
+  return withAdmin(async (db) => (await db.collection('events').find(searchFilter(search, ['title', 'tag', 'slug', 'description'])).toArray()).map(toEvent).sort(newestFirst))
 }
 
 export async function saveEvent(id: string | null, input: SiteEventInput) {
@@ -312,6 +430,7 @@ export async function saveEvent(id: string | null, input: SiteEventInput) {
       cover_image: eventImage(input?.cover_image, 'Cover photo'),
       cover_alt: oneLine(text(input?.cover_alt, 'Cover description', EVENT_LIMITS.alt)),
       photos: eventPhotos(input?.photos),
+      videos: eventVideos(input?.videos),
       is_active: !!input?.is_active,
     }
     if (!SLUG_RE.test(row.slug)) fail('Web address: use lowercase letters, numbers and dashes only (e.g. friday-lobster-night).')
@@ -389,17 +508,27 @@ export async function saveDeliveryApps(input: DeliveryApp[]) {
 
 // ---------- Orders ----------
 
+// Only once the kitchen has finished it (a chef pressed Complete on the kitchen screen)
 export async function completeOrder(id: string) {
   return withAdmin(async (db) => {
-    found(await db.collection<IdDoc>('orders').updateOne({ _id: String(id) }, { $set: { status: 'completed' } }))
+    const ticket = await kitchenTickets(db).findOne({ _id: String(id) }, { projection: { status: 1 } })
+    if (ticket?.status !== 'done') fail('The kitchen has not finished this order yet. Complete Order shows once the chef presses Complete.')
+    found(await db.collection<IdDoc>('orders').updateOne({ _id: String(id), status: 'pending' }, { $set: { status: 'completed', completed_at: new Date() } }))
   })
 }
 
 // A pending order the customer or staff called off: it leaves the kitchen screen and the revenue
-export async function cancelOrder(id: string) {
-  return withAdmin(async (db) => {
-    const res = await db.collection<IdDoc>('orders').updateOne({ _id: String(id), status: 'pending' }, { $set: { status: 'cancelled' } })
-    if (!res.matchedCount) fail('Only pending orders can be cancelled. Refresh the list and try again.')
+// reason (optional): told to the customer on WhatsApp with the cancellation
+export async function cancelOrder(id: string, reason?: string) {
+  return withAdmin<BookingStatusResult>(async (db) => {
+    const why = cancelReasonText(reason)
+    const before = await db.collection<IdDoc>('orders').findOneAndUpdate({ _id: String(id), status: 'pending' }, { $set: { status: 'cancelled', cancel_reason: why } })
+    if (!before) fail('Only pending orders can be cancelled. Refresh the list and try again.')
+    await cancelKitchen(db, { _id: String(id) })
+    const dishes = ((before.items ?? []) as { name: string; quantity: number }[]).map((i) => `${i.quantity} x ${i.name}`).join(', ')
+    const where =
+      before.source === 'delivery' ? 'your delivery order' : before.source === 'booking' ? 'your pre-ordered dishes' : before.table && before.table !== 'Takeaway' ? `your order at table ${String(before.table)}` : 'your order'
+    return sendCancellation(db, 'orders', String(before._id), before, `${where}${dishes ? ` (${dishes})` : ''}`, why)
   })
 }
 
@@ -408,14 +537,208 @@ export async function deleteOrder(id: string) {
   return withAdmin(async (db) => {
     const res = await db.collection<IdDoc>('orders').deleteOne({ _id: String(id), status: { $in: ['completed', 'cancelled'] } })
     if (!res.deletedCount) fail('Only completed or cancelled orders can be deleted. Refresh the list and try again.')
+    await kitchenTickets(db).deleteOne({ _id: String(id), status: { $in: ['done', 'cancelled'] } })
   })
 }
 
 export async function clearPendingOrders() {
   return withAdmin(async (db) => {
+    const pending = await db.collection<IdDoc>('orders').find({ status: 'pending' }, { projection: { _id: 1 } }).toArray()
     await db.collection('orders').deleteMany({ status: 'pending' })
+    await cancelKitchen(db, { _id: { $in: pending.map((o) => o._id) } })
   })
 }
+
+// ---------- Kitchen (the kitchen screen, /kitchen; src/lib/kitchen.ts) ----------
+
+// "Move to kitchen" on a dashboard order (a table's order from the menu; confirmed deliveries and
+// booking pre-orders go there by themselves when confirmed, see queueInKitchen)
+export async function moveToKitchen(id: string) {
+  return withAdmin(async (db) => {
+    const res = await queueInKitchen(db, String(id))
+    if (res === 'missing') fail('This order no longer exists. Please refresh.')
+    if (res === 'not-pending') fail('Only a pending order can go to the kitchen.')
+    if (res === 'already') fail('This order is already in the kitchen.')
+  })
+}
+
+// Puts an order on the kitchen screen, waiting for a chef. Once: an order already there stays as it
+// is; a cancelled one (e.g. its booking was cancelled, then confirmed again) goes back to waiting.
+async function queueInKitchen(db: Db, id: string): Promise<'queued' | 'already' | 'missing' | 'not-pending'> {
+  const order = await db.collection<IdDoc>('orders').findOne({ _id: id })
+  if (!order) return 'missing'
+  if (order.status !== 'pending') return 'not-pending'
+  const tickets = kitchenTickets(db)
+  const existing = await tickets.findOne({ _id: id }, { projection: { status: 1 } })
+  if (existing && existing.status !== 'cancelled') return 'already'
+  const items = (order.items ?? []) as ({ name: string; quantity: number } & DishChoices)[]
+  const images = await dishImages(db, items.map((i) => i.name))
+  const at = (v: unknown) => (v ? new Date(v as string) : null)
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  await tickets.replaceOne(
+    { _id: id },
+    {
+      order_id: id,
+      booking_id: str(order.booking_id),
+      delivery_id: str(order.delivery_id),
+      source: order.source === 'booking' || order.source === 'delivery' ? order.source : null,
+      table: String(order.table ?? ''),
+      name: str(order.name),
+      location: str(order.location),
+      items: withImages(items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })), images),
+      cooking_minutes: typeof order.cooking_minutes === 'number' ? order.cooking_minutes : null,
+      ready_at: at(order.ready_at),
+      cook_at: at(order.cook_at),
+      booking_date: str(order.booking_date),
+      booking_time: str(order.booking_time),
+      status: 'waiting',
+      chef: null,
+      sent_at: new Date(),
+      started_at: null,
+      completed_at: null,
+      customer_notified_at: null,
+    },
+    { upsert: true }
+  )
+  return 'queued'
+}
+
+// "Tell the customer": a WhatsApp message that the chef has started on their order. Only once a
+// chef has pressed Start (the button is off until then), and once.
+// minutes: how long until it is ready (the admin picks it from the list); note: a short note for the
+// customer. Both go in the message.
+export async function notifyCookingStarted(id: string, minutes?: number, note?: string) {
+  return withAdmin(async (db) => {
+    if (minutes !== undefined && !isCookingTime(minutes)) fail('Please choose the time.')
+    const extraNote = customerNoteText(note)
+    const ticket = await kitchenTickets(db).findOne({ _id: String(id) })
+    if (!ticket || (ticket.status !== 'cooking' && ticket.status !== 'done')) fail('The kitchen has not started this order yet.')
+    // Sent before: it can go again (e.g. it did not arrive)
+    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1 } })
+    const phone = whatsappDigits(String(order?.phone ?? ''))
+    if (phone.length < 8) fail('This order has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const dishes = ticket.items.map((i) => `${i.quantity} x ${dishWithChoices(i)}`).join(', ')
+    const ready = minutes ? ` It will be ready in about ${cookingLabel(minutes)}` : ''
+    const soon =
+      order?.source === 'delivery'
+        ? ready ? `${ready}, and then it will be on its way to you.` : ' It will be on its way to you as soon as it is ready.'
+        : ready ? `${ready}.` : ''
+    const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
+    const hello = order?.name ? `Dear ${order.name},` : 'Dear guest,'
+    // A table booking's pre-order: worded for the visit (same step as a delivery, its own words)
+    const visit = ticket.booking_date ? ` for your visit on ${ticket.booking_date}${ticket.booking_time ? ` at ${ticket.booking_time}` : ''}` : ' for your visit'
+    const message =
+      order?.source === 'booking'
+        ? `${hello}\n\nWe are pleased to let you know that our chef has started preparing your pre-ordered dishes (${dishes})${visit}.${ready ? `${ready}, so everything is fresh when you arrive.` : ' They will be fresh and ready when you arrive.'}${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+        : `${hello}\n\nWe are pleased to let you know that our chef has started preparing your order (${dishes}).${soon}${noted}\n\nThank you for your patience. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await kitchenTickets(db).updateOne({ _id: String(id) }, { $set: { customer_notified_at: new Date() } })
+  })
+}
+
+// The same from Admin -> Table Booking, for a booking's pre-order (its kitchen record is "booking-<id>")
+export async function notifyBookingCooking(bookingId: string, minutes?: number, note?: string) {
+  return notifyCookingStarted(`booking-${String(bookingId)}`, minutes, note)
+}
+
+// "Send: table ready" (Admin -> Table Booking), the booking's last step (like a delivery's "on its
+// way"): the table is ready for the guests, and the pre-ordered food too. With a pre-order only once
+// the kitchen has finished it. A short note can go with it. Can be sent again.
+export async function notifyBookingReady(bookingId: string, note?: string) {
+  return withAdmin(async (db) => {
+    const extraNote = customerNoteText(note)
+    const b = await db.collection<IdDoc>('bookings').findOne({ _id: String(bookingId) })
+    if (!b) fail('This booking no longer exists. Please refresh.')
+    if (b.status !== 'confirmed') fail('Confirm the booking first.')
+    const items = ((b.items ?? []) as PreorderItem[]).filter((i) => i.quantity > 0)
+    if (items.length) {
+      const ticket = await kitchenTickets(db).findOne({ _id: `booking-${b._id}` }, { projection: { status: 1 } })
+      if (ticket?.status !== 'done') fail('The kitchen has not finished the pre-ordered dishes yet.')
+    }
+    const phone = whatsappDigits(String(b.phone ?? ''))
+    if (phone.length < 8) fail('This booking has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const hello = b.name ? `Dear ${b.name},` : 'Dear guest,'
+    const table = b.table && b.table !== ANY_TABLE ? ` (${tableLabel(String(b.table))})` : ''
+    const when = `${formatDate(visitDate(String(b.date), String(b.time)))} at ${formatTime(String(b.time))}`
+    const food = items.length ? ' and your pre-ordered dishes are freshly prepared' : ''
+    const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
+    const message = `${hello}\n\nYour table${table} is ready${food}. We look forward to welcoming you on ${when}.${noted}\n\nShould you need any help, please call or WhatsApp us at +971 50 748 7220.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await db.collection<IdDoc>('bookings').updateOne({ _id: b._id }, { $set: { ready_notified_at: new Date() } })
+  })
+}
+
+// The same from Admin -> Delivery (the delivery's kitchen record is "delivery-<id>")
+export async function notifyDeliveryCooking(deliveryId: string, minutes?: number, note?: string) {
+  return notifyCookingStarted(`delivery-${String(deliveryId)}`, minutes, note)
+}
+
+// "Send: on its way" (Admin -> Delivery), once the kitchen has finished it: the order is ready and
+// coming, arriving in about `minutes` (the admin reads the drive with traffic off the route map), with
+// a short note. Can be sent again.
+export async function notifyDeliveryOnTheWay(deliveryId: string, minutes: number, note?: string) {
+  return withAdmin(async (db) => {
+    if (!isCookingTime(minutes)) fail('Please choose when it arrives.')
+    const extraNote = customerNoteText(note)
+    const id = `delivery-${String(deliveryId)}`
+    const ticket = await kitchenTickets(db).findOne({ _id: id })
+    if (!ticket || ticket.status !== 'done') fail('The kitchen has not finished this order yet.')
+    const d = await db.collection<IdDoc>('deliveries').findOne({ _id: String(deliveryId) }, { projection: { name: 1, phone: 1, location: 1 } })
+    if (!d) fail('This delivery no longer exists. Please refresh.')
+    const phone = whatsappDigits(String(d.phone ?? ''))
+    if (phone.length < 8) fail('This delivery has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const hello = d.name ? `Dear ${d.name},` : 'Dear guest,'
+    const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
+    const message = `${hello}\n\nGood news: your order is ready and on its way to you. It should arrive in about ${cookingLabel(minutes)}, depending on the traffic.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await kitchenTickets(db).updateOne({ _id: id }, { $set: { ready_notified_at: new Date() } })
+  })
+}
+
+// The chefs the kitchen picks from when starting an order, by name. search: part of a name,
+// searched in the database (Admin -> Chefs reads it through GET /api/admin/chefs, debounced and
+// abortable); empty = all.
+export async function listChefs(search = '') {
+  return withAdmin(async (db) =>
+    (await kitchenChefs(db).find(searchFilter(search, ['name']) as Record<string, unknown>).sort({ name: 1 }).toArray()).map((c): Chef => ({ id: c._id, name: c.name }))
+  )
+}
+
+export async function addChef(name: string) {
+  return withAdmin(async (db) => {
+    const clean = text(name, 'Chef name', CHEF_NAME_MAX, true).replace(/\s+/g, ' ')
+    const chefs = kitchenChefs(db)
+    const all = await chefs.find({}, { projection: { name: 1 } }).toArray()
+    if (all.some((c) => c.name.toLowerCase() === clean.toLowerCase())) fail('A chef with this name is already listed.')
+    await chefs.insertOne({ _id: newId(), name: clean, created_at: new Date() })
+  })
+}
+
+// Edit a chef's name (orders they already took keep the name they had then)
+export async function renameChef(id: string, name: string) {
+  return withAdmin(async (db) => {
+    const clean = text(name, 'Chef name', CHEF_NAME_MAX, true).replace(/\s+/g, ' ')
+    if (/[<>]/.test(clean)) fail('The name can not contain < or >.')
+    const chefs = kitchenChefs(db)
+    const all = await chefs.find({}, { projection: { name: 1 } }).toArray()
+    if (all.some((c) => c._id !== String(id) && c.name.toLowerCase() === clean.toLowerCase())) fail('A chef with this name is already listed.')
+    found(await chefs.updateOne({ _id: String(id) }, { $set: { name: clean } }))
+  })
+}
+
+// Orders a chef already took keep the name
+export async function removeChef(id: string) {
+  return withAdmin(async (db) => {
+    found(await kitchenChefs(db).deleteOne({ _id: String(id) }))
+  })
+}
+
 
 // ---------- SEO Studio: draft saves + publish ----------
 // Saves only write to the database (the site keeps showing its cached values). publishSite()
@@ -463,7 +786,7 @@ export async function saveBusinessInfo(input: BusinessInfo) {
     for (const key of Object.keys(DEFAULT_BUSINESS) as (keyof BusinessInfo)[]) {
       row[key] = text(input?.[key], key.replace(/_/g, ' '), 300)
     }
-    for (const key of ['site_url', 'instagram', 'facebook', 'tiktok'] as const) {
+    for (const key of ['site_url', 'instagram', 'facebook', 'tiktok', 'youtube'] as const) {
       if (row[key] && !String(row[key]).startsWith('https://')) fail(`${key.replace(/_/g, ' ')} must start with https://`)
     }
     for (const key of ['opens', 'closes'] as const) {
@@ -704,6 +1027,38 @@ export async function createImageUpload(folder: UploadFolder, fileName: string) 
   }, folder === 'seo' || folder === 'content' || folder === 'blog' ? 'seo' : 'admin')
 }
 
+// Event videos (Admin -> Events): the same signed upload, to Cloudinary's video storage. Cloudinary
+// then makes, in the background, the MP4 the event page plays and its poster still (src/lib/events.ts)
+const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm', 'm4v']
+export type VideoUploadAuth = { uploadUrl: string; apiKey: string; timestamp: number; signature: string; folder: string; publicId: string; eager: string; eagerAsync: string }
+export async function createVideoUpload(fileName: string) {
+  return withAdmin<VideoUploadAuth>(async () => {
+    const ext = String(fileName).split('.').pop()?.toLowerCase() ?? ''
+    if (!VIDEO_EXTENSIONS.includes(ext)) fail(`Only ${VIDEO_EXTENSIONS.join(', ')} videos are allowed.`)
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME
+    const apiKey = process.env.CLOUDINARY_API_KEY
+    const apiSecret = process.env.CLOUDINARY_API_SECRET
+    if (!cloudName || !apiKey || !apiSecret) fail('Video uploads are not set up yet (Cloudinary keys missing in .env.local).')
+    const params = {
+      folder: 'boat/events',
+      public_id: newId(),
+      timestamp: Math.round(Date.now() / 1000),
+      eager: `${EVENT_VIDEO_PLAY}/mp4|${EVENT_VIDEO_POSTER}/jpg`,
+      eager_async: 'true',
+    }
+    return {
+      uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`,
+      apiKey,
+      timestamp: params.timestamp,
+      signature: cloudinary.utils.api_sign_request(params, apiSecret),
+      folder: params.folder,
+      publicId: params.public_id,
+      eager: params.eager,
+      eagerAsync: params.eager_async,
+    }
+  })
+}
+
 // ---------- Reads for the admin screens (straight from the database, never cached) ----------
 
 export type MenuItemRow = Plain<{
@@ -717,6 +1072,7 @@ export type MenuItemRow = Plain<{
   ingredients: string[] | null
   is_tall: boolean | null
   is_wide: boolean | null
+  spice_choice?: boolean | null
   is_active: boolean
   created_at: string
 }>
@@ -743,20 +1099,23 @@ export async function listDailyCatch(page: number, pageSize: number, search = ''
   return withAdmin((db) => queryDailyCatch(db, { page, pageSize, search }))
 }
 
-// All offers, newest first, plus every dish (name and category) for the "applies to" picker
-export async function listOffers() {
+// All offers, newest first, plus every dish (name and category) for the "applies to" picker.
+// search: the offer's title or description
+export async function listOffers(search = '') {
   return withAdmin(async (db) => {
     const broadcastReady = offerBroadcastReady()
-    const [subscribers, offers, dishes] = await Promise.all([
+    const [subscribers, offers, dishes, categories] = await Promise.all([
       broadcastReady ? subscriberCount(db) : 0,
-      db.collection('offers').find().sort({ created_at: -1, _id: 1 }).toArray(),
+      db.collection('offers').find(searchFilter(search, ['title', 'description'])).sort({ created_at: -1, _id: 1 }).toArray(),
       db
         .collection('menu_items')
         .find({}, { projection: { name: 1, category: 1, price: 1 } })
         .sort({ category: 1, name: 1 })
         .toArray(),
+      readMenuCategories(db),
     ])
     return {
+      categories: categories.map((c) => c.name),
       broadcastReady,
       subscribers, // the count only: numbers stay on the server
       offers: offers.map((d) => toPlain(d) as unknown as Offer),
@@ -769,10 +1128,11 @@ export type OrderRow = Plain<{
   table: string
   name?: string | null // who ordered (from the menu's order form)
   phone?: string | null
-  items: { name: string; quantity: number }[]
+  items: KitchenItem[] // with the dish photo, when the menu has one
   total: number
   status: 'pending' | 'completed' | 'cancelled'
   timestamp: string
+  kitchen?: KitchenInfo | null // its kitchen record, once moved to the kitchen (src/lib/kitchen.ts)
   source?: 'booking' | 'delivery' | null // a confirmed booking's pre-order, a delivery (a dish's "Add to order"), otherwise the menu's order form
   booking_date?: string | null // when the guests come, e.g. "Fri, 20 Nov 2026"
   booking_time?: string | null
@@ -801,6 +1161,9 @@ export type BookingRow = Plain<{
   items?: PreorderItem[] | null // dishes pre-ordered from the menu
   items_total?: number | null
   cooking_minutes?: number | null // the pre-order's cooking time, set when confirmed
+  customer_note?: string | null // the admin's note to the customer, typed when confirming
+  kitchen?: KitchenInfo | null // the pre-order on the kitchen screen: waiting, cooking (by whom), done
+  ready_notified_at?: string | null // "table ready" sent on WhatsApp
   whatsapp_sent_at?: string | null // confirmation sent through the WhatsApp API
   whatsapp_error?: string | null
   status: BookingStatus
@@ -810,21 +1173,23 @@ export type BookingRow = Plain<{
 export type BookingTypeFilter = 'all' | BookingType
 export type BookingStatusFilter = 'all' | BookingStatus
 
-// One page of bookings, soonest visit first (by date and time), plus counts for the filters
-export async function listBookings(page: number, pageSize: number, type: BookingTypeFilter, status: BookingStatusFilter) {
+// One page of bookings, soonest visit first (by date and time), plus counts for the filters.
+// search: name, phone, email, fish, table, notes, pre-ordered dish (the counts follow it)
+export async function listBookings(page: number, pageSize: number, type: BookingTypeFilter, status: BookingStatusFilter, search = '') {
   return withAdmin(async (db) => {
     if (!['all', 'table', 'fish'].includes(type)) fail('Invalid booking type.')
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
-    const query = { ...(type !== 'all' && { type }), ...(status !== 'all' && { status }) }
+    const find = searchFilter(search, BOOKING_SEARCH)
+    const query = { ...find, ...(type !== 'all' && { type }), ...(status !== 'all' && { status }) }
     const bookings = db.collection('bookings')
     const [docs, total, byStatus] = await Promise.all([
       bookings.find(query).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
       bookings.countDocuments(query),
       bookings
         .aggregate<{ _id: BookingStatus; count: number }>([
-          { $match: type !== 'all' ? { type } : {} },
+          { $match: { ...find, ...(type !== 'all' && { type }) } },
           { $group: { _id: '$status', count: { $sum: 1 } } },
         ])
         .toArray(),
@@ -835,7 +1200,30 @@ export async function listBookings(page: number, pageSize: number, type: Booking
       counts.all += s.count
     }
     // whatsappApi: Confirm sends the message itself (else the admin page opens WhatsApp to tap Send)
-    return { bookings: docs.map((d) => toPlain(d) as unknown as BookingRow), total, counts, whatsappApi: whatsappApiReady() }
+    // The pre-ordered dishes with their photos (the cards show them), and what the kitchen is doing
+    // with them (its record is "booking-<id>")
+    const [images, tickets] = await Promise.all([
+      dishImages(db, docs.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
+      kitchenTickets(db).find({ _id: { $in: docs.map((d) => `booking-${d._id}`) } }).toArray(),
+    ])
+    const ticketOf = new Map(tickets.map((t) => [t._id, t]))
+    const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null)
+    return {
+      bookings: docs.map((d) => {
+        const row = toPlain(d) as unknown as BookingRow
+        const t = ticketOf.get(`booking-${row.id}`)
+        return {
+          ...row,
+          ...(row.items && { items: withImages(row.items, images) }),
+          kitchen: t
+            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at) }
+            : null,
+        }
+      }),
+      total,
+      counts,
+      whatsappApi: whatsappApiReady(),
+    }
   })
 }
 
@@ -843,23 +1231,74 @@ export async function listBookings(page: number, pageSize: number, type: Booking
 // 'failed' = the API refused it (error says why), 'off' = API not set up or not a confirmation
 export type BookingStatusResult = { whatsapp: 'sent' | 'failed' | 'off'; error?: string }
 
+// ---------- Cancelling: the customer is told on WhatsApp ----------
+
+// The reason the admin typed when cancelling (optional): one line, max 200 characters, or null
+const cancelReasonText = (value: unknown) => customerNoteText(value)
+
+// "Dear Shijin, ... has been cancelled. Reason: ..." from Boat's WhatsApp number. what: e.g.
+// "your table booking for Mon, 30 Nov 2026 at 7:00 PM". The result is saved on the record
+// (cancel_message_sent_at / cancel_message_error) so the admin card can say whether it went.
+async function sendCancellation(
+  db: Db,
+  collection: 'bookings' | 'deliveries' | 'orders',
+  id: string,
+  to: Record<string, unknown>, // the record: its name and phone
+  what: string,
+  reason: string | null
+): Promise<BookingStatusResult> {
+  const phone = whatsappDigits(String(to.phone ?? ''))
+  if (phone.length < 8) return { whatsapp: 'off' }
+  if (!whatsappChatReady()) return { whatsapp: 'failed', error: NOT_SET_UP }
+  const hello = to.name ? `Dear ${String(to.name)},` : 'Dear guest,'
+  const why = reason ? `\n\nReason: ${reason}` : ''
+  const message = `${hello}\n\nWe are sorry to let you know that ${what} has been cancelled.${why}\n\nWe would be glad to welcome you another time. Should you need any help, please call or WhatsApp us at +971 50 748 7220.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+  const sent = await sendText(phone, message)
+  await db
+    .collection<IdDoc>(collection)
+    .updateOne({ _id: id }, { $set: sent.ok ? { cancel_message_sent_at: new Date(), cancel_message_error: null } : { cancel_message_error: sent.error } })
+    .catch(() => {})
+  return sent.ok ? { whatsapp: 'sent' } : { whatsapp: 'failed', error: sent.error }
+}
+
 // cookingMinutes: when confirming a booking with pre-ordered dishes, how long they take to cook
 // (the kitchen starts them that long before the guests come; the WhatsApp confirmation says it)
-export async function setBookingStatus(id: string, status: BookingStatus, cookingMinutes?: number) {
+// customerNote: a short note for the customer, typed when confirming: in the WhatsApp confirmation and My Orders
+export async function setBookingStatus(id: string, status: BookingStatus, cookingMinutes?: number, customerNote?: string) {
   return withAdmin<BookingStatusResult>(async (db) => {
     if (!['new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     if (cookingMinutes !== undefined && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
     const cooking = status === 'confirmed' && cookingMinutes !== undefined
     const bookings = db.collection<IdDoc>('bookings')
-    const before = await bookings.findOneAndUpdate({ _id: String(id) }, { $set: { status, updated_at: new Date(), ...(cooking && { cooking_minutes: cookingMinutes }) } })
+    const note = status === 'confirmed' ? customerNoteText(customerNote) : undefined
+    // Cancelling: customerNote is the reason (optional), told to the customer on WhatsApp
+    const reason = status === 'cancelled' ? cancelReasonText(customerNote) : undefined
+    const before = await bookings.findOneAndUpdate(
+      { _id: String(id) },
+      { $set: { status, updated_at: new Date(), ...(cooking && { cooking_minutes: cookingMinutes }), ...(note !== undefined && { customer_note: note }), ...(reason !== undefined && { cancel_reason: reason }) } }
+    )
     if (!before) fail('This item no longer exists. Please refresh.')
-    const row = { ...(toPlain(before) as unknown as BookingRow), ...(cooking && { cooking_minutes: cookingMinutes }) }
+    const row = { ...(toPlain(before) as unknown as BookingRow), ...(cooking && { cooking_minutes: cookingMinutes }), ...(note !== undefined && { customer_note: note }) }
 
     // Pre-ordered dishes go to the kitchen screen when the booking is confirmed (once), and leave it
     // again if the booking is cancelled before they are cooked
-    if (status === 'confirmed' && row.items?.length) await sendPreorderToKitchen(db, row)
+    // ...and onto the kitchen screen, waiting for a chef
+    if (status === 'confirmed' && row.items?.length) {
+      await sendPreorderToKitchen(db, row)
+      await queueInKitchen(db, `booking-${row.id}`)
+    }
     if (status === 'cancelled')
       await db.collection('orders').updateMany({ booking_id: row.id, status: 'pending' }, { $set: { status: 'cancelled' } })
+    if (status === 'cancelled') await cancelKitchen(db, { booking_id: row.id })
+    // Cancelled: the tables it reserved are available again (Admin -> Tables)
+    if (status === 'cancelled') await releaseTables(db, row.id)
+
+    // Cancelled now (not before): the customer is told on WhatsApp, with the reason
+    if (status === 'cancelled' && before.status !== 'cancelled') {
+      const when = before.date && before.time ? ` for ${formatDate(visitDate(String(before.date), String(before.time)))} at ${formatTime(String(before.time))}` : ''
+      const what = before.type === 'fish' ? `your fish preparation booking${when}` : `your table booking${when}`
+      return sendCancellation(db, 'bookings', row.id, before, what, reason ?? null)
+    }
 
     // Confirming sends the customer a WhatsApp message from the restaurant's number (once). It never
     // goes from a staff member's own phone: until Wati can send it, the booking says it wasn't sent
@@ -899,7 +1338,7 @@ async function sendPreorderToKitchen(db: Db, b: BookingRow) {
         table: b.table && b.table !== ANY_TABLE ? tableLabel(b.table) : 'Booking',
         name: b.name,
         phone: b.phone,
-        items: items.map((i) => ({ name: i.name, quantity: i.quantity })),
+        items: items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })),
         total: b.items_total ?? Math.round(items.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100,
         booking_date: formatDate(visitDate(b.date, b.time)),
         booking_time: formatTime(b.time),
@@ -919,7 +1358,8 @@ async function sendBookingConfirmation(db: Db, b: BookingRow): Promise<BookingSt
     await bookings.updateOne({ _id: b.id }, { $set: { whatsapp_error: NOT_SET_UP } })
     return { whatsapp: 'failed', error: NOT_SET_UP }
   }
-  const sent = await sendConfirmation(whatsappDigits(b.phone), confirmationMessage(b), b.cooking_minutes ? cookingLabel(b.cooking_minutes) : null)
+  const cooking = b.cooking_minutes ? cookingLabel(b.cooking_minutes) : null
+  const sent = await sendConfirmation(whatsappDigits(b.phone), confirmationMessage(b, cooking, b.customer_note), cooking)
   await bookings.updateOne({ _id: b.id }, { $set: sent.ok ? { whatsapp_sent_at: new Date(), whatsapp_error: null } : { whatsapp_error: sent.error } })
   return sent.ok ? { whatsapp: 'sent' } : { whatsapp: 'failed', error: sent.error }
 }
@@ -940,7 +1380,9 @@ export async function resendBookingConfirmation(id: string) {
 export async function deleteBooking(id: string) {
   return withAdmin(async (db) => {
     found(await db.collection<IdDoc>('bookings').deleteOne({ _id: String(id) }))
+    await releaseTables(db, String(id)) // the tables it reserved are available again
     await db.collection('orders').updateMany({ booking_id: String(id), status: 'pending' }, { $set: { status: 'cancelled' } })
+    await cancelKitchen(db, { booking_id: String(id) })
   })
 }
 
@@ -951,10 +1393,12 @@ export type DeliveryRow = Plain<{
   phone: string
   location: string
   location_map?: string | null // Google Maps pin, when the customer shared their location
-  items: DeliveryItem[]
+  items: (DeliveryItem & { image?: string | null })[] // image: the dish photo, added for the cards
   items_total: number
   status: DeliveryStatus
+  kitchen?: KitchenInfo | null // on the kitchen screen: waiting, cooking (by whom), done
   cooking_minutes?: number | null // set when confirmed
+  customer_note?: string | null // the admin's note to the customer, typed when confirming
   ready_at?: string | null // confirmed time + cooking time
   received_sent_at?: string | null // "we have your order" WhatsApp
   whatsapp_sent_at?: string | null // the confirmation WhatsApp
@@ -965,17 +1409,19 @@ export type DeliveryRow = Plain<{
 export type DeliveryStatusFilter = 'all' | DeliveryStatus
 
 // One page of deliveries, newest first, plus counts for the filters
-export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter) {
+// search: name, phone, address, dish (the counts follow it)
+export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter, search = '') {
   return withAdmin(async (db) => {
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 9, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
-    const query = status === 'all' ? {} : { status }
+    const find = searchFilter(search, ['name', 'phone', 'location', 'items.name'])
+    const query = status === 'all' ? find : { ...find, status }
     const deliveries = db.collection('deliveries')
     const [docs, total, byStatus] = await Promise.all([
       deliveries.find(query).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
       deliveries.countDocuments(query),
-      deliveries.aggregate<{ _id: DeliveryStatus; count: number }>([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
+      deliveries.aggregate<{ _id: DeliveryStatus; count: number }>([{ $match: find }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
     ])
     const counts = { all: 0, new: 0, confirmed: 0, cancelled: 0 }
     for (const s of byStatus) {
@@ -983,30 +1429,74 @@ export async function listDeliveries(page: number, pageSize: number, status: Del
       counts.all += s.count
     }
     // whatsappApi: Confirm sends the WhatsApp message itself
-    return { deliveries: docs.map((d) => toPlain(d) as unknown as DeliveryRow), total, counts, whatsappApi: deliveryWhatsappReady() }
+    // The dish photos, and what the kitchen is doing with each (its record is keyed "delivery-<id>")
+    const [images, tickets] = await Promise.all([
+      dishImages(db, docs.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
+      kitchenTickets(db).find({ _id: { $in: docs.map((d) => `delivery-${d._id}`) } }).toArray(),
+    ])
+    const ticketOf = new Map(tickets.map((t) => [t._id, t]))
+    const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null)
+    return {
+      deliveries: docs.map((d) => {
+        const row = toPlain(d) as unknown as DeliveryRow
+        const t = ticketOf.get(`delivery-${row.id}`)
+        return {
+          ...row,
+          items: withImages(row.items, images),
+          kitchen: t
+            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
+            : null,
+        }
+      }),
+      total,
+      counts,
+      whatsappApi: deliveryWhatsappReady(),
+    }
   })
 }
 
 // Confirm (with the cooking time): the food goes to the kitchen screen and the customer gets the
 // confirmation on WhatsApp. Cancel: it leaves the kitchen screen if not cooked yet.
-export async function setDeliveryStatus(id: string, status: DeliveryStatus, cookingMinutes?: number) {
+export async function setDeliveryStatus(id: string, status: DeliveryStatus, cookingMinutes?: number, customerNote?: string) {
   return withAdmin<BookingStatusResult>(async (db) => {
     if (!['new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
-    if (status === 'confirmed' && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
+    // The cooking time is optional (Confirm no longer asks; "Send: cooking started" gives the time)
+    if (cookingMinutes !== undefined && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
     const deliveries = db.collection<IdDoc>('deliveries')
     const now = new Date()
     const set: Record<string, unknown> = { status, updated_at: now }
+    // Cancelling: customerNote is the reason (optional), told to the customer on WhatsApp
+    const reason = status === 'cancelled' ? cancelReasonText(customerNote) : null
+    if (status === 'cancelled') set.cancel_reason = reason
     if (status === 'confirmed') {
-      set.cooking_minutes = cookingMinutes
-      set.ready_at = new Date(now.getTime() + cookingMinutes! * 60_000)
+      set.cooking_minutes = cookingMinutes ?? null
+      set.customer_note = customerNoteText(customerNote)
+      set.ready_at = cookingMinutes ? new Date(now.getTime() + cookingMinutes * 60_000) : null
     }
     const before = await deliveries.findOneAndUpdate({ _id: String(id) }, { $set: set })
     if (!before) fail('This item no longer exists. Please refresh.')
-    const row = { ...(toPlain(before) as unknown as DeliveryRow), ...(status === 'confirmed' && { cooking_minutes: cookingMinutes!, ready_at: (set.ready_at as Date).toISOString() }) }
+    const row = {
+      ...(toPlain(before) as unknown as DeliveryRow),
+      ...(status === 'confirmed' && {
+        cooking_minutes: (set.cooking_minutes as number | null) ?? undefined,
+        ready_at: set.ready_at ? (set.ready_at as Date).toISOString() : undefined,
+        customer_note: set.customer_note as string | null,
+      }),
+    }
 
-    if (status === 'confirmed') await sendDeliveryToKitchen(db, row)
+    if (status === 'confirmed') {
+      await sendDeliveryToKitchen(db, row)
+      await queueInKitchen(db, `delivery-${row.id}`) // the kitchen screen shows it, waiting for a chef
+    }
     if (status === 'cancelled')
       await db.collection('orders').updateMany({ delivery_id: row.id, status: 'pending' }, { $set: { status: 'cancelled' } })
+    if (status === 'cancelled') await cancelKitchen(db, { delivery_id: row.id })
+
+    // Cancelled now (not before): the customer is told on WhatsApp, with the reason
+    if (status === 'cancelled' && before.status !== 'cancelled') {
+      const dishes = ((before.items ?? []) as { name: string; quantity: number }[]).map((i) => `${i.quantity} x ${i.name}`).join(', ')
+      return sendCancellation(db, 'deliveries', row.id, before, `your delivery order${dishes ? ` (${dishes})` : ''}`, reason)
+    }
 
     // Confirming sends the WhatsApp confirmation (once; "Send WhatsApp" tries again if it failed)
     if (status !== 'confirmed' || before.status === 'confirmed') return { whatsapp: 'off' }
@@ -1034,7 +1524,7 @@ async function sendDeliveryToKitchen(db: Db, d: DeliveryRow) {
     phone: d.phone,
     location: d.location,
     location_map: d.location_map ?? null,
-    items: d.items.map((i) => ({ name: i.name, quantity: i.quantity })),
+    items: d.items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })),
     total: d.items_total,
     status: 'pending',
     ...timing,
@@ -1052,9 +1542,24 @@ async function sendDeliveryWhatsapp(db: Db, d: DeliveryRow): Promise<BookingStat
     ...deliveryMessageParams(d),
     cooking_time: cookingLabel(d.cooking_minutes ?? DEFAULT_COOKING_MIN),
     ready_time: d.ready_at ? dubaiClock(d.ready_at) : '',
-  })
+  }, d.customer_note)
   await deliveries.updateOne({ _id: d.id }, { $set: sent.ok ? { whatsapp_sent_at: new Date(), whatsapp_error: null } : { whatsapp_error: sent.error } })
   return sent.ok ? { whatsapp: 'sent' } : { whatsapp: 'failed', error: sent.error }
+}
+
+// "Send to kitchen" on a confirmed delivery that isn't on the kitchen screen (confirmed before the
+// kitchen screen took confirmed food by itself, or taken off it)
+export async function deliveryToKitchen(id: string) {
+  return withAdmin(async (db) => {
+    const doc = await db.collection<IdDoc>('deliveries').findOne({ _id: String(id) })
+    if (!doc) fail('This item no longer exists. Please refresh.')
+    const d = toPlain(doc!) as unknown as DeliveryRow
+    if (d.status !== 'confirmed') fail('Confirm the delivery first.')
+    await sendDeliveryToKitchen(db, d)
+    const res = await queueInKitchen(db, `delivery-${d.id}`)
+    if (res === 'already') fail('This delivery is already in the kitchen.')
+    if (res === 'not-pending') fail('This order was already completed.')
+  })
 }
 
 // "Send WhatsApp" on a confirmed delivery whose message didn't go
@@ -1074,6 +1579,7 @@ export async function deleteDelivery(id: string) {
   return withAdmin(async (db) => {
     found(await db.collection<IdDoc>('deliveries').deleteOne({ _id: String(id) }))
     await db.collection('orders').updateMany({ delivery_id: String(id), status: 'pending' }, { $set: { status: 'cancelled' } })
+    await cancelKitchen(db, { delivery_id: String(id) })
   })
 }
 
@@ -1082,35 +1588,51 @@ export type OrderFilter = 'all' | 'pending' | 'completed' | 'cancelled' | 'deliv
 // Upcoming table bookings (new or confirmed, from today on), soonest first: the dashboard's
 // "Table Bookings" tab, with their pre-ordered food. Confirming stays in Admin -> Bookings.
 const upcomingBookings = () => ({ status: { $in: ['new', 'confirmed'] }, date: { $gte: dubaiNow().date } })
-export async function listUpcomingBookings(page: number, pageSize: number) {
+const BOOKING_SEARCH = ['name', 'phone', 'email', 'fish_type', 'table', 'notes', 'items.name']
+// search: as Admin -> Table Booking
+export async function listUpcomingBookings(page: number, pageSize: number, search = '') {
   return withAdmin(async (db) => {
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const bookings = db.collection('bookings')
+    const where = { ...upcomingBookings(), ...searchFilter(search, BOOKING_SEARCH) }
     const [docs, total] = await Promise.all([
-      bookings.find(upcomingBookings()).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
-      bookings.countDocuments(upcomingBookings()),
+      bookings.find(where).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
+      bookings.countDocuments(where),
     ])
-    return { bookings: docs.map((d) => toPlain(d) as unknown as BookingRow), total }
+    // The pre-ordered dishes with their photos (the dashboard's booking cards show them)
+    const images = await dishImages(db, docs.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name)))
+    return {
+      bookings: docs.map((d) => {
+        const row = toPlain(d) as unknown as BookingRow
+        return row.items ? { ...row, items: withImages(row.items, images) } : row
+      }),
+      total,
+    }
   })
 }
 
 // Orders (newest first) from the orders collection, plus totals for the dashboard.
 // filter = which orders; with a page size only that page is returned (dashboard), without it
 // every matching order (kitchen screen: all pending orders).
-export async function listOrders(page?: number, pageSize?: number, filter: OrderFilter = 'pending') {
+// search: name, phone, table, delivery address, dish, order number. The totals (revenue, tab counts)
+// stay for all orders; "total" (the pages) follows the search.
+export async function listOrders(page?: number, pageSize?: number, filter: OrderFilter = 'pending', search = '') {
   return withAdmin(async (db) => {
     if (!['all', 'pending', 'completed', 'cancelled', 'delivery'].includes(filter)) fail('Invalid order filter.')
     const orders = db.collection('orders')
     // "delivery": every delivery order (any status), newest first
-    const query = filter === 'all' ? {} : filter === 'delivery' ? { source: 'delivery' } : { status: filter }
+    const base = filter === 'all' ? {} : filter === 'delivery' ? { source: 'delivery' } : { status: filter }
+    const find = searchFilter(search, ['name', 'phone', 'table', 'location', 'items.name', '_id'])
+    const query = { ...base, ...find }
     let cursor = orders.find(query).sort({ timestamp: -1, _id: 1 })
     if (pageSize !== undefined) {
       const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
       cursor = cursor.skip(Math.max(Math.floor(page ?? 0) || 0, 0) * size).limit(size)
     }
-    const [rows, byStatus, bookings, deliveries] = await Promise.all([
+    const [rows, matching, byStatus, bookings, deliveries] = await Promise.all([
       cursor.toArray(),
+      Object.keys(find).length ? orders.countDocuments(query) : Promise.resolve(-1),
       orders
         .aggregate<{ _id: string; count: number; revenue: number }>([
           { $group: { _id: '$status', count: { $sum: 1 }, revenue: { $sum: '$total' } } },
@@ -1126,9 +1648,27 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
       counts.all += s.count
       if (s._id !== 'cancelled') revenue += s.revenue // a cancelled order earns nothing
     }
+    // Each order's kitchen record and the dish photos
+    const ids = rows.map((d) => String(d._id))
+    const [tickets, images] = await Promise.all([
+      kitchenTickets(db).find({ _id: { $in: ids } }).toArray(),
+      dishImages(db, rows.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
+    ])
+    const ticketOf = new Map(tickets.map((t) => [t._id, t]))
+    const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null)
     return {
-      orders: rows.map((d) => toPlain(d) as unknown as OrderRow),
-      total: counts[filter], // orders matching the filter (for the pagination)
+      orders: rows.map((d) => {
+        const row = toPlain(d) as unknown as OrderRow
+        const t = ticketOf.get(row.id)
+        return {
+          ...row,
+          items: withImages(row.items ?? [], images),
+          kitchen: t
+            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
+            : null,
+        }
+      }),
+      total: matching >= 0 ? matching : counts[filter], // orders matching the filter and search (for the pagination)
       counts,
       bookings,
       revenue: Math.round(revenue * 100) / 100,
@@ -1187,7 +1727,13 @@ export type GameClaimRow = {
   bill_no: string | null
   bill_amount: number | null
   discount_amount: number | null
+  // the customer pressed "Claim" on Play & Win with this bill number (not applied yet)
+  redeem_requested_at: string | null
+  redeem_bill_no: string | null
 }
+
+// Applied: the claim, and whether the customer's WhatsApp "offer claimed" message went
+export type AppliedClaim = { row: GameClaimRow; whatsapp: 'sent' | 'failed' | 'off'; whatsappError?: string }
 
 export type GameClaimFilter = 'ready' | 'used' | 'all'
 
@@ -1200,7 +1746,7 @@ export async function listGameClaims(search: string, filter: GameClaimFilter, pa
 
 // Applies a claim's discount to a bill, once: the bill number and amount are kept with it
 export async function applyGameClaim(id: string, billNo: string, billAmount: number) {
-  return withAdmin<GameClaimRow>(async (db) => {
+  return withAdmin<AppliedClaim>(async (db) => {
     const bill = text(billNo, 'Bill number', 40, true)
     const amount = price(billAmount)
     if (amount <= 0) fail('Enter the bill amount.')
@@ -1230,7 +1776,22 @@ export async function applyGameClaim(id: string, billNo: string, billAmount: num
       throw e
     }
     if (!updated) fail('This claim was just used. Please refresh.')
-    return claimRow(updated)
+    // WhatsApp: "your offer is claimed", with the bill, the discount and what was paid (best effort:
+    // the discount is applied either way)
+    const paid = Math.max(Math.round((amount - discount) * 100) / 100, 0)
+    const sent = await sendGameClaimed(updated.phone, {
+      customer_name: updated.name.trim().split(/s+/)[0],
+      percent: formatPercent(updated.percent),
+      bill_no: bill,
+      bill: formatPrice(amount),
+      discount: formatPrice(discount),
+      paid: formatPrice(paid),
+    }).catch(() => ({ ok: false as const, error: 'Could not reach WhatsApp.' }))
+    return {
+      row: claimRow(updated),
+      whatsapp: sent === null ? ('off' as const) : sent.ok ? ('sent' as const) : ('failed' as const),
+      ...(sent && !sent.ok ? { whatsappError: sent.error } : {}),
+    }
   })
 }
 
@@ -1252,5 +1813,237 @@ export async function deleteGameClaim(id: string) {
     if (!gone) fail('This item no longer exists. Please refresh.')
     // The number still played today: it can't register for 3 new races until tomorrow
     if (gone.day === dubaiNow().date) await markPlayed(gone.phone, gone.day, db)
+  })
+}
+
+// ---------- Tables (Admin -> Tables; the booking form and /tables show them) ----------
+
+const TABLE_STATUS_VALUES: TableStatus[] = ['available', 'reserved', 'occupied', 'unavailable']
+
+// Every table; one reserved by a booking also says whose (name, date, time)
+export async function listTables() {
+  return withAdmin(async (db) => {
+    const tables = await getTables(db)
+    const ids = [...new Set(tables.map((t) => t.reserved_by).filter((x): x is string => !!x))]
+    if (!ids.length) return tables
+    const bookings = await db.collection<IdDoc>('bookings').find({ _id: { $in: ids } }, { projection: { name: 1, date: 1, time: 1 } }).toArray()
+    const byId = new Map(bookings.map((b) => [String(b._id), { name: String(b.name ?? ''), date: String(b.date ?? ''), time: String(b.time ?? '') }]))
+    return tables.map((t) => (t.reserved_by ? { ...t, reserved_for: byId.get(t.reserved_by) ?? null } : t))
+  })
+}
+
+function tableSeats(value: unknown) {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > MAX_TABLE_SEATS) fail(`Capacity must be 1 to ${MAX_TABLE_SEATS} guests.`)
+  return n
+}
+
+// A new table: its area, number and capacity (how many guests). Starts available.
+export async function createTable(input: { area: TableArea; number: number; seats: number | null }) {
+  return withAdmin(async (db) => {
+    const area = input?.area
+    if (area !== 'inside' && area !== 'outside') fail('Please choose Inside or Outside.')
+    const number = Number(input?.number)
+    if (!Number.isInteger(number) || number < 1 || number > MAX_TABLE_NUMBER) fail(`Table number must be 1 to ${MAX_TABLE_NUMBER}.`)
+    const seats = tableSeats(input?.seats)
+    await getTables(db) // the first time: the restaurant's tables are copied in first
+    const id = tableId(area, number)
+    const res = await tablesCollection(db).updateOne({ _id: id }, { $setOnInsert: { area, number, seats, status: 'available', updated_at: new Date() } }, { upsert: true })
+    if (!res.upsertedCount) fail(`${tableLabel(id)} already exists.`)
+    return { id }
+  })
+}
+
+// Edit a table: its area, number and capacity. The area and number make its id ("out-46"), so a
+// new number moves it to a new id, and the bookings that chose it move along with it.
+export async function updateTable(id: string, input: { area: TableArea; number: number; seats: number | null }) {
+  return withAdmin(async (db) => {
+    const area = input?.area
+    if (area !== 'inside' && area !== 'outside') fail('Please choose Inside or Outside.')
+    const number = Number(input?.number)
+    if (!Number.isInteger(number) || number < 1 || number > MAX_TABLE_NUMBER) fail(`Table number must be 1 to ${MAX_TABLE_NUMBER}.`)
+    const seats = tableSeats(input?.seats)
+    const col = tablesCollection(db)
+    const old = await col.findOne({ _id: String(id) })
+    if (!old) fail('This table no longer exists. Please refresh.')
+    const nextId = tableId(area, number)
+    if (nextId === old._id) {
+      await col.updateOne({ _id: old._id }, { $set: { seats, updated_at: new Date() } })
+      return { id: nextId }
+    }
+    if (await col.findOne({ _id: nextId }, { projection: { _id: 1 } })) fail(`${tableLabel(nextId)} already exists.`)
+    await col.insertOne({ ...old, _id: nextId, area, number, seats, updated_at: new Date() })
+    await col.deleteOne({ _id: old._id })
+    // Bookings keep the table as ids ("out-46", or "in-3,in-4" for several): swap the old id
+    const bookings = db.collection<IdDoc>('bookings')
+    const using = await bookings.find({ table: { $regex: `(^|,)${old._id}(,|$)` } }, { projection: { table: 1 } }).toArray()
+    for (const b of using)
+      await bookings.updateOne({ _id: b._id }, { $set: { table: joinTables(tableIds(String(b.table)).map((x) => (x === old._id ? nextId : x))) } })
+    return { id: nextId }
+  })
+}
+
+// Edit: the capacity (the number and area make the table's id, kept by its bookings)
+export async function updateTableSeats(id: string, seats: number | null) {
+  return withAdmin(async (db) => {
+    found(await tablesCollection(db).updateOne({ _id: String(id) }, { $set: { seats: tableSeats(seats), updated_at: new Date() } }))
+  })
+}
+
+// Reserved / occupied / not available: the booking form shows it but it can't be chosen
+export async function setTableStatus(id: string, status: TableStatus) {
+  return withAdmin(async (db) => {
+    if (!TABLE_STATUS_VALUES.includes(status)) fail('Invalid table status.')
+    // Set by hand: no longer tied to a booking (cancelling that booking won't change it)
+    found(await tablesCollection(db).updateOne({ _id: String(id) }, { $set: { status, updated_at: new Date() }, $unset: { reserved_by: '' } }))
+  })
+}
+
+// Bookings that chose it keep its name ("Inside 3")
+export async function deleteTable(id: string) {
+  return withAdmin(async (db) => {
+    found(await tablesCollection(db).deleteOne({ _id: String(id) }))
+  })
+}
+
+// ---------- Sidebar notifications (Admin -> Table Booking, Delivery) ----------
+
+// Everything new in the last day, newest first, for the admin's notifications (the bell in the
+// top bar, src/app/admin/NotificationBell.tsx, and a pop-up for each new one): a new table booking,
+// delivery or menu order (table / takeaway), and the kitchen's "Start processing" and "Complete".
+export type AdminEventKind = 'booking' | 'delivery' | 'order' | 'started' | 'done' | 'claim'
+export type AdminEvent = {
+  key: string // the same event always has the same key (so it is never told twice)
+  kind: AdminEventKind
+  at: string
+  name: string // the customer
+  chef: string // started / done: who
+  detail: string // e.g. "Table 5", "Delivery", "Mon, 30 Nov 2026 at 7:00 PM"
+  href: string // where to see it
+}
+const EVENTS_HOURS = 24
+const EVENTS_MAX = 40
+
+// The sidebar's red counts (new bookings and deliveries not confirmed yet) and the notifications,
+// checked every few seconds on every admin page.
+export async function newOrderCounts() {
+  return withAdmin(async (db) => {
+    const since = new Date(Date.now() - EVENTS_HOURS * 3_600_000)
+    const [bookings, deliveries, newBookings, newDeliveries, newOrders, tickets, claimsAsked] = await Promise.all([
+      db.collection('bookings').countDocuments({ status: 'new' }),
+      db.collection('deliveries').countDocuments({ status: 'new' }),
+      db.collection('bookings').find({ created_at: { $gte: since } }, { projection: { name: 1, date: 1, time: 1, created_at: 1, type: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
+      db.collection('deliveries').find({ created_at: { $gte: since } }, { projection: { name: 1, created_at: 1, items_total: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
+      // Menu orders only (a delivery's or booking's kitchen order is told as the delivery / booking)
+      db.collection('orders').find({ timestamp: { $gte: since }, source: { $in: [null] } }, { projection: { name: 1, table: 1, timestamp: 1 } }).sort({ timestamp: -1 }).limit(EVENTS_MAX).toArray(),
+      kitchenTickets(db)
+        .find({ status: { $ne: 'cancelled' }, $or: [{ started_at: { $gte: since } }, { completed_at: { $gte: since } }] }, { projection: { name: 1, chef: 1, started_at: 1, completed_at: 1, source: 1, table: 1 } })
+        .sort({ started_at: -1 })
+        .limit(EVENTS_MAX)
+        .toArray(),
+      // A customer claiming their Catbo Racing discount on a bill (Play & Win -> Claim)
+      db
+        .collection<ClaimDoc>('game_claims')
+        .find({ redeem_requested_at: { $gte: since } }, { projection: { name: 1, code: 1, percent: 1, redeem_requested_at: 1, redeem_bill_no: 1 } })
+        .sort({ redeem_requested_at: -1 })
+        .limit(EVENTS_MAX)
+        .toArray(),
+    ])
+    const iso = (d: unknown) => new Date(d as string).toISOString()
+    const where = (source: unknown, table: unknown) =>
+      source === 'delivery' ? 'Delivery' : source === 'booking' ? 'Booking pre-order' : table && table !== 'Takeaway' ? `Table ${String(table)}` : 'Takeaway'
+    const events: AdminEvent[] = [
+      ...newBookings.map((b) => ({
+        key: `booking:${b._id}`,
+        kind: 'booking' as const,
+        at: iso(b.created_at),
+        name: String(b.name ?? ''),
+        chef: '',
+        detail: b.date && b.time ? `${formatDate(visitDate(String(b.date), String(b.time)))} at ${formatTime(String(b.time))}` : b.type === 'fish' ? 'Fish preparation' : 'Table booking',
+        href: '/admin/bookings',
+      })),
+      ...newDeliveries.map((d) => ({
+        key: `delivery:${d._id}`,
+        kind: 'delivery' as const,
+        at: iso(d.created_at),
+        name: String(d.name ?? ''),
+        chef: '',
+        detail: typeof d.items_total === 'number' ? `AED ${d.items_total}` : 'Delivery',
+        href: '/admin/deliveries',
+      })),
+      ...claimsAsked.map((c) => ({
+        key: `claim:${c._id}:${iso(c.redeem_requested_at)}`,
+        kind: 'claim' as const,
+        at: iso(c.redeem_requested_at),
+        name: String(c.name ?? ''),
+        chef: '',
+        detail: `Bill ${c.redeem_bill_no ?? ''} · ${formatPercent(c.percent)}% off · code ${c.code}`,
+        href: `/admin/game-claims?code=${c.code}`, // that customer's card, the bill number in it
+      })),
+      ...newOrders.map((o) => ({ key: `order:${o._id}`, kind: 'order' as const, at: iso(o.timestamp), name: String(o.name ?? ''), chef: '', detail: where(null, o.table), href: '/admin' })),
+      ...tickets.flatMap((t) => {
+        const base = { name: t.name ?? '', chef: t.chef ?? '', detail: where(t.source, t.table), href: '/admin' }
+        const out: AdminEvent[] = []
+        if (t.started_at && t.started_at >= since) out.push({ key: `${t._id}:started`, kind: 'started', at: iso(t.started_at), ...base })
+        if (t.completed_at && t.completed_at >= since) out.push({ key: `${t._id}:done`, kind: 'done', at: iso(t.completed_at), ...base })
+        return out
+      }),
+    ]
+      .sort((x, y) => (x.at < y.at ? 1 : -1))
+      .slice(0, EVENTS_MAX)
+    return { bookings, deliveries, events }
+  })
+}
+
+// ---------- Kitchen logins (Admin -> Kitchen Logins) ----------
+// The email and password the kitchen tablet signs in with at /admin/login (it then sees only the
+// kitchen screen). Only kitchen accounts are listed or changed here: admin and SEO accounts never.
+// Passwords are stored as scrypt hashes (src/lib/session.ts); a new password, or removing the
+// account, signs that kitchen out everywhere at once.
+
+export type KitchenAccount = { email: string; created_at: string | null; last_login_at: string | null }
+const KITCHEN_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
+const MIN_PASSWORD = 8
+
+export async function listKitchenAccounts() {
+  return withAdmin<KitchenAccount[]>(async (db) => {
+    const docs = await db
+      .collection<{ email: string; role: string; created_at?: Date; last_login_at?: Date }>('admin_users')
+      .find({ role: 'kitchen' }, { projection: { email: 1, created_at: 1, last_login_at: 1 } })
+      .sort({ email: 1 })
+      .toArray()
+    return docs.map((d) => ({ email: d.email, created_at: d.created_at?.toISOString() ?? null, last_login_at: d.last_login_at?.toISOString() ?? null }))
+  })
+}
+
+// New kitchen login, or a new password for an existing one
+export async function saveKitchenAccount(emailTyped: string, password: string) {
+  return withAdmin<KitchenAccount>(async (db) => {
+    const email = String(emailTyped ?? '').trim().toLowerCase()
+    const pass = String(password ?? '')
+    if (!KITCHEN_EMAIL_RE.test(email) || email.length > 200) fail('Enter a valid email, e.g. kitchen@boatseafood.com.')
+    if (pass.length < MIN_PASSWORD) fail(`The password needs at least ${MIN_PASSWORD} characters.`)
+    if (pass.length > 200) fail('The password is too long.')
+    const users = db.collection<{ email: string; role: string; password_hash: string; created_at?: Date; updated_at?: Date }>('admin_users')
+    const existing = await users.findOne({ email })
+    if (existing && existing.role !== 'kitchen') fail('This email is used by an admin or SEO account. Use another email for the kitchen.')
+    const now = new Date()
+    await users.updateOne(
+      { email, role: 'kitchen' },
+      { $set: { password_hash: await hashPassword(pass), updated_at: now }, $setOnInsert: { email, role: 'kitchen', created_at: now } },
+      { upsert: true }
+    )
+    if (existing) await deleteSessionsFor(email) // a changed password signs the old one out everywhere
+    return { email, created_at: (existing?.created_at ?? now).toISOString(), last_login_at: null }
+  })
+}
+
+export async function removeKitchenAccount(emailTyped: string) {
+  return withAdmin(async (db) => {
+    const email = String(emailTyped ?? '').trim().toLowerCase()
+    const gone = await db.collection('admin_users').deleteOne({ email, role: 'kitchen' })
+    if (!gone.deletedCount) fail('This kitchen login no longer exists. Please refresh.')
+    await deleteSessionsFor(email)
   })
 }

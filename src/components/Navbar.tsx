@@ -2,14 +2,17 @@
 
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
-import { Menu as MenuIcon, X, ShoppingBag, ChevronDown } from "lucide-react";
+import { Menu as MenuIcon, X, ShoppingCart, ChevronDown, Gamepad2 } from "lucide-react";
+import { REWARDS_HREF } from "@/lib/play-game";
+import { MyOrdersLink, OrderUpdateNote, useOrderUpdates } from "./MyOrdersBell";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { useSection } from "@/context/ContentContext";
 import { useDeliveryApps } from "@/context/DeliveryContext";
 import { cdn } from "@/lib/cdn";
 import { TOUR_PUBLISHED } from "@/lib/seo";
+import { CART_BUMP } from "@/lib/fly-to-cart";
 
 const smoothEase = [0.16, 1, 0.3, 1] as const;
 
@@ -128,14 +131,56 @@ function NavDropdown({
   );
 }
 
-export default function Navbar() {
+// At a restaurant table (the menu's ?table=, from the table's QR code) the cart is the table's order,
+// shown in the menu's own panel; anywhere else it is the cart page
+const atTable = (pathname: string) => pathname === "/menu" && new URLSearchParams(window.location.search).has("table");
+
+// The cart icon, with how many dishes are in it
+function CartButton({ className = "" }: { className?: string }) {
   const { cartCount, setIsCartOpen } = useCart();
   const pathname = usePathname();
+  // A dish just landed (src/lib/fly-to-cart.ts): the icon bounces and the badge pops
+  const [bump, setBump] = useState(0);
+  useEffect(() => {
+    const onBump = () => setBump((n) => n + 1);
+    window.addEventListener(CART_BUMP, onBump);
+    return () => window.removeEventListener(CART_BUMP, onBump);
+  }, []);
+  return (
+    <Link
+      href="/cart"
+      onClick={(e) => {
+        if (!atTable(pathname)) return;
+        e.preventDefault();
+        setIsCartOpen(true);
+      }}
+      aria-label={cartCount ? `Cart, ${cartCount} ${cartCount === 1 ? "dish" : "dishes"}` : "Cart"}
+      className={`relative flex items-center justify-center text-white/80 hover:text-white transition-colors ${className}`}
+    >
+      <span key={`icon-${bump}`} data-cart-icon className={`block ${bump ? "cart-bump" : ""}`}>
+        <ShoppingCart size={22} aria-hidden />
+      </span>
+      {cartCount > 0 && (
+        <span key={`badge-${bump}`} className={`absolute -top-2 -right-2.5 bg-ocean text-navy min-w-5 h-5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center ${bump ? "cart-badge-pop" : ""}`}>
+          {cartCount}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+export default function Navbar() {
+  const { cartCount, setIsCartOpen } = useCart();
+  // My Orders notifications: one check for the desktop and the phone navbar
+  const orderUpdates = useOrderUpdates();
+  const pathname = usePathname();
+  const router = useRouter();
   const nav = useSection("navbar").fields;
   const deliveryApps = useDeliveryApps(); // Admin -> Delivery Apps; none: no Order Online menu
   // The Booking menu. Labels fall back while the site text cache is older than them.
   const bookingLinks = [
-    { href: "/book", label: nav.nav_prebook || "Table Booking" },
+    // Table booking itself: the Book a table button on Our Tables (/tables -> /book)
+    { href: "/tables", label: "Our Tables" },
     { href: "/menu", label: nav.nav_delivery || "Delivery" },
   ];
   const bookingLabel = nav.nav_booking || "Booking";
@@ -149,7 +194,10 @@ export default function Navbar() {
   const linksAfter = [
     ...(TOUR_PUBLISHED ? [{ href: "/360-view", label: nav.nav_tour || "360 View" }] : []),
     { href: "/blog", label: nav.nav_blog || "Blog" },
+    { href: "/my-orders", label: "My Orders" },
     { href: "/your-fish", label: nav.nav_fresh, accent: true },
+    // Play & Win: the rewards page (what the game gives, and its Play button)
+    { href: REWARDS_HREF, label: nav.nav_game || "Play & Win", game: true },
   ];
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -192,15 +240,15 @@ export default function Navbar() {
       <div
         className={`flex items-center justify-between transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isScrolled
-            ? "px-8 md:px-16 lg:px-8 xl:px-16 pt-3 pb-1.5 md:py-1.5 bg-ink/95 backdrop-blur-md shadow-2xl"
-            : "px-8 md:px-16 lg:px-8 xl:px-16 pt-4 pb-3 md:py-3 bg-ink/80 backdrop-blur-sm"
+            ? "px-5 sm:px-8 md:px-16 lg:px-6 xl:px-10 min-[1600px]:px-16 pt-3 pb-1.5 md:py-1.5 bg-ink/95 backdrop-blur-md shadow-2xl"
+            : "px-5 sm:px-8 md:px-16 lg:px-6 xl:px-10 min-[1600px]:px-16 pt-4 pb-3 md:py-3 bg-ink/80 backdrop-blur-sm"
         }`}
       >
         {/* Logo */}
         <div className="relative shrink-0">
         <Link
           href="/"
-          className="relative h-16 md:h-20 w-52 md:w-auto shrink-0 no-underline flex items-center"
+          className="relative h-16 md:h-20 w-auto shrink-0 no-underline flex items-center"
         >
           <img
             src={cdn("/logo.webp")}
@@ -213,11 +261,11 @@ export default function Navbar() {
 
         {/* Desktop Menu */}
         <nav aria-label="Main" className="hidden lg:block">
-          <ul className="flex items-center gap-3 min-[1280px]:gap-4 min-[1440px]:gap-7 list-none m-0 p-0">
+          <ul className="flex items-center gap-3 min-[1280px]:gap-4 min-[1440px]:gap-4 min-[1600px]:gap-5 min-[1800px]:gap-7 list-none m-0 p-0">
             <li>
               <Link
                 href="/menu"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group"
               >
                 {nav.nav_menu}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -226,7 +274,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/#exp"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group"
               >
                 {nav.nav_experience}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -235,7 +283,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/#loc"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group"
               >
                 {nav.nav_location}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -244,7 +292,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/events"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group"
               >
                 {nav.nav_events}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -253,7 +301,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/menu?offers"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group"
               >
                 {nav.nav_offer}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -266,7 +314,7 @@ export default function Navbar() {
                     type="button"
                     aria-expanded={open}
                     aria-haspopup="true"
-                    className={`${open ? "text-white" : "text-white/65"} hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap flex items-center gap-1`}
+                    className={`${open ? "text-white" : "text-white/65"} hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap flex items-center gap-1`}
                   >
                     {bookingLabel}
                     <ChevronDown size={14} aria-hidden className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
@@ -288,7 +336,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/360-view"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
               >
                 {nav.nav_tour || "360 View"}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -298,7 +346,7 @@ export default function Navbar() {
             <li>
               <Link
                 href="/blog"
-                className="text-white/65 hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
+                className="text-white/65 hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
               >
                 {nav.nav_blog || "Blog"}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-ocean scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
@@ -307,43 +355,54 @@ export default function Navbar() {
             <li>
               <Link
                 href="/your-fish"
-                className="text-[#C49A3C] hover:text-white text-[11.5px] min-[1280px]:text-[13px] min-[1440px]:text-[14px] font-medium tracking-[0.8px] min-[1280px]:tracking-[1.2px] min-[1440px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
+                className="text-[#C49A3C] hover:text-white text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors relative group whitespace-nowrap"
               >
                 {nav.nav_fresh}
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-[#C49A3C] scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
+              </Link>
+            </li>
+            {/* Play & Win: the Catbo Racing game (a discount on the bill) */}
+            <li>
+              <Link
+                href={REWARDS_HREF}
+                title={nav.nav_game || "Play & Win"}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C49A3C]/60 p-1.5 min-[1440px]:px-3 min-[1440px]:py-1 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors whitespace-nowrap"
+              >
+                <Gamepad2 size={13} aria-hidden className="shrink-0" />
+                {/* Below 1440px the navbar is full: the trophy only (the name stays for screen readers) */}
+                <span className="sr-only min-[1440px]:not-sr-only min-[1440px]:whitespace-nowrap">{nav.nav_game || "Play & Win"}</span>
               </Link>
             </li>
           </ul>
         </nav>
         
         <div className="hidden lg:flex items-center gap-2 min-[1280px]:gap-3 min-[1440px]:gap-5">
+          {/* My Orders: the customer's bookings and deliveries, by their WhatsApp number (with the
+              number of updates since they last looked) */}
+          <MyOrdersLink count={orderUpdates.count} showLabel className="ml-2 min-[1280px]:ml-4" />
+          <CartButton className="p-1" />
           {/* Order Online: the button orders on the website; its menu lists the delivery apps */}
           <NavDropdown
             align="right"
             empty={deliveryApps.length === 0}
-            className="ml-1 min-[1280px]:ml-3 min-[1440px]:ml-6"
+            className="ml-1 min-[1280px]:ml-2 min-[1440px]:ml-3"
             trigger={(open) => (
               <Link
                 href="/menu"
-                // On the menu page it stays there (keeping a table's ?table=): opens the table's order when
-                // it has dishes (only a table's order fills the cart, see MenuClient), else goes down to the dishes
+                // On the menu page it stays there (keeping a table's ?table=): with dishes chosen it opens
+                // the table's order (at a table) or the cart page, else goes down to the dishes
                 onClick={(e) => {
                   if (pathname !== "/menu") return;
                   e.preventDefault();
-                  if (cartCount > 0) return setIsCartOpen(true);
+                  if (cartCount > 0) return atTable(pathname) ? setIsCartOpen(true) : router.push("/cart");
                   const dishes = document.querySelector("nav[aria-label=\"Menu categories\"]");
                   if (dishes) window.scrollTo({ top: dishes.getBoundingClientRect().top + window.scrollY - 75, behavior: "smooth" });
                 }}
                 aria-expanded={deliveryApps.length > 0 ? open : undefined}
                 className="relative group block"
               >
-                <div className={`${open ? "bg-white" : "bg-ocean"} text-navy rounded-lg py-3 px-5 min-[1440px]:px-8 text-[12px] min-[1440px]:text-[14px] font-bold tracking-[2px] uppercase transition-all hover:bg-white flex items-center gap-3 whitespace-nowrap`}>
+                <div className={`${open ? "bg-white" : "bg-ocean"} text-navy rounded-lg py-2 px-4 min-[1440px]:px-5 text-[11px] min-[1600px]:text-[12px] font-bold tracking-[1.5px] uppercase transition-all hover:bg-white flex items-center gap-2 whitespace-nowrap`}>
                   {nav.order}
-                  {cartCount > 0 && (
-                    <span className="flex items-center justify-center w-5 h-5 bg-navy text-white text-[10px] rounded-full">
-                      {cartCount}
-                    </span>
-                  )}
                   {deliveryApps.length > 0 && (
                     <ChevronDown size={16} aria-hidden className={`-mx-1 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
                   )}
@@ -367,18 +426,27 @@ export default function Navbar() {
         </div>
 
         {/* Mobile Cart & Menu Button */}
-        <div className="flex items-center gap-5 lg:hidden">
-          {cartCount > 0 && (
-            <Link href="/menu" className="relative text-white">
-              <ShoppingBag size={22} />
-              <span className="absolute -top-2 -right-2 bg-ocean text-navy w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center">
-                {cartCount}
-              </span>
-            </Link>
-          )}
+        <div className="flex items-center gap-4 sm:gap-5 shrink-0 lg:hidden">
+          {/* Play & Win: the rewards page (My Orders is in the menu; its updates show on the menu button) */}
+          <Link
+            href={REWARDS_HREF}
+            title={nav.nav_game || "Play & Win"}
+            aria-label={nav.nav_game || "Play & Win"}
+            className="flex items-center justify-center rounded-full border border-[#C49A3C]/60 p-1.5 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy transition-colors"
+          >
+            <Gamepad2 size={16} aria-hidden />
+          </Link>
+          <CartButton />
+          {/* (always shown: the cart page says when it is empty) */}
           <button
-            className="text-white"
-            aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
+            className="relative text-white"
+            aria-label={
+              isMobileMenuOpen
+                ? "Close menu"
+                : orderUpdates.count
+                  ? `Open menu, ${orderUpdates.count} new order ${orderUpdates.count === 1 ? "update" : "updates"}`
+                  : "Open menu"
+            }
             aria-expanded={isMobileMenuOpen}
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
           >
@@ -394,6 +462,12 @@ export default function Navbar() {
                 {isMobileMenuOpen ? <X size={24} /> : <MenuIcon size={24} />}
               </motion.span>
             </AnimatePresence>
+            {/* My Orders updates (the same badge as the desktop My Orders icon) */}
+            {!isMobileMenuOpen && orderUpdates.count > 0 && (
+              <span aria-hidden className="absolute -top-2 -right-2.5 min-w-5 h-5 px-1 rounded-full bg-offer text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-ink animate-pulse">
+                {orderUpdates.count}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -460,9 +534,15 @@ export default function Navbar() {
               <Link
                 href={link.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`${link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
+                className={`${"game" in link ? "inline-flex items-center gap-2 rounded-full border border-[#C49A3C]/60 px-4 py-1.5 text-[#C49A3C]" : link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
               >
+                {"game" in link && <Gamepad2 size={15} aria-hidden />}
                 {link.label}
+                {link.href === "/my-orders" && orderUpdates.count > 0 && (
+                  <span className="ml-2 inline-flex min-w-5 h-5 px-1 rounded-full bg-offer text-white text-[10px] font-bold items-center justify-center tracking-normal align-middle">
+                    {orderUpdates.count}
+                  </span>
+                )}
               </Link>
             </motion.div>
           ))}
@@ -506,6 +586,7 @@ export default function Navbar() {
         </motion.nav>
       )}
       </AnimatePresence>
+      <OrderUpdateNote note={orderUpdates.note} onClose={orderUpdates.closeNote} />
     </header>
   );
 }

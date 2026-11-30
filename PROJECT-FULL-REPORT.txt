@@ -1,0 +1,316 @@
+BOAT SEAFOOD RESTAURANT - FULL PROJECT REPORT
+==============================================
+Date:     30 November 2026
+Project:  boatweb (website, admin panel, kitchen screen, SEO Studio, Catbo Racing game)
+Status:   All work below is in the working copy. Nothing has been committed or deployed.
+
+
+CONTENTS
+  1.  Overview and technology
+  2.  Who can do what (customer, admin, kitchen, SEO)
+  3.  Event-driven live updates (new)
+  4.  Database optimisation (new)
+  5.  Kitchen logins and admin access to the kitchen (new)
+  6.  SEO check
+  7.  Performance check
+  8.  Security audit (attacker's view)
+  9.  Pending work - home delivery and others
+  10. How to (commands and settings)
+  11. Files changed in this round
+
+
+------------------------------------------------------------------------------------------
+1. OVERVIEW AND TECHNOLOGY
+------------------------------------------------------------------------------------------
+  Framework   Next.js 16 (App Router, React 19, TypeScript), Tailwind CSS
+  Server      Node.js custom server (server.js, pino request logs); also has vercel.json
+  Database    MongoDB Atlas, database "boat"
+  Images      Cloudinary (photos, videos, site images), cdn() helper
+  WhatsApp    Wati API (booking/delivery messages, OTP codes, offer broadcasts, chatbot)
+  AI          Anthropic / Google models for the WhatsApp assistant
+  Caching     Pages built on the server and cached (ISR, 60 s); a staff save rebuilds them at
+              once (updateTag) and purges the Hostinger CDN.
+
+
+------------------------------------------------------------------------------------------
+2. WHO CAN DO WHAT
+------------------------------------------------------------------------------------------
+2.1 CUSTOMER (website visitor, no login)
+  - Browse: home, menu (with offers and dish options), daily catch, events (photos and
+    videos), offers, blog, 360 view, menu book, company profile, links (QR) page.
+  - Our Tables: see every table and whether it is free right now (live).
+  - Book: a table, or "your fish" (bring fish from the market, our chefs cook it), with
+    optional pre-ordered dishes. The phone number is proved with a WhatsApp code.
+  - Order at the table: scan the table QR code, order from the menu; the order goes to the
+    kitchen.
+  - Home delivery: order dishes with a delivery address (see 9: still pending parts).
+  - Order Online: links to delivery apps (Talabat etc., set by admin).
+  - My Orders: own bookings and deliveries with live status (only for the number proved on
+    that phone); hide an order from the list.
+  - Play & Win (Catbo Racing): play free any time; or play for a discount (WhatsApp code,
+    5 races a day, 2 fish = 5 % up to 15 % at 50 fish). Claim the discount on Play & Win with
+    the game code and bill number; see the price after the discount; history of claimed
+    rewards with Delete. Gets WhatsApp messages (booking received/confirmed, cooking times,
+    delivery on the way, offer claimed).
+  - WhatsApp assistant: asks questions to the restaurant's WhatsApp, answered by AI.
+
+2.2 ADMIN (login at /admin/login, role "admin")
+  Menu & Content
+    - Menu: add/edit/hide dishes, prices, photos, options (spice, ingredients).
+    - Categories: menu categories and their order.
+    - Daily Catch: today's fish and availability.
+    - Offers: % off whole menu / categories / dishes, with dates; optional WhatsApp broadcast.
+    - Events: events with story, cover, photos and videos (upload or YouTube).
+  Dine-in
+    - Table Booking: new bookings (red count), confirm with table and cooking time, cancel,
+      resend confirmation, send pre-order to the kitchen.
+    - Tables: add/edit tables, seats, status (free / reserved / occupied / unavailable).
+  Kitchen
+    - Kitchen Screen: opens the kitchen screen directly (no kitchen login needed).
+    - Chefs: the chefs the kitchen screen lists.
+    - Kitchen Logins (NEW): add the kitchen tablet's email and password, change the password,
+      remove it.
+  Delivery
+    - Orders: new delivery orders (red count), confirm with cooking time, "on the way",
+      cancel, send to kitchen.
+    - Delivery Apps: the links shown under "Order Online".
+  More
+    - Game Claims: customers' game discounts; apply to a bill (bill no is filled in when the
+      customer claims), see "Customer pays", WhatsApp sent on apply; game tablet switch.
+    - Settings.
+  Everywhere
+    - Notifications bell + pop-up + chime for every new booking, delivery, order, kitchen step
+      and game claim; now pushed live (section 3).
+
+2.3 KITCHEN (login at /admin/login, role "kitchen")
+  - Sees ONLY the kitchen screen (/kitchen): incoming orders (table orders, booking
+    pre-orders, deliveries), a ring for new ones, pick the chef and Start, Complete.
+  - Cannot open the admin dashboard, menu, customers or settings.
+  - Accounts are now managed by admin in Kitchen Logins (section 5).
+
+2.4 SEO (login at /admin/login, role "seo")
+  - SEO Studio (/seo): page titles, descriptions, share images, hide from Google, site texts,
+    business info (address, hours, socials), blog posts, images; preview before
+    Confirm & Publish.
+
+
+------------------------------------------------------------------------------------------
+3. EVENT-DRIVEN LIVE UPDATES (NEW)
+------------------------------------------------------------------------------------------
+Before: every screen asked the server again and again (admin and kitchen every 5 s, tables
+every 5 s). New data showed only at the next check.
+
+Now (event-driven architecture):
+
+   MongoDB  --change stream-->  live-bus (one per server process)  --SSE-->  open screens
+   (bookings, deliveries,        groups changes into topics:               reload only
+    orders, kitchen,             orders / tables / site                    what they show
+    restaurant_tables,
+    game_claims, live_events)
+
+  - The database itself is the source of events: any insert or change in bookings,
+    deliveries, orders, kitchen, game claims (new / claimed / applied) or tables becomes an
+    event, whoever made it (customer, admin, kitchen, WhatsApp). No code path can be missed.
+  - Content saved in admin or the SEO Studio (refreshSite) publishes a "site" event.
+  - /api/live streams the events (Server-Sent Events). Messages carry only the topic name,
+    never customer data; "orders" needs a staff login; "tables" and "site" are public.
+  - Admin: the bell, red counts and the list on screen update at once.
+  - Kitchen screen: new orders appear and ring at once.
+  - Our Tables / booking form: table status changes at once.
+  - Website pages: when staff save content, the open page updates in place (no reload).
+  - Fallback: every screen keeps its timed check (slower, 30 s, while live is connected), so
+    nothing breaks if change streams are unavailable or a proxy buffers the stream.
+
+SEO and speed are not affected: pages are built and cached exactly as before. The website's
+live connection opens only after the page is idle and closes when the tab is hidden.
+
+Tested: the stream connects; the staff topic is refused without a login; the change stream
+starts on the Atlas database; production build passes.
+
+
+------------------------------------------------------------------------------------------
+4. DATABASE OPTIMISATION (NEW)
+------------------------------------------------------------------------------------------
+Found: several queries that run every few seconds had no index (deliveries had none at all).
+
+New script: scripts/db-indexes.mjs (only adds missing indexes; never changes data; safe to
+run again). Dry run on the live database showed all 9 are missing:
+
+   bookings     {status, created_at}  {created_at}   admin "new" count, notifications
+   deliveries   {status, created_at}  {created_at}   admin "new" count, notifications
+   kitchen      {started_at}  {completed_at}         "started cooking" / "ready" notifications
+   game_claims  {redeem_requested_at}  {status, expires_at}   claims, "Ready to use"
+   orders       {source, timestamp}                  menu orders in notifications
+
+  STATUS: NOT YET APPLIED to the live database (it changes the live database, so it waits for
+  your OK). Command in section 10. Also added to scripts/mongodb-setup.mjs for new installs.
+
+Other database points:
+  - Event-driven updates (section 3) replace most repeated reads with one change stream per
+    server: far fewer database queries while screens are open.
+  - live_events entries are deleted automatically after 1 hour (TTL index).
+  - Events read from an old cache without "videos" no longer crash /events.
+
+
+------------------------------------------------------------------------------------------
+5. KITCHEN LOGINS AND ADMIN ACCESS TO THE KITCHEN (NEW)
+------------------------------------------------------------------------------------------
+  - Admin > Kitchen > Kitchen Logins: add a kitchen login (email + password, min 8
+    characters), set a new password, or remove it. Only kitchen accounts are shown or changed
+    here; an email already used by an admin or SEO account is refused.
+  - A new password or removing the login signs that kitchen out everywhere at once.
+  - Passwords are stored as scrypt hashes (never in plain text).
+  - The kitchen tablet signs in at /admin/login and goes straight to the kitchen screen.
+  - Admin enters the kitchen side directly: sidebar Kitchen > Kitchen Screen (or the
+    "Open Kitchen Screen" button on Kitchen Logins). Admin sessions are allowed on /kitchen
+    and in all kitchen actions (checked).
+
+
+------------------------------------------------------------------------------------------
+6. SEO CHECK
+------------------------------------------------------------------------------------------
+Checked 14 public pages for title, description, canonical, H1, share image, structured data
+(JSON-LD), image alt text, robots; plus robots.txt and sitemap.xml.
+
+Good:
+  - Home: Restaurant JSON-LD (address, hours, phone, socials). Menu: Menu JSON-LD.
+  - Events: ItemList + BreadcrumbList; each event: ImageGallery + Event + Breadcrumb, and now
+    VideoObject for each video.
+  - Blog: Blog JSON-LD. One H1 per page. All images have alt text.
+  - robots.txt allows the site and points to the sitemap; staff pages send noindex headers.
+  - Pages are server-rendered and cached (fast for Google).
+
+Fixed today:
+  - /play-win and /tables had no canonical link and no share image, and were not in the
+    sitemap. Now: SEO title/description, canonical, share image (Play & Win: the gaming Catbo
+    as a 1200x630 JPG), and both are in sitemap.xml (now 13 URLs + events/blog).
+
+For you (content, not code):
+  - Event "BIRTHDAY PARTY": its summary is 14 characters; write 70-160 characters
+    (Admin > Events > Short Summary) for Google.
+  - /blog is noindex until a post is published (by design).
+  - /cart, /my-orders, /links are noindex on purpose (private or utility pages).
+
+
+------------------------------------------------------------------------------------------
+7. PERFORMANCE CHECK
+------------------------------------------------------------------------------------------
+  - Production build: passes; 51 pages; public pages are static or cached (ISR 60 s); /menu,
+    /book, /tables are rendered per request (live data).
+  - Largest JavaScript files: 340 KB, 237 KB, 199 KB, 188 KB (framework 185 KB). The biggest
+    ones are loaded only on the pages that need them (game, 360 view, flipbooks).
+  - Images: Cloudinary at the size shown (f_auto, q_auto); videos: MP4 at max 1280 px made
+    by Cloudinary at upload, loaded only when played; YouTube via the privacy player.
+  - Live updates: fewer requests than before (one open stream instead of a request every
+    5 s per screen).
+  Suggestions (not done): measure with Lighthouse / PageSpeed Insights on the live site;
+  consider splitting the 340 KB chunk if it is on the home page.
+
+
+------------------------------------------------------------------------------------------
+8. SECURITY AUDIT (ATTACKER'S VIEW)
+------------------------------------------------------------------------------------------
+What an attacker would try, and the result:
+
+  [OK] Calling admin functions without login: every admin server action and /api/admin route
+       checks the session and the exact role (admin / seo / kitchen) on the server.
+  [OK] Kitchen login opening admin: refused (role checked per action and in the proxy).
+  [OK] Stealing a session: cookie is httpOnly, Secure (live site), SameSite=Lax; only a random
+       id; the database stores its SHA-256 hash; sessions expire in 7 days; a new id each login.
+  [OK] Guessing passwords: limit per IP and per account (8 wrong / 15 min); same response time
+       for unknown emails; scrypt password hashes.
+  [OK] Reading someone else's orders: My Orders works only for the number proved on that phone.
+  [OK] Database (NoSQL) injection: public inputs are converted to strings / validated.
+  [OK] Script injection (XSS): JSON-LD output escapes "<"; no user HTML is rendered.
+  [OK] Uploading a script as an image: uploads are signed by the server, image uploads are
+       converted to WebP by Cloudinary; videos go to Cloudinary's video storage.
+  [OK] Open redirect after login / preview: only paths on this site are followed.
+  [OK] WhatsApp webhook: secret key compared in constant time.
+  [OK] Game: scores are replayed on the server (no faked scores); codes can be used once;
+       one discount per bill; wrong codes are limited per network.
+  [OK] Spam bots on forms: hidden field + timing check + rate limits.
+  [OK] Known vulnerable packages: npm audit (production) found 0 vulnerabilities.
+  [OK] Secrets: no .env or key files in git; only public values use NEXT_PUBLIC_.
+  [OK] Security headers: HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy.
+
+Found and fixed today:
+  [FIXED] Faked IP headers: rate limits read several IP headers; if the server is reachable
+          without the CDN, a fake header could dodge the per-network limits. Now you can set
+          TRUSTED_IP_HEADER to the one header your host sets (section 10). Per-account login
+          limits were never affected.
+  [FIXED] Live stream flood: /api/live now refuses more than 2000 open streams per server.
+
+Recommendations (not changed, need testing on the live site):
+  [MEDIUM] Content-Security-Policy has no script-src/img-src rules yet. A full CSP would block
+           injected scripts even if a bug let one in. Needs a careful list (Cloudinary,
+           YouTube, Google, Wati) and testing.
+  [MEDIUM] Make sure the live server runs with NODE_ENV=production (server.js runs in dev
+           mode otherwise, and the development-only "print the code" helpers would work).
+  [LOW]    Video uploads: the 100 MB limit is checked in the browser only (admin-only feature;
+           Cloudinary's plan limit also applies).
+  [LOW]    Consider two-factor login for admin accounts.
+
+
+------------------------------------------------------------------------------------------
+9. PENDING WORK
+------------------------------------------------------------------------------------------
+9.1 HOME DELIVERY (pending)
+  Works now: customer orders with address -> WhatsApp "received" -> admin confirms with
+  cooking time -> kitchen cooks -> admin sends "on the way" -> customer sees it in My Orders.
+  Still to do:
+    1. "Delivered" status: orders end at "confirmed"; add delivered (and who/when).
+    2. Payment: no online payment; decide cash on delivery / card machine / online gateway.
+    3. Delivery area and fee: no zone check, minimum order or delivery charge.
+    4. Driver: no driver name/phone or tracking link for the customer.
+    5. WhatsApp templates: WATI_DELIVERY_RECEIVED_TEMPLATE and WATI_DELIVERY_CONFIRM_TEMPLATE
+       are not set, so messages go only inside WhatsApp's 24-hour window.
+    6. Opening hours: no check that delivery orders arrive while the kitchen is open.
+
+9.2 Other pending items
+  - Apply the database indexes (section 4).
+  - Test end to end on the live site: game claim (customer Claim -> admin Apply -> WhatsApp ->
+    history), event video upload, kitchen login, live updates through the Hostinger CDN.
+  - Optional WhatsApp template WATI_GAME_CLAIMED_TEMPLATE (offer claimed, after 24 h).
+  - Upload remaining site images to Cloudinary (scripts/upload-public-images.mjs).
+  - Content-Security-Policy (section 8).
+  - Event "BIRTHDAY PARTY" summary text.
+  - Review, commit and deploy.
+
+
+------------------------------------------------------------------------------------------
+10. HOW TO
+------------------------------------------------------------------------------------------
+  Add the database indexes (safe, only adds what is missing):
+      node --env-file=.env.local scripts/db-indexes.mjs --dry-run
+      node --env-file=.env.local scripts/db-indexes.mjs
+
+  Kitchen login: Admin > Kitchen > Kitchen Logins > Add Login. On the kitchen tablet open
+  https://boatseafood.com/admin/login and sign in with it.
+
+  Trusted IP header (optional, recommended): in the live server's environment set, e.g.
+      TRUSTED_IP_HEADER=x-real-ip            (behind nginx / Hostinger)
+      TRUSTED_IP_HEADER=cf-connecting-ip     (behind Cloudflare)
+  Only set it to a header your host really sets, or every visitor counts as one IP.
+
+  Live updates through a proxy/CDN: /api/live must not be cached or buffered. The route sends
+  "Cache-Control: no-cache, no-transform" and "X-Accel-Buffering: no"; if the live site's
+  screens do not update at once, add a CDN rule to bypass the cache for /api/live.
+
+
+------------------------------------------------------------------------------------------
+11. FILES CHANGED IN THIS ROUND
+------------------------------------------------------------------------------------------
+  New:      src/lib/live-bus.ts, src/lib/use-live.ts, src/app/api/live/route.ts,
+            src/components/LiveSiteRefresh.tsx, src/app/admin/kitchen-logins/page.tsx,
+            scripts/db-indexes.mjs, PROJECT-FULL-REPORT.txt
+  Changed:  src/app/admin/actions.ts (kitchen logins), src/app/admin/layout.tsx (live, menu),
+            src/app/kitchen/page.tsx (live), src/lib/use-live-tables.ts (live),
+            src/lib/site-refresh.ts (site events), src/app/layout.tsx (live site refresh),
+            src/lib/events-data.ts (old cache fix), src/lib/seo.ts, src/app/tables/page.tsx,
+            src/app/play-win/page.tsx (SEO), src/lib/rate-limit.ts (trusted IP header),
+            scripts/mongodb-setup.mjs (indexes)
+  Earlier this session (see project-report.txt): navbar, game claims, claimed history,
+  Play & Win picture, event videos.
+
+Checks: TypeScript passes, ESLint passes on changed files (one older warning/error in
+admin/layout.tsx line 107 is from before), production build passes, npm audit 0.

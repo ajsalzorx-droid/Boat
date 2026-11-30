@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { deleteEvent, listEvents, saveEvent, setEventActive } from "../actions";
-import { actionFailed, confirmDialog, uploadAdminImage } from "../client-helpers";
+import { useState } from "react";
+import { deleteEvent, saveEvent, setEventActive } from "../actions";
+import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { actionFailed, confirmDialog, uploadAdminImage, uploadAdminVideo } from "../client-helpers";
 import { toast } from "../Toaster";
-import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, ImagePlus, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, Film, ImagePlus, Link2, Plus, Trash2, Upload, X } from "lucide-react";
 import { slugify } from "@/lib/blog";
-import { EVENT_LIMITS, eventDateText, eventPath, type EventPhoto, type SiteEvent, type SiteEventInput } from "@/lib/events";
+import { EVENT_LIMITS, eventDateText, eventPath, videoPoster, youtubeId, type EventPhoto, type EventVideo, type SiteEvent, type SiteEventInput } from "@/lib/events";
+import { SkeletonRows } from "../Skeleton";
 
 const EMPTY_FORM: SiteEventInput = {
   title: "",
@@ -19,6 +22,7 @@ const EMPTY_FORM: SiteEventInput = {
   cover_image: "",
   cover_alt: "",
   photos: [],
+  videos: [],
   is_active: true,
 };
 
@@ -26,36 +30,25 @@ const INPUT = "w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 f
 const LABEL = "block text-sm font-medium text-gray-700 mb-1";
 
 export default function AdminEventsPage() {
-  const [events, setEvents] = useState<SiteEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The events, searched on the server (name, badge, web address, summary): debounced, and an older
+  // request is aborted when a newer one starts (src/app/admin/use-admin-list.ts)
+  const s = useDebouncedSearch();
+  const f = useAbortableFetch<SiteEvent[]>(`/api/admin/events?${new URLSearchParams({ q: s.query })}`);
+  const events = f.data ?? [];
+  const loading = f.loading;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SiteEventInput>(EMPTY_FORM);
   // New events: the web address follows the name until it is typed by hand
   const [slugTyped, setSlugTyped] = useState(false);
-  const [uploading, setUploading] = useState<"cover" | "photos" | null>(null);
+  const [uploading, setUploading] = useState<"cover" | "photos" | "video" | null>(null);
+  const [videoPercent, setVideoPercent] = useState(0);
+  const [youtubeLink, setYoutubeLink] = useState("");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [saving, setSaving] = useState(false);
 
-  // Bumped to refetch after add/edit/delete
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    listEvents().then((res) => {
-      if (cancelled) return;
-      if (!actionFailed(res) && res.ok) setEvents(res.data!);
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  const reload = () => {
-    setLoading(true);
-    setReloadKey((k) => k + 1);
-  };
+  // Refetch after add/edit/delete
+  const reload = f.reload;
 
   const openModal = (event: SiteEvent | null = null) => {
     if (event) {
@@ -71,6 +64,7 @@ export default function AdminEventsPage() {
         cover_image: event.cover_image,
         cover_alt: event.cover_alt,
         photos: event.photos,
+        videos: event.videos,
         is_active: event.is_active,
       });
     } else {
@@ -120,6 +114,34 @@ export default function AdminEventsPage() {
       setProgress({ done: i + 1, total: files.length });
     }
     setUploading(null);
+  };
+
+  // Videos: uploaded to Cloudinary (with progress), or a YouTube link
+  const setVideos = (change: (videos: EventVideo[]) => EventVideo[]) => setForm((f) => ({ ...f, videos: change(f.videos) }));
+  const moveVideo = (from: number, to: number) =>
+    setVideos((videos) => {
+      if (to < 0 || to >= videos.length) return videos;
+      const next = [...videos];
+      const [video] = next.splice(from, 1);
+      next.splice(to, 0, video);
+      return next;
+    });
+  const uploadVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading("video");
+    setVideoPercent(0);
+    const url = await uploadAdminVideo(file, EVENT_LIMITS.videoMb, setVideoPercent);
+    if (url) setVideos((videos) => [...videos, { kind: "upload", src: url, title: "" }]);
+    setUploading(null);
+  };
+  const addYoutube = () => {
+    const id = youtubeId(youtubeLink);
+    if (!id) return toast("That is not a YouTube video link. Copy it from the Share button on YouTube.", "error");
+    if (form.videos.some((v) => v.kind === "youtube" && v.src === id)) return toast("This video is already added.", "error");
+    setVideos((videos) => [...videos, { kind: "youtube", src: id, title: "" }]);
+    setYoutubeLink("");
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -174,9 +196,19 @@ export default function AdminEventsPage() {
       <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
         <AlertCircle size={20} className="shrink-0 mt-0.5" />
         <p className="text-sm">
-          Events show on the Events page, newest first. A click on an event opens its own page with the story and all its photos. Changes are live as soon as you save.
+          Events show on the Events page, newest first. A click on an event opens its own page with the story, its videos and all its photos. Changes are live as soon as you save.
         </p>
       </div>
+
+      <SearchBox
+        value={s.search}
+        onChange={s.setSearch}
+        onEnter={s.searchNow}
+        onClear={s.clearSearch}
+        busy={s.typing || f.pending}
+        placeholder="Search events by name, badge or summary"
+        label="Search events"
+      />
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden max-md:overflow-x-auto admin-scroll">
         <table className="w-full max-md:min-w-[680px] text-left border-collapse">
@@ -191,9 +223,9 @@ export default function AdminEventsPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="p-8 text-center text-gray-400">Loading events...</td></tr>
+              <SkeletonRows cols={5} label="Loading events" />
             ) : events.length === 0 ? (
-              <tr><td colSpan={5} className="p-8 text-center text-gray-400">No events yet. Add one!</td></tr>
+              <tr><td colSpan={5} className="p-8 text-center text-gray-400">{s.query ? `No events match “${s.query}”.` : "No events yet. Add one!"}</td></tr>
             ) : (
               events.map((event) => (
                 <tr key={event.id} className={`border-b border-gray-50 transition-colors ${!event.is_active ? "bg-gray-50/50 opacity-60" : "hover:bg-gray-50/50"}`}>
@@ -208,7 +240,10 @@ export default function AdminEventsPage() {
                     </div>
                   </td>
                   <td className="p-4 text-gray-500 text-sm whitespace-nowrap">{eventDateText(event.event_date) || "—"}</td>
-                  <td className="p-4 text-gray-500 text-sm">{event.photos.length}</td>
+                  <td className="p-4 text-gray-500 text-sm whitespace-nowrap">
+                    {event.photos.length}
+                    {event.videos.length > 0 && <span className="block text-xs text-gray-400">{event.videos.length} {event.videos.length === 1 ? "video" : "videos"}</span>}
+                  </td>
                   <td className="p-4">
                     <button
                       onClick={() => toggleActive(event)}
@@ -370,6 +405,92 @@ export default function AdminEventsPage() {
                             setPhotos((photos) => photos.map((p, n) => (n === i ? { ...p, alt } : p)));
                           }}
                           placeholder="Describe (optional)"
+                          className="w-full border-t border-gray-100 px-2 py-2 text-xs outline-none focus:bg-blue-50"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="p-4 bg-gray-50 rounded-lg border border-gray-100">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <div>
+                    <p className="text-sm font-medium text-gray-700">Videos ({form.videos.length})</p>
+                    <p className="text-xs text-gray-400">Upload a video (mp4, mov, webm, up to {EVENT_LIMITS.videoMb} MB) or add a YouTube link. Shown above the photos.</p>
+                  </div>
+                  <label className="cursor-pointer border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 transition-colors focus-within:ring-2 focus-within:ring-ocean">
+                    <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm,.m4v" onChange={uploadVideo} disabled={uploading !== null || form.videos.length >= EVENT_LIMITS.videos} className="sr-only" />
+                    <span className="flex items-center gap-2">
+                      <Film size={14} /> {uploading === "video" ? `Uploading ${videoPercent}%...` : "Upload video"}
+                    </span>
+                  </label>
+                </div>
+                {uploading === "video" && (
+                  <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-valuenow={videoPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Video upload">
+                    <div className="h-full bg-ocean transition-[width]" style={{ width: `${videoPercent}%` }} />
+                  </div>
+                )}
+                <div className="flex gap-2 mb-3">
+                  <div className="relative flex-1">
+                    <Link2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="url"
+                      aria-label="YouTube link"
+                      value={youtubeLink}
+                      onChange={(e) => setYoutubeLink(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addYoutube();
+                        }
+                      }}
+                      placeholder="Paste a YouTube link"
+                      className={`${INPUT} pl-8 text-sm bg-white`}
+                    />
+                  </div>
+                  <button type="button" onClick={addYoutube} disabled={!youtubeLink.trim() || form.videos.length >= EVENT_LIMITS.videos} className="shrink-0 border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-40">
+                    Add
+                  </button>
+                </div>
+                {form.videos.length === 0 ? (
+                  <p className="text-sm text-gray-400 text-center py-4">No videos yet.</p>
+                ) : (
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {form.videos.map((video, i) => (
+                      <li key={`${video.src}-${i}`} className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div className="relative aspect-video bg-gray-900">
+                          {/* Uploaded: the video itself; YouTube: its picture */}
+                          {video.kind === "upload" ? (
+                            <video src={video.src} preload="metadata" muted playsInline controls className="h-full w-full object-contain" />
+                          ) : (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={videoPoster(video)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                          )}
+                          <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">{video.kind === "upload" ? "Video" : "YouTube"}</span>
+                        </div>
+                        <div className="flex items-center justify-between px-1">
+                          <button type="button" onClick={() => moveVideo(i, i - 1)} disabled={i === 0} aria-label={`Move video ${i + 1} earlier`} className="p-2 text-gray-500 hover:text-navy disabled:opacity-25">
+                            <ChevronLeft size={16} />
+                          </button>
+                          <span className="text-xs text-gray-400">{i + 1}</span>
+                          <button type="button" onClick={() => moveVideo(i, i + 1)} disabled={i === form.videos.length - 1} aria-label={`Move video ${i + 1} later`} className="p-2 text-gray-500 hover:text-navy disabled:opacity-25">
+                            <ChevronRight size={16} />
+                          </button>
+                          <button type="button" onClick={() => setVideos((videos) => videos.filter((_, n) => n !== i))} aria-label={`Remove video ${i + 1}`} className="p-2 text-red-500 hover:text-red-700">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          aria-label={`Video ${i + 1} title`}
+                          maxLength={EVENT_LIMITS.alt}
+                          value={video.title}
+                          onChange={(e) => {
+                            const title = e.target.value;
+                            setVideos((videos) => videos.map((v, n) => (n === i ? { ...v, title } : v)));
+                          }}
+                          placeholder="Title (optional)"
                           className="w-full border-t border-gray-100 px-2 py-2 text-xs outline-none focus:bg-blue-50"
                         />
                       </li>

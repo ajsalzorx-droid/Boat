@@ -6,6 +6,7 @@ import { useSection } from "@/context/ContentContext";
 import { cdnVideo } from "@/lib/cdn";
 import { Heading, StyledHeading } from "./ContentText";
 
+// The YouTube link (Catbo on the play button) is a floating button now (src/components/FloatingActions.tsx)
 export default function Hero() {
   const c = useSection("hero");
   return (
@@ -54,7 +55,7 @@ export default function Hero() {
           <StyledHeading
             as="h1"
             choice={c.fields.title_style}
-            className="font-playfair text-[clamp(30px,4vw,56px)] font-bold leading-[0.98] text-white mb-6 drop-shadow-xl"
+            className="font-playfair text-[clamp(24px,4vw,56px)] font-bold leading-[0.98] text-white mb-6 drop-shadow-xl"
           >
             <Heading c={c} emClassName="italic text-ocean block font-semibold" />
           </StyledHeading>
@@ -73,7 +74,7 @@ export default function Hero() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 1.1, delay: 0.9, ease: [0.16, 1, 0.3, 1] }}
-          className="flex flex-wrap items-center gap-6 md:gap-9"
+          className="flex flex-wrap items-center gap-6 md:gap-9 pt-6 md:pt-7"
         >
           <a
             href="#loc"
@@ -84,6 +85,7 @@ export default function Hero() {
           </a>
         </motion.div>
       </div>
+
     </section>
   );
 }
