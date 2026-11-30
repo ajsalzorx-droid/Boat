@@ -430,6 +430,23 @@ async function noteBusinessMessage(user: string, event: WatiEvent, chats: Stores
   )
 }
 
+// Automated security messages (Facebook / Meta / Instagram / Google login codes, two-step
+// verification, "someone tried to log in"): no reply, no "typing...". Kept narrow so a customer's
+// address ("pin code 682001") still gets an answer: a 4-8 digit code needs clear verification
+// wording, or "code" together with a service name; without a code, a service name plus a security
+// notice.
+const VERIFY_WORDS = /\b(verification|otp|one[- ]time (code|password)|confirmation code|security code|login code|2fa|two[- ]?(step|factor)|authentication code)\b/i
+const CODE_WORD = /\bcode\b/i
+const SERVICE_WORDS = /\b(facebook|fb|meta|instagram|whatsapp|google|gmail|microsoft|apple|twitter|linkedin|telegram)\b/i
+const SECURITY_NOTICE = /\b(do not share|don't share|never share|someone (tried|is trying)|new login|login attempt|reset your password|two[- ]?(step|factor))\b/i
+
+function isAutomatedSecurityMessage(text: string) {
+  if (!text) return false
+  const hasCode = /(^|[^\d])(?:[A-Z]{1,3}-)?(\d{4,8}|\d{3}[ -]\d{3})(?!\d)/.test(text)
+  if (hasCode && (VERIFY_WORDS.test(text) || (CODE_WORD.test(text) && SERVICE_WORDS.test(text)))) return true
+  return SERVICE_WORDS.test(text) && SECURITY_NOTICE.test(text)
+}
+
 const isPaused = (chat: ChatDoc | null) => !!chat?.paused_until && chat.paused_until.getTime() > Date.now()
 
 function allowedNumber(number: string | undefined) {
@@ -455,6 +472,8 @@ export async function handleWatiEvent(event: WatiEvent) {
   const messageId = event.whatsappMessageId || event.id
   const age = Date.now() / 1000 - Number(event.timestamp)
   if (!messageId || !(age <= MAX_MESSAGE_AGE_S)) return // no timestamp fails too
+  // Facebook two-step verification codes and the like: never answered
+  if (isAutomatedSecurityMessage(String(event.text ?? ''))) return
 
   // All at once: the server is far from the database, so every round trip adds to the wait
   const received = Date.now()
