@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
-import { saveMenuItem, deleteMenuItem, type MenuItemRow } from "../actions";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { saveMenuItem, deleteMenuItem, listMenuCategories, type MenuItemRow } from "../actions";
 import { actionFailed, confirmDialog, uploadAdminImage } from "../client-helpers";
 import { Plus, Edit, Trash2, X, Upload } from "lucide-react";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { toast } from "../Toaster";
 import { useAdminList } from "../use-admin-list";
+import { hasSpiceChoice } from "@/lib/dish-options";
+import { SkeletonRows } from "../Skeleton";
 
 const PAGE_SIZE = 8;
 
@@ -18,7 +21,7 @@ export default function AdminMenuPage() {
   
   const [formData, setFormData] = useState({
     name: "",
-    category: "Main Courses",
+    category: "",
     price: "",
     description: "",
     tag: "",
@@ -26,20 +29,28 @@ export default function AdminMenuPage() {
     dietary: "",
     ingredients: "",
     is_tall: false,
-    is_wide: false
+    is_wide: false,
+    spice_choice: true
   });
 
-  const categories = [
-    "Appetizers", "Soups & Salads", "Main Courses", 
-    "Signature Dishes", "Sharing Platters", "Market Fresh", 
-    "Desserts", "Beverages"
-  ];
+  // The categories from the database (Admin -> Categories), for the Category dropdown
+  const [categories, setCategories] = useState<string[]>([]);
+  const loadCategories = async () => {
+    const res = await listMenuCategories();
+    if (res.ok) setCategories((res.data ?? []).map((c) => c.name));
+  };
+  useEffect(() => {
+    loadCategories();
+  }, []);
+  // A dish whose category was renamed elsewhere still shows its own one in the list
+  const categoryOptions = formData.category && !categories.includes(formData.category) ? [formData.category, ...categories] : categories;
 
   // Server-side pages + debounced, abortable search (GET /api/admin/menu-items)
   const list = useAdminList<MenuItemRow>("/api/admin/menu-items", PAGE_SIZE);
   const { items, total: totalCount, page, loading, busy, goToPage, reload } = list;
 
   const handleOpenModal = (item: any = null) => {
+    loadCategories(); // pick up categories added in another tab
     if (item) {
       setEditingId(item.id);
       setFormData({
@@ -52,12 +63,14 @@ export default function AdminMenuPage() {
         dietary: item.dietary ? item.dietary.join(", ") : "",
         ingredients: item.ingredients ? item.ingredients.join(", ") : "",
         is_tall: item.is_tall || false,
-        is_wide: item.is_wide || false
+        is_wide: item.is_wide || false,
+        // Dishes saved before this switch: on, except desserts and drinks
+        spice_choice: hasSpiceChoice({ spice_choice: item.spice_choice, category: item.category })
       });
     } else {
       setEditingId(null);
       setFormData({
-        name: "", category: "Main Courses", price: "", description: "", tag: "", image_url: "", dietary: "", ingredients: "", is_tall: false, is_wide: false
+        name: "", category: categories[0] ?? "", price: "", description: "", tag: "", image_url: "", dietary: "", ingredients: "", is_tall: false, is_wide: false, spice_choice: true
       });
     }
     setIsModalOpen(true);
@@ -92,7 +105,8 @@ export default function AdminMenuPage() {
       dietary: formData.dietary.split(",").map(d => d.trim()).filter(d => d),
       ingredients: formData.ingredients.split(",").map(d => d.trim()).filter(d => d),
       is_tall: formData.is_tall,
-      is_wide: formData.is_wide
+      is_wide: formData.is_wide,
+      spice_choice: formData.spice_choice
     };
 
     // Token is verified on the server before the item is saved
@@ -179,7 +193,7 @@ export default function AdminMenuPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="p-8 text-center text-gray-400">Loading menu items...</td></tr>
+              <SkeletonRows cols={5} withImage label="Loading menu items" />
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={5} className="p-8 text-center text-gray-400">
@@ -245,9 +259,11 @@ export default function AdminMenuPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Category *</label>
-                  <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none">
-                    {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                  <select required value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none">
+                    {!formData.category && <option value="" disabled>Choose a category</option>}
+                    {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
+                  <Link href="/admin/menu-categories" className="inline-block mt-1 text-xs text-navy/70 hover:text-navy hover:underline">Manage categories</Link>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Tag (e.g., Signature)</label>
@@ -295,11 +311,11 @@ export default function AdminMenuPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Ingredients (comma separated)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Ingredients (comma separated) <span className="font-normal text-gray-400">· customers can leave any of these out</span></label>
                 <input type="text" value={formData.ingredients} onChange={e => setFormData({...formData, ingredients: e.target.value})} placeholder="Hammour, Lemon, Garlic, Olive Oil" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
               </div>
 
-              <div className="flex gap-6 mt-4 p-4 bg-gray-50 rounded-lg border border-gray-100">
+              <div className="flex flex-wrap gap-x-6 gap-y-3 mt-4 p-4 bg-gray-50 rounded-lg border border-gray-100">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={formData.is_tall} onChange={e => setFormData({...formData, is_tall: e.target.checked})} className="w-4 h-4 text-ocean rounded border-gray-300" />
                   <span className="text-sm font-medium text-gray-700">Tall Image Layout</span>
@@ -307,6 +323,10 @@ export default function AdminMenuPage() {
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={formData.is_wide} onChange={e => setFormData({...formData, is_wide: e.target.checked})} className="w-4 h-4 text-ocean rounded border-gray-300" />
                   <span className="text-sm font-medium text-gray-700">Wide Image Layout</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={formData.spice_choice} onChange={e => setFormData({...formData, spice_choice: e.target.checked})} className="w-4 h-4 text-ocean rounded border-gray-300" />
+                  <span className="text-sm font-medium text-gray-700">Customer can choose spice level</span>
                 </label>
               </div>
 

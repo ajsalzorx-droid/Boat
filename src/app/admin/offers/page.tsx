@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { saveOffer, deleteOffer, setOfferActive, listOffers, type OfferInput } from "../actions";
+import { useState } from "react";
+import { saveOffer, deleteOffer, setOfferActive, type OfferInput } from "../actions";
+import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { actionFailed, confirmDialog, messageDialog, uploadAdminImage } from "../client-helpers";
 import { toast } from "../Toaster";
 import { Plus, Edit, Trash2, X, AlertCircle, Search, Upload, Monitor, Smartphone } from "lucide-react";
-import { MENU_CATEGORIES } from "@/data/menu";
 import { MAX_OFFER_PERCENT, offerStatus, toDubaiDay, type Offer, type OfferScope } from "@/lib/offers";
+import { SkeletonRows } from "../Skeleton";
 
 type Dish = { id: string; name: string; category: string; price: number };
 
@@ -50,39 +52,25 @@ const STATUS_STYLE = {
 };
 
 export default function AdminOffersPage() {
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [dishes, setDishes] = useState<Dish[]>([]);
+  // The offers, searched on the server (title, description): debounced, and an older request is
+  // aborted when a newer one starts (src/app/admin/use-admin-list.ts)
+  const s = useDebouncedSearch();
+  const f = useAbortableFetch<{ offers: Offer[]; dishes: Dish[]; categories: string[]; broadcastReady: boolean; subscribers: number }>(
+    `/api/admin/offers?${new URLSearchParams({ q: s.query })}`
+  );
+  const offers = f.data?.offers ?? [];
+  const dishes = f.data?.dishes ?? [];
+  const menuCategories = f.data?.categories ?? [];
+  const broadcast = { ready: f.data?.broadcastReady ?? false, subscribers: f.data?.subscribers ?? 0 };
+  const loading = f.loading;
   const [uploading, setUploading] = useState<"banner_url" | "banner_mobile_url" | null>(null);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dishSearch, setDishSearch] = useState("");
-  const [broadcast, setBroadcast] = useState({ ready: false, subscribers: 0 });
   const [formData, setFormData] = useState(EMPTY_FORM);
 
-  // Bumped to refetch after add/edit/delete
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    listOffers().then((res) => {
-      if (cancelled) return;
-      if (!actionFailed(res) && res.ok) {
-        setOffers(res.data!.offers);
-        setDishes(res.data!.dishes);
-        setBroadcast({ ready: res.data!.broadcastReady, subscribers: res.data!.subscribers });
-      }
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  const fetchOffers = () => {
-    setLoading(true);
-    setReloadKey((k) => k + 1);
-  };
+  // Refetch after add/edit/delete
+  const fetchOffers = f.reload;
 
   const handleOpenModal = (offer: Offer | null = null) => {
     if (offer) {
@@ -107,6 +95,7 @@ export default function AdminOffersPage() {
     }
     setDishSearch("");
     setIsModalOpen(true);
+    f.reload(); // fresh dishes and categories for the pickers (and a retry if the first load failed)
   };
 
   // Banner images go straight to Cloudinary; the URL is saved with the offer
@@ -237,6 +226,16 @@ export default function AdminOffersPage() {
         <p className="text-sm">Live offers are highlighted on the menu with the new price. Offers with a banner are shown in an offers section at the top of the homepage, above the hero (several slide by as a carousel). If a dish has two offers, the bigger discount is used.</p>
       </div>
 
+      <SearchBox
+        value={s.search}
+        onChange={s.setSearch}
+        onEnter={s.searchNow}
+        onClear={s.clearSearch}
+        busy={s.typing || f.pending}
+        placeholder="Search offers by title or description"
+        label="Search offers"
+      />
+
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden max-md:overflow-x-auto admin-scroll">
         <table className="w-full max-md:min-w-[720px] text-left border-collapse">
           <thead>
@@ -251,9 +250,9 @@ export default function AdminOffersPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="p-8 text-center text-gray-400">Loading offers...</td></tr>
+              <SkeletonRows cols={6} label="Loading offers" />
             ) : offers.length === 0 ? (
-              <tr><td colSpan={6} className="p-8 text-center text-gray-400">No offers yet. Add one!</td></tr>
+              <tr><td colSpan={6} className="p-8 text-center text-gray-400">{s.query ? `No offers match “${s.query}”.` : "No offers yet. Add one!"}</td></tr>
             ) : (
               offers.map((offer) => {
                 const status = STATUS_STYLE[offerStatus(offer)];
@@ -347,7 +346,7 @@ export default function AdminOffersPage() {
 
                 {formData.scope === "categories" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-4 bg-gray-50 rounded-lg border border-gray-100">
-                    {MENU_CATEGORIES.map((c) => (
+                    {menuCategories.map((c) => (
                       <label key={c} className="flex items-center gap-2 cursor-pointer">
                         <input type="checkbox" checked={formData.categories.includes(c)} onChange={() => setFormData({ ...formData, categories: toggleIn(formData.categories, c) })} className="w-4 h-4 text-ocean rounded border-gray-300" />
                         <span className="text-sm text-gray-700">{c}</span>
@@ -380,8 +379,18 @@ export default function AdminOffersPage() {
                       </label>
                     )}
                     <div className="max-h-56 overflow-y-auto admin-scroll p-2">
-                      {shownDishes.length === 0 ? (
-                        <p className="p-3 text-sm text-gray-400 text-center">No dishes found.</p>
+                      {dishes.length === 0 && f.pending ? (
+                        <p className="p-3 text-sm text-gray-400 text-center">Loading dishes...</p>
+                      ) : dishes.length === 0 && !f.data ? (
+                        // The list could not be loaded (offline, or the server was restarting)
+                        <p className="p-3 text-sm text-gray-500 text-center">
+                          Could not load the dishes.{" "}
+                          <button type="button" onClick={f.reload} className="font-semibold text-ocean underline hover:text-navy">Try again</button>
+                        </p>
+                      ) : dishes.length === 0 ? (
+                        <p className="p-3 text-sm text-gray-400 text-center">No dishes on the menu yet. Add them in Menu first.</p>
+                      ) : shownDishes.length === 0 ? (
+                        <p className="p-3 text-sm text-gray-400 text-center">No dishes match &ldquo;{dishSearch.trim()}&rdquo;.</p>
                       ) : (
                         shownDishes.map((d) => (
                           <label key={d.id} className="flex items-center gap-3 px-2 py-2 rounded hover:bg-white cursor-pointer">

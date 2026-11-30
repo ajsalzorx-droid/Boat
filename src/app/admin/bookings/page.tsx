@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { listBookings, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
-import { actionFailed, confirmDialog, cookingTimeDialog } from "../client-helpers";
+import { useState } from "react";
+import { notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
+import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
-import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat } from "lucide-react";
+import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, Send } from "lucide-react";
+import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
 import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitDate, type BookingStatus } from "@/lib/bookings";
-import { cookingLabel } from "@/lib/deliveries";
+import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
+import { SkeletonCards } from "../Skeleton";
 
 // Bookings per page (2 rows of 3 on wide screens)
 const PAGE_SIZE = 9;
@@ -36,78 +40,110 @@ const STATUS_STYLE: Record<BookingStatus, string> = {
 
 type View = { type: BookingTypeFilter; status: BookingStatusFilter; page: number };
 
+// The badge on the card: new / cancelled, or once confirmed what the kitchen is doing with the
+// pre-ordered food (the same steps as a delivery)
+function statusOf(b: BookingRow) {
+  if (b.status !== "confirmed") return { label: b.status === "new" ? "New" : "Cancelled", style: STATUS_STYLE[b.status] };
+  const k = b.kitchen && b.kitchen.status !== "cancelled" ? b.kitchen.status : null;
+  if (k === "waiting") return { label: "In kitchen", style: "bg-amber-100 text-amber-800" };
+  if (k === "cooking") return { label: "Cooking", style: "bg-orange-100 text-orange-800" };
+  if (k === "done") return { label: "Food ready", style: "bg-emerald-600 text-white" };
+  return { label: "Confirmed", style: STATUS_STYLE.confirmed };
+}
+
+type Data = { bookings: BookingRow[]; total: number; counts: Record<BookingStatusFilter, number>; whatsappApi: boolean };
+
 export default function AdminBookingsPage() {
   const [view, setView] = useState<View>({ type: "all", status: "new", page: 0 });
-  const viewRef = useRef(view);
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState({ all: 0, new: 0, confirmed: 0, cancelled: 0 });
-  const [loaded, setLoaded] = useState(false);
+  // Search on the server (name, phone, email, table, fish, notes, dish): debounced, and an older
+  // request is aborted when a newer one starts (src/app/admin/use-admin-list.ts). A new search starts on page 1.
+  const s = useDebouncedSearch(() => setView((v) => ({ ...v, page: 0 })));
+  const url = `/api/admin/bookings?${new URLSearchParams({ page: String(view.page), size: String(PAGE_SIZE), type: view.type, status: view.status, q: s.query })}`;
+  const f = useAbortableFetch<Data>(url, {
+    pollMs: POLL_MS, // new bookings show up without reloading
+    // This page has emptied (e.g. bookings confirmed): go to the last page that still has some
+    onData: ({ bookings, total }) => {
+      if (bookings.length === 0 && total > 0 && view.page > 0) {
+        setView((v) => ({ ...v, page: Math.ceil(total / PAGE_SIZE) - 1 }));
+        return false;
+      }
+    },
+  });
+  const bookings = f.data?.bookings ?? [];
+  const total = f.data?.total ?? 0;
+  const counts = f.data?.counts ?? { all: 0, new: 0, confirmed: 0, cancelled: 0 };
   // true = the WhatsApp API is set up: Confirm sends the message from the restaurant's number.
   // false = Confirm opens WhatsApp with the message ready, and staff tap Send.
-  const [whatsappApi, setWhatsappApi] = useState(false);
+  const whatsappApi = f.data?.whatsappApi ?? false;
+  const loaded = !f.loading;
+  const load = f.reload;
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = async () => {
-    const requested = viewRef.current;
-    const res = await listBookings(requested.page, PAGE_SIZE, requested.type, requested.status);
-    if (requested !== viewRef.current) return; // another filter or page was opened meanwhile
-    if (!res.ok) {
-      if (res.status === 401 || !loaded) actionFailed(res);
-      return;
-    }
-    const { bookings: rows, total, counts, whatsappApi } = res.data!;
-    setWhatsappApi(whatsappApi);
-    // This page has emptied (e.g. bookings confirmed): go to the last page that still has some
-    if (rows.length === 0 && total > 0 && requested.page > 0) {
-      show({ ...requested, page: Math.ceil(total / PAGE_SIZE) - 1 });
-      return;
-    }
-    setBookings(rows);
-    setTotal(total);
-    setCounts(counts);
-    setLoaded(true);
-  };
+  const show = (next: View) => setView(next);
 
-  const show = (next: View) => {
-    viewRef.current = next;
-    setView(next);
-    if (next.type !== view.type || next.status !== view.status) setLoaded(false);
+  // The booking's messages, step by step like a delivery's: "cooking started" (once a chef started
+  // the pre-order: when it is ready and a short note) and "table ready" (a short note)
+  const [telling, setTelling] = useState<string | null>(null);
+  const tellCooking = async (b: BookingRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${b.name} their dishes are being prepared?`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message that our chef has started their pre-ordered dishes for the visit, with the time below.`,
+      confirmText: "Send WhatsApp",
+      timeLabel: "Ready in",
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(b.id);
+    const res = await notifyBookingCooking(b.id, picked.minutes, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${b.name}: ready in ${cookingLabel(picked.minutes)}`);
     load();
   };
-
-  useEffect(() => {
+  const tellReady = async (b: BookingRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${b.name} their table is ready?`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message that ${b.table ? tableLabel(b.table) : "their table"} is ready${b.items?.length ? " with their pre-ordered dishes" : ""}, and that we look forward to welcoming them.`,
+      confirmText: "Send WhatsApp",
+      withTime: false,
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(b.id);
+    const res = await notifyBookingReady(b.id, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${b.name}: table ready`);
     load();
-    const timer = setInterval(() => {
-      if (!document.hidden) load();
-    }, POLL_MS);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  };
 
   const changeStatus = async (b: BookingRow, status: BookingStatus) => {
-    if (
-      status === "cancelled" &&
-      !(await confirmDialog({ title: "Cancel this booking?", text: `The booking for ${b.name} will be marked as cancelled.`, confirmText: "Yes, cancel it", cancelText: "Keep it", danger: true }))
-    )
-      return;
-    // Every confirm asks the cooking time. With pre-ordered dishes the kitchen starts them that long
-    // before the guests come, and the WhatsApp confirmation says it
-    let cooking: number | undefined;
+    // Cancelling asks for an optional reason: it goes in the WhatsApp message the guest gets
+    let reason = "";
+    if (status === "cancelled") {
+      const typed = await cancelWithReason({ title: "Cancel this booking?", text: `The booking for ${b.name} will be cancelled, and ${b.name} gets a WhatsApp message.` });
+      if (typed === null) return;
+      reason = typed;
+    }
+    // Confirming asks only for a note (no cooking time: the time goes with "Send: cooking started")
+    const cooking: number | undefined = undefined;
+    let note = "";
     if (status === "confirmed") {
-      const minutes = await cookingTimeDialog({
+      const picked = await confirmWithCookingTime({
         title: `Confirm ${b.name}'s booking?`,
-        text: b.items?.length
-          ? "How long will the pre-ordered dishes take to cook?\nThe kitchen starts them that long before the guests come."
-          : "How long will their food take to cook?",
+        text: b.items?.length ? "The pre-ordered dishes go to the kitchen screen, and the guest gets the confirmation on WhatsApp." : "The guest gets the confirmation on WhatsApp.",
         confirmText: "Confirm booking",
+        withTime: false,
+        withNote: true,
       });
-      if (minutes === null) return;
-      cooking = minutes;
+      if (!picked) return;
+      note = picked.note;
     }
     // The confirmation goes only from Boat's WhatsApp number (Wati), never from the staff
     // member's own phone. If it can't go yet, the card says so and "Send WhatsApp" tries again
-    const res = await setBookingStatus(b.id, status, cooking);
+    const res = await setBookingStatus(b.id, status, cooking, status === "cancelled" ? reason : note);
     if (actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
     toast(status === "confirmed" ? `Booking for ${b.name} confirmed` : status === "cancelled" ? `Booking for ${b.name} cancelled` : `Booking for ${b.name} updated`);
@@ -144,7 +180,7 @@ export default function AdminBookingsPage() {
     <div className="space-y-6">
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
-          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Bookings</h1>
+          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Table Booking</h1>
           <p className="text-sm md:text-base text-gray-500">{FISH_PREP_ENABLED ? "Table reservations and fish-preparation requests from the website (/book)." : "Table bookings from the website (/book)."}</p>
         </div>
         <button
@@ -155,6 +191,16 @@ export default function AdminBookingsPage() {
           <span className="text-xs font-bold uppercase tracking-wider">Refresh</span>
         </button>
       </div>
+
+      <SearchBox
+        value={s.search}
+        onChange={s.setSearch}
+        onEnter={s.searchNow}
+        onClear={s.clearSearch}
+        busy={s.typing || f.pending}
+        placeholder="Search name, phone, table or dish"
+        label="Search bookings"
+      />
 
       <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
         {/* Table / fish preparation: only while fish preparation is offered (FISH_PREP_ENABLED) */}
@@ -210,11 +256,13 @@ export default function AdminBookingsPage() {
       )}
 
       {!loaded ? (
-        <p className="p-10 text-center text-gray-400 bg-white rounded-xl border border-gray-100">Loading bookings...</p>
+        <SkeletonCards count={6} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6" label="Loading bookings" />
       ) : bookings.length === 0 ? (
         <div className="p-10 text-center bg-white rounded-xl border border-gray-100">
           <CalendarDays size={40} className="mx-auto mb-3 text-gray-300" />
-          <p className="font-playfair text-xl italic text-gray-400">No {view.status === "all" ? "" : `${statusLabel} `}bookings.</p>
+          <p className="font-playfair text-xl italic text-gray-400">
+            {s.query ? `No ${view.status === "all" ? "" : `${statusLabel} `}bookings match “${s.query}”.` : `No ${view.status === "all" ? "" : `${statusLabel} `}bookings.`}
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6">
@@ -231,7 +279,10 @@ export default function AdminBookingsPage() {
                     {formatTime(b.time)} · {b.guests} {b.guests === 1 ? "guest" : "guests"}
                   </p>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${STATUS_STYLE[b.status]}`}>{b.status}</span>
+                {(() => {
+                  const st = statusOf(b);
+                  return <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 whitespace-nowrap ${st.style}`}>{st.label}</span>;
+                })()}
               </div>
 
               <div className="p-4 md:p-5 flex flex-col gap-2 text-sm flex-grow">
@@ -257,9 +308,17 @@ export default function AdminBookingsPage() {
                     </p>
                     <ul className="divide-y divide-gray-50">
                       {b.items.map((item, i) => (
-                        <li key={i} className="flex items-start gap-2 px-3 py-1.5">
+                        <li key={i} className="flex items-center gap-2.5 px-3 py-2">
+                          <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-navy/5">
+                            {item.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element -- menu photos come from Cloudinary as they are
+                              <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+                            ) : (
+                              <UtensilsCrossed size={14} className="absolute inset-0 m-auto text-navy/25" aria-hidden />
+                            )}
+                          </span>
                           <span className="bg-navy text-white min-w-[22px] h-[22px] rounded flex items-center justify-center text-[11px] font-bold shrink-0">{item.quantity}</span>
-                          <span className="flex-1 min-w-0 text-navy/80">{item.name}</span>
+                          <span className="flex-1 min-w-0"><span className="block text-navy/80">{item.name}</span><DishChoiceNote item={item} className="mt-1" /></span>
                           <span className="text-gray-500 whitespace-nowrap">AED {formatPrice(Math.round(item.price * item.quantity * 100) / 100)}</span>
                         </li>
                       ))}
@@ -275,6 +334,11 @@ export default function AdminBookingsPage() {
                     <ChefHat size={15} className="shrink-0" /> Cooking time {cookingLabel(b.cooking_minutes)}
                   </p>
                 ) : null}
+                {b.status === "confirmed" && b.customer_note && (
+                  <p className="rounded-lg bg-ocean/10 px-3 py-2 text-xs text-navy">
+                    <b>Note sent to the customer:</b> {b.customer_note}
+                  </p>
+                )}
                 {b.notes && (
                   <p className="flex items-start gap-2 text-gray-600 bg-gray-50 rounded-lg p-3 mt-1 whitespace-pre-line break-words">
                     <StickyNote size={14} className="text-gray-400 shrink-0 mt-0.5" /> {b.notes}
@@ -290,7 +354,7 @@ export default function AdminBookingsPage() {
                   </p>
                 ) : null}
                 <p className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-auto pt-2">
-                  <Clock size={11} /> Received {new Date(b.created_at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  <Clock size={11} /> Received {dubaiDateTime(b.created_at)}
                 </p>
               </div>
 
@@ -308,6 +372,32 @@ export default function AdminBookingsPage() {
                   >
                     <MessageCircle size={15} /> Send WhatsApp
                   </button>
+                )}
+                {/* Step 3: the pre-order is being cooked (a chef pressed Start) */}
+                {b.status === "confirmed" && b.kitchen && (b.kitchen.status === "cooking" || b.kitchen.status === "done") && (
+                  b.kitchen.customer_notified_at ? (
+                    <span className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> Cooking message sent · {dubaiClock(b.kitchen.customer_notified_at)}
+                      <button type="button" onClick={() => tellCooking(b)} disabled={telling === b.id} className="ml-1 underline hover:text-navy disabled:opacity-50">Send again</button>
+                    </span>
+                  ) : (
+                    <button onClick={() => tellCooking(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
+                      <Send size={14} /> {telling === b.id ? "Sending..." : "Send: cooking started"}
+                    </button>
+                  )
+                )}
+                {/* Step 4: the table is ready (with a pre-order, once the kitchen finished it) */}
+                {b.status === "confirmed" && (!b.items?.length || b.kitchen?.status === "done") && (
+                  b.ready_notified_at ? (
+                    <span className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> Table-ready message sent · {dubaiClock(b.ready_notified_at)}
+                      <button type="button" onClick={() => tellReady(b)} disabled={telling === b.id} className="ml-1 underline hover:text-navy disabled:opacity-50">Send again</button>
+                    </span>
+                  ) : (
+                    <button onClick={() => tellReady(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-navy text-white hover:bg-ocean hover:text-navy py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
+                      <CalendarDays size={14} /> {telling === b.id ? "Sending..." : "Send: table ready"}
+                    </button>
+                  )
                 )}
                 {b.status !== "cancelled" && (
                   <button onClick={() => changeStatus(b, "cancelled")} title="Cancel booking" aria-label={`Cancel booking for ${b.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">

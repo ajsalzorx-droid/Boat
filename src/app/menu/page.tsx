@@ -1,8 +1,9 @@
-import { getActiveMenuItems, getLiveOffers, withOffers } from "@/lib/menu-data";
+import { getActiveMenuItems, getLiveOffers, getMenuCategories, withOffers } from "@/lib/menu-data";
 import type { Metadata } from "next";
 import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { menuJsonLd } from "@/lib/seo";
 import MenuClient from "./MenuClient";
+import { getTables } from "@/lib/tables-data";
 
 type MenuSearch = { table?: string | string[]; offers?: string | string[]; dish?: string | string[] };
 
@@ -31,11 +32,13 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 // ?table=12 comes from the QR code on a restaurant table; ?offers opens the Offers tab
 // (the homepage offers popup links here).
 export default async function MenuPage({ searchParams }: { searchParams: Promise<MenuSearch> }) {
-  const [{ table, offers: openOffers, dish }, menuItems, offers, business] = await Promise.all([
+  const [{ table, offers: openOffers, dish }, menuItems, offers, business, tables, categories] = await Promise.all([
     searchParams,
     getActiveMenuItems(),
     getLiveOffers(),
     getBusinessInfo(),
+    getTables(), // the tables to pick from when ordering without a table QR code
+    getMenuCategories(), // the tabs, in the order set in Admin -> Categories
   ]);
   const tableNumber = typeof table === "string" && table ? table : null;
   const items = withOffers(menuItems, offers);
@@ -46,7 +49,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(menuJsonLd(business, items)).replace(/</g, "\u003c") }}
       />
-      <MenuClient initialItems={items} tableNumber={tableNumber} openOffers={openOffers !== undefined} openDish={typeof dish === "string" ? dish : null} />
+      <MenuClient initialItems={items} menuCategories={categories} tableNumber={tableNumber} openOffers={openOffers !== undefined} openDish={typeof dish === "string" ? dish : null} tables={tables} />
     </>
   );
 }

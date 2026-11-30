@@ -1,0 +1,79 @@
+import { verifyStaff } from '@/lib/auth'
+import { LIVE_TOPICS, STAFF_TOPICS, subscribeLive, type LiveTopic } from '@/lib/live-bus'
+
+// GET /api/live?topics=orders,tables,site: a Server-Sent Events stream of the topics that
+// changed (src/lib/live-bus.ts). Each message says only which topic ("orders"), never any data:
+// the screen then loads what it shows through its usual, checked request. "orders" needs a staff
+// login (admin or kitchen); "tables" and "site" are public. A comment every 25 s keeps proxies
+// from closing an idle stream; the browser's EventSource reconnects by itself when it drops.
+export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+
+const HEARTBEAT_MS = 25_000
+const MAX_OPEN_MS = 10 * 60_000 // reconnects every 10 min: no stream lives forever on a server
+
+// Open streams on this server process: past the cap, new ones are turned away (the screens keep
+// their timed checks), so a flood of connections can't tie up the server
+const MAX_STREAMS = 2000
+const counter = globalThis as unknown as { liveStreams?: number }
+
+export async function GET(req: Request) {
+  if ((counter.liveStreams ?? 0) >= MAX_STREAMS) return new Response('Busy', { status: 503, headers: { 'Retry-After': '60' } })
+  const asked = new URL(req.url).searchParams.get('topics')?.split(',') ?? []
+  let topics = LIVE_TOPICS.filter((t) => asked.includes(t))
+  if (topics.some((t) => STAFF_TOPICS.includes(t))) {
+    try {
+      await verifyStaff(['admin', 'kitchen'])
+    } catch {
+      topics = topics.filter((t) => !STAFF_TOPICS.includes(t)) // not staff: the public topics only
+    }
+  }
+  if (!topics.length) return new Response('No topics', { status: 400 })
+
+  const encoder = new TextEncoder()
+  let cleanup = () => {}
+  const stream = new ReadableStream({
+    start(controller) {
+      const send = (text: string) => {
+        try {
+          controller.enqueue(encoder.encode(text))
+        } catch {
+          cleanup()
+        }
+      }
+      counter.liveStreams = (counter.liveStreams ?? 0) + 1
+      send(`retry: 5000\n: connected\n\n`)
+      const unsubscribe = subscribeLive((topic: LiveTopic) => {
+        if (topics.includes(topic)) send(`event: change\ndata: ${topic}\n\n`)
+      })
+      const beat = setInterval(() => send(`: ping\n\n`), HEARTBEAT_MS)
+      const limit = setTimeout(() => {
+        cleanup()
+        try {
+          controller.close()
+        } catch {}
+      }, MAX_OPEN_MS)
+      cleanup = () => {
+        counter.liveStreams = Math.max(0, (counter.liveStreams ?? 1) - 1)
+        unsubscribe()
+        clearInterval(beat)
+        clearTimeout(limit)
+        cleanup = () => {}
+      }
+      req.signal.addEventListener('abort', () => cleanup())
+    },
+    cancel() {
+      cleanup()
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no', // nginx / CDN: send each event at once
+      'X-Robots-Tag': 'noindex',
+    },
+  })
+}

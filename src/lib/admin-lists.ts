@@ -21,7 +21,7 @@ function paging({ page, pageSize }: ListQuery) {
 
 // Case-insensitive "contains" on any of the fields. The text is escaped, so it is matched
 // literally (no regex injection), and capped in length.
-function searchFilter(search: string | undefined, fields: string[]): Filter<Document> {
+export function searchFilter(search: string | undefined, fields: string[]): Filter<Document> {
   const q = String(search ?? '').trim().slice(0, MAX_SEARCH_LENGTH)
   if (!q) return {}
   const pattern = escapeRegex(q)
@@ -68,6 +68,8 @@ export const claimRow = (d: ClaimDoc): GameClaimRow => ({
   bill_no: d.bill_no ?? null,
   bill_amount: d.bill_amount ?? null,
   discount_amount: d.discount_amount ?? null,
+  redeem_requested_at: d.redeem_requested_at ? d.redeem_requested_at.toISOString() : null,
+  redeem_bill_no: d.redeem_bill_no ?? null,
 })
 
 const CLAIM_FILTERS: GameClaimFilter[] = ['ready', 'used', 'all']
@@ -100,7 +102,8 @@ export async function queryGameClaims(db: Db, query: ListQuery & { filter?: stri
   const where = { ...find, ...(filter === 'ready' ? ready : filter === 'used' ? { status: 'used' } : {}) }
   const col = db.collection<ClaimDoc>('game_claims')
   const [docs, total, readyCount, usedCount, allCount, offersCount] = await Promise.all([
-    col.find(where).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
+    // Ready to use: customers claiming on a bill now come first (Play & Win -> Claim)
+    col.find(where).sort(filter === 'ready' ? { redeem_requested_at: -1, created_at: -1, _id: 1 } : { created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
     col.countDocuments(where),
     col.countDocuments({ ...find, ...ready }),
     col.countDocuments({ ...find, status: 'used' }),

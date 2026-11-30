@@ -3,23 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, CalendarDays, Check, ChevronDown, Link2, LocateFixed, Minus, Plus, Share2, ShoppingBag, Tag, Truck, X } from "lucide-react";
+import { Check, Link2, Share2, ShoppingBag, ShoppingCart, Tag, X } from "lucide-react";
 import type { MenuItem } from "@/data/menu";
-import { useCart } from "@/context/CartContext";
+import { lineKey, MAX_CART_QTY, useCart } from "@/context/CartContext";
+import { choiceText, type DishChoices } from "@/lib/dish-options";
+import DishChoicePicker, { InOrderNote } from "./DishChoicePicker";
 import { formatPrice, unitPrice } from "@/lib/offers";
-import { placeDeliveryOrder } from "@/app/menu/actions";
-import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
-import PhoneVerify from "./PhoneVerify";
+import { bigButton, Stepper } from "./DeliveryCheckout";
+import { flyToCart } from "@/lib/fly-to-cart";
 
 // A dish's details over the page: photo, price (and offer), description, ingredients. The dish is the
 // one the page loaded from the database (Admin -> Menu), so nothing is fetched to show it.
-// "Add to order" then asks how: Table Booking (the booking form, with this dish pre-ordered) or
-// Delivery (name, phone, location: saved as a delivery order, listed in the admin dashboard).
+// Choose how many and "Add to cart": the photo flies to the navbar cart, and the cart page (/cart)
+// then sends the order as a delivery or a table booking.
 // At a restaurant table (tableNumber, from the table's QR code) it adds to the table's order instead.
 // cartHref: on pages without the cart (the homepage), the "View order" link to the menu page.
 // Esc, the close button or a click outside closes it.
 
-const MAX_QTY = 20;
+const MAX_QTY = MAX_CART_QTY;
 
 export default function DishDetail({
   item,
@@ -71,19 +72,19 @@ export default function DishDetail({
   );
 }
 
-type Step = "details" | "choose" | "delivery" | "sent";
+type Step = "details" | "added";
 
 const chip = "text-[9px] font-bold tracking-[2px] uppercase py-1.5 px-3 rounded-full";
-const bigButton = "flex flex-1 items-center justify-center gap-2 rounded-lg py-4 px-6 font-jost text-[11px] font-bold uppercase tracking-[3px] transition-colors";
-const inputClass =
-  "w-full border border-navy/20 rounded-lg px-3.5 py-2.5 text-[16px] text-navy bg-white placeholder:text-navy/30 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none";
-const labelClass = "block text-[9px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5";
 
 function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; onClose: () => void; cartHref?: string; tableNumber: string | null }) {
   const { cart, addToCart, updateQuantity, setIsCartOpen } = useCart();
   const [step, setStep] = useState<Step>("details");
   const [qty, setQty] = useState(1);
-  const inCart = cart.find((c) => c.item.id === item.id)?.quantity ?? 0;
+  // The customer's choices for this dish (src/lib/dish-options.ts): spice level, ingredients left out
+  const [choices, setChoices] = useState<DishChoices>({});
+  // The cart line with these same choices (a dish "Mild" and "Spicy" are two lines)
+  const key = lineKey(item.id, choices);
+  const inCart = cart.find((c) => c.key === key)?.quantity ?? 0;
   const price = unitPrice(item);
 
   return (
@@ -108,7 +109,7 @@ function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; on
         {item.discount ? <span className={`${chip} absolute left-4 top-4 bg-offer text-white shadow-lg text-[11px]`}>{item.discount}% Off</span> : null}
       </div>
 
-      <div className="flex flex-col p-6 sm:p-8 md:p-10">
+      <div className="flex min-w-0 flex-col p-6 sm:p-8 md:p-10">
         {step === "details" && (
           <>
             <div className="mb-4 flex flex-wrap gap-2 pr-10">
@@ -141,24 +142,25 @@ function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; on
 
             {item.description && <p className="mb-6 text-[15px] font-light leading-relaxed text-navy/75">{item.description}</p>}
 
-            {item.ingredients?.length ? (
-              <div className="mb-8">
-                <h3 className="mb-3 text-[10px] font-bold uppercase tracking-[3px] text-navy/60">Ingredients</h3>
-                <ul className="flex flex-wrap gap-2">
-                  {item.ingredients.map((ing) => (
-                    <li key={ing} className="rounded-full bg-cream px-3.5 py-1.5 text-[13px] text-navy/80">
-                      {ing}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            <DishChoicePicker dish={item} value={choices} onChange={setChoices} />
 
-            <div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
-              {/* At a restaurant table: the table's own order (the cart), as before */}
+            {choiceText(choices) && (
+              <p role="status" className="mb-6 rounded-lg bg-offer/5 px-3 py-2 text-[13px] text-navy/80">
+                Your choice: <b className="font-semibold text-offer">{choiceText(choices)}</b>
+              </p>
+            )}
+
+            {/* Already ordered, maybe with other choices: picking different ones adds a new line;
+                a line's own choices change in the order / cart ("Change") */}
+            <InOrderNote dishId={item.id} className="mb-5" />
+
+            {/* One row: how many, Add to cart, Share */}
+            <div className="@container mt-auto pt-2">
+            <div className="flex items-center gap-2 sm:gap-3">
+              {/* At a restaurant table, once added: the table's own order (as before) */}
               {tableNumber && inCart > 0 ? (
-                <>
-                  <Stepper value={inCart} name={item.name} onLess={() => updateQuantity(item.id, -1)} onMore={() => addToCart(item)} />
+                <div className="contents">
+                  <Stepper value={inCart} name={item.name} onLess={() => updateQuantity(key, -1)} onMore={() => addToCart(item, 1, choices)} />
                   {cartHref ? (
                     <Link href={cartHref} onClick={() => setIsCartOpen(true)} className={`${bigButton} bg-ocean text-navy hover:bg-navy hover:text-cream`}>
                       <ShoppingBag size={16} aria-hidden /> View order
@@ -175,67 +177,37 @@ function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; on
                       <ShoppingBag size={16} aria-hidden /> View order
                     </button>
                   )}
-                </>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => (tableNumber ? addToCart(item) : setStep("choose"))}
-                  className={`${bigButton} bg-navy text-cream hover:bg-ocean hover:text-navy`}
-                >
-                  <Plus size={16} aria-hidden /> Add to order
-                </button>
+                // How many, then into the cart (the cart page sends it as a delivery or a table booking)
+                <div className="contents">
+                  <Stepper value={qty} name={item.name} onLess={() => setQty((q) => Math.max(1, q - 1))} onMore={() => setQty((q) => Math.min(MAX_QTY, q + 1))} />
+                  <button
+                    type="button"
+                    aria-label={`Add ${qty} ${item.name} to cart, AED ${formatPrice(Math.round(price * qty * 100) / 100)}`}
+                    onClick={(e) => {
+                      addToCart(item, qty, choices);
+                      flyToCart(e.currentTarget, item.image);
+                      if (!tableNumber) setStep("added");
+                    }}
+                    className={`${bigButton} min-w-0 whitespace-nowrap !px-3 sm:!px-4 !tracking-[1.5px] sm:!tracking-[2px] bg-navy text-cream hover:bg-ocean hover:text-navy`}
+                  >
+                    <ShoppingCart size={16} aria-hidden className="shrink-0" />
+                    {/* Never cut short: the price shows only where it fits; narrower, "Add to cart", then "Add" */}
+                    <span className="whitespace-nowrap">
+                      Add<span className="hidden @[300px]:inline"> to cart</span>
+                      <span className="hidden @[520px]:inline"> · AED {formatPrice(Math.round(price * qty * 100) / 100)}</span>
+                    </span>
+                  </button>
+                </div>
               )}
               <ShareDish item={item} />
             </div>
-          </>
-        )}
-
-        {step === "choose" && (
-          <>
-            <BackButton onClick={() => setStep("details")} />
-            <h2 id="dish-detail-title" className="font-playfair text-3xl font-bold leading-tight mb-2 pr-10">
-              How would you like it?
-            </h2>
-            <p className="mb-6 text-[14px] text-navy/60">{item.name}</p>
-
-            <div className="mb-6 flex items-center justify-between gap-4 rounded-xl bg-cream/60 px-4 py-3">
-              <Stepper value={qty} name={item.name} onLess={() => setQty((q) => Math.max(1, q - 1))} onMore={() => setQty((q) => Math.min(MAX_QTY, q + 1))} />
-              <span className="font-jost text-lg font-semibold">AED {formatPrice(price * qty)}</span>
-            </div>
-
-            <div className="grid gap-3">
-              <Link
-                href={`/book?dish=${encodeURIComponent(item.id)}&qty=${qty}`}
-                className="group flex items-center gap-4 rounded-xl border border-navy/15 p-5 text-left no-underline transition-colors hover:border-navy hover:bg-navy hover:text-cream"
-              >
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ocean/20 text-navy group-hover:bg-ocean">
-                  <CalendarDays size={22} aria-hidden />
-                </span>
-                <span>
-                  <span className="block text-[12px] font-bold uppercase tracking-[2.5px]">Table Booking</span>
-                  <span className="block text-[13px] opacity-70">Book a table; your dish is ready when you come.</span>
-                </span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setStep("delivery")}
-                className="group flex items-center gap-4 rounded-xl border border-navy/15 p-5 text-left transition-colors hover:border-navy hover:bg-navy hover:text-cream"
-              >
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ocean/20 text-navy group-hover:bg-ocean">
-                  <Truck size={22} aria-hidden />
-                </span>
-                <span>
-                  <span className="block text-[12px] font-bold uppercase tracking-[2.5px]">Delivery</span>
-                  <span className="block text-[13px] opacity-70">We bring it to your door.</span>
-                </span>
-              </button>
             </div>
           </>
         )}
 
-        {(step === "delivery" || step === "sent") && (
-          <DeliveryForm item={item} qty={qty} setQty={setQty} sent={step === "sent"} onSent={() => setStep("sent")} onBack={() => setStep("choose")} onClose={onClose} />
-        )}
+        {step === "added" && <AddedToCart item={item} onClose={onClose} />}
       </div>
     </motion.div>
   );
@@ -303,11 +275,12 @@ function ShareDish({ item }: { item: MenuItem }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className={`flex items-center gap-2 rounded-lg border px-5 py-4 font-jost text-[11px] font-bold uppercase tracking-[3px] transition-colors ${
+        aria-label="Share"
+        className={`flex shrink-0 items-center justify-center gap-2 rounded-lg border px-4 py-4 font-jost text-[11px] font-bold uppercase tracking-[3px] transition-colors ${
           open ? "border-navy bg-navy text-cream" : "border-navy/20 text-navy hover:border-navy"
         }`}
       >
-        <Share2 size={16} aria-hidden /> Share
+        <Share2 size={16} aria-hidden />
       </button>
       <AnimatePresence>
         {open && (
@@ -356,216 +329,27 @@ function InstagramIcon() {
   );
 }
 
-function BackButton({ onClick }: { onClick: () => void }) {
+// Added to the cart: go to the cart, or keep looking at the menu
+function AddedToCart({ item, onClose }: { item: MenuItem; onClose: () => void }) {
+  const { cart, cartCount, cartTotal } = useCart();
+  const inCart = cart.filter((c) => c.item.id === item.id).reduce((n, c) => n + c.quantity, 0);
   return (
-    <button type="button" onClick={onClick} className="mb-5 inline-flex w-fit items-center gap-2 text-[10px] font-bold uppercase tracking-[2.5px] text-navy/60 hover:text-navy">
-      <ArrowLeft size={14} aria-hidden /> Back
-    </button>
-  );
-}
-
-function Stepper({ value, name, onLess, onMore }: { value: number; name: string; onLess: () => void; onMore: () => void }) {
-  return (
-    <div className="flex items-center rounded-full border border-navy/20 bg-white px-2 py-1.5">
-      <button type="button" onClick={onLess} aria-label={`One less ${name}`} className="p-2 text-navy/60 hover:text-navy">
-        <Minus size={16} aria-hidden />
-      </button>
-      <span aria-live="polite" className="w-8 text-center text-sm font-bold">{value}</span>
-      <button type="button" onClick={onMore} aria-label={`One more ${name}`} className="p-2 text-navy/60 hover:text-navy">
-        <Plus size={16} aria-hidden />
-      </button>
-    </div>
-  );
-}
-
-// The name and number are remembered on this device (the menu's order form uses the same).
-// A number saved with its country code ("+91 9562919404") comes back split: code chosen, number typed
-function savedCustomer() {
-  const empty = { name: "", phone: "", country: COUNTRIES[0][0] as string };
-  try {
-    const saved = JSON.parse(localStorage.getItem("order-customer") || "null");
-    if (!saved || typeof saved.name !== "string" || typeof saved.phone !== "string") return empty;
-    const coded = /^\+(\d{1,3}) (.+)$/.exec(saved.phone.trim());
-    const known = coded && COUNTRIES.find(([code]) => code === coded[1]);
-    return known ? { name: saved.name, phone: coded![2], country: known[0] as string } : { ...empty, name: saved.name, phone: saved.phone };
-  } catch {}
-  return empty;
-}
-
-function DeliveryForm({
-  item,
-  qty,
-  setQty,
-  sent,
-  onSent,
-  onBack,
-  onClose,
-}: {
-  item: MenuItem;
-  qty: number;
-  setQty: (update: (q: number) => number) => void;
-  sent: boolean;
-  onSent: () => void;
-  onBack: () => void;
-  onClose: () => void;
-}) {
-  const [form, setForm] = useState(() => ({ ...savedCustomer(), location: "" }));
-  // The number with its country code (UAE first), so the WhatsApp messages reach it: an Indian
-  // 9562... would otherwise be read as a +956 number (src/lib/phone-countries.ts)
-  const phone = form.phone.trim() ? fullNumber(form.country, form.phone) : "";
-  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
-  const [locating, setLocating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const [website, setWebsite] = useState(""); // spam check: a hidden field people never fill
-  const openedAt = useRef(0);
-  useEffect(() => {
-    openedAt.current = Date.now();
-  }, []);
-
-  const useMyLocation = () => {
-    if (!navigator.geolocation) return setError("This browser can't share its location. Please type the address.");
-    setLocating(true);
-    setError(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setPin({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setLocating(false);
-      },
-      () => {
-        setLocating(false);
-        setError("Could not get your location. Please type the address.");
-      },
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
-  };
-
-  // A number not yet proved on this device: the "verify your number" step, then the order goes
-  const [verifying, setVerifying] = useState(false);
-
-  const send = async () => {
-    setError(null);
-    setSending(true);
-    let res: Awaited<ReturnType<typeof placeDeliveryOrder>>;
-    try {
-      res = await placeDeliveryOrder([{ id: item.id, quantity: qty }], { hp: website, ms: Date.now() - openedAt.current }, { name: form.name, phone, location: form.location, map: pin });
-    } catch {
-      res = { ok: false, error: "Could not send your order. Please try again." };
-    }
-    setSending(false);
-    if (!res.ok) {
-      if (res.verify) return setVerifying(true);
-      setVerifying(false);
-      return setError(res.error);
-    }
-    try {
-      localStorage.setItem("order-customer", JSON.stringify({ name: form.name.trim(), phone }));
-    } catch {}
-    setVerifying(false);
-    onSent();
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (form.name.trim().length < 2) return setError("Please enter your name.");
-    if (form.phone.replace(/\D/g, "").length < 7) return setError("Please enter your phone number.");
-    if (form.location.trim().length < 5) return setError("Please enter the delivery location (area, building, flat).");
-    await send();
-  };
-
-  if (verifying && !sent) {
-    return <PhoneVerify phone={phone} onVerified={send} onBack={() => setVerifying(false)} />;
-  }
-
-  if (sent) {
-    return (
-      <div className="my-auto py-8 text-center">
-        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-green-500/15 text-green-600">
-          <Check size={32} aria-hidden />
-        </motion.div>
-        <h2 id="dish-detail-title" className="font-playfair text-3xl font-bold mb-3">Order received!</h2>
-        <p role="status" className="mb-8 text-[15px] text-navy/70 leading-relaxed">
-          {qty} × {item.name} for delivery. We will confirm it on WhatsApp (<span className="font-semibold text-navy whitespace-nowrap">{phone}</span>) with the cooking time.
-        </p>
-        <button type="button" onClick={onClose} className={`${bigButton} w-full bg-navy text-cream hover:bg-ocean hover:text-navy`}>
-          Done
+    <div className="my-auto py-8 text-center">
+      <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-green-500/15 text-green-600">
+        <Check size={32} aria-hidden />
+      </motion.div>
+      <h2 id="dish-detail-title" className="font-playfair text-3xl font-bold mb-3">Added to your cart</h2>
+      <p role="status" className="mb-8 text-[15px] text-navy/70 leading-relaxed">
+        {inCart} × {item.name} in your cart · {cartCount} {cartCount === 1 ? "dish" : "dishes"}, AED {formatPrice(cartTotal)}
+      </p>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Link href="/cart" className={`${bigButton} bg-navy text-cream no-underline hover:bg-ocean hover:text-navy`}>
+          <ShoppingCart size={16} aria-hidden /> View cart
+        </Link>
+        <button type="button" onClick={onClose} className={`${bigButton} border border-navy/20 text-navy hover:border-navy`}>
+          Keep browsing
         </button>
       </div>
-    );
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="flex flex-col">
-      <BackButton onClick={onBack} />
-      <h2 id="dish-detail-title" className="font-playfair text-3xl font-bold leading-tight mb-5 pr-10 flex items-center gap-3">
-        <Truck size={26} className="text-ocean" aria-hidden /> Delivery
-      </h2>
-
-      <div className="mb-5 flex items-center justify-between gap-3 rounded-xl bg-cream/60 px-4 py-3">
-        <div className="min-w-0">
-          <p className="truncate text-[14px] font-semibold">{item.name}</p>
-          <p className="font-jost text-[15px] font-semibold text-ocean">AED {formatPrice(unitPrice(item) * qty)}</p>
-        </div>
-        <Stepper value={qty} name={item.name} onLess={() => setQty((q) => Math.max(1, q - 1))} onMore={() => setQty((q) => Math.min(MAX_QTY, q + 1))} />
-      </div>
-
-      <div className="flex flex-col gap-3.5">
-        <div>
-          <label htmlFor="d-name" className={labelClass}>Your Name *</label>
-          <input id="d-name" type="text" autoComplete="name" maxLength={60} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Enter your name" className={inputClass} />
-        </div>
-        <div>
-          <label htmlFor="d-phone" className={labelClass}>Phone Number (WhatsApp) *</label>
-          <div className="flex items-stretch gap-2">
-            {/* Country code: shows the flag and code; the list it opens has the names too */}
-            <div className="relative shrink-0 w-[6.25rem]">
-              <span aria-hidden className="pointer-events-none flex h-full items-center justify-between gap-1 rounded-lg border border-navy/20 bg-white pl-2.5 pr-1.5 text-[15px] text-navy">
-                <span className="whitespace-nowrap">{COUNTRIES.find(([code]) => code === form.country)?.[1]} +{form.country}</span>
-                <ChevronDown size={14} className="shrink-0 text-navy/50" />
-              </span>
-              <label htmlFor="d-country" className="sr-only">Country code</label>
-              <select id="d-country" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-                {COUNTRIES.map(([code, flag, label]) => (
-                  <option key={code} value={code}>{flag} {label} (+{code})</option>
-                ))}
-              </select>
-            </div>
-            <input id="d-phone" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="e.g. 50 123 4567" className={`${inputClass} flex-1 min-w-0`} />
-          </div>
-        </div>
-        <div>
-          <label htmlFor="d-location" className={labelClass}>Delivery Location *</label>
-          <textarea
-            id="d-location"
-            rows={2}
-            autoComplete="street-address"
-            maxLength={200}
-            value={form.location}
-            onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-            placeholder="Area, building, flat number"
-            className={`${inputClass} resize-none`}
-          />
-          <button
-            type="button"
-            onClick={useMyLocation}
-            disabled={locating}
-            className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-[1.5px] transition-colors disabled:opacity-60 ${
-              pin ? "border-green-600/40 bg-green-50 text-green-700" : "border-navy/20 text-navy/70 hover:border-navy hover:text-navy"
-            }`}
-          >
-            {pin ? <Check size={13} aria-hidden /> : <LocateFixed size={13} aria-hidden />}
-            {locating ? "Finding you..." : pin ? "Map pin added" : "Use my location"}
-          </button>
-        </div>
-        {/* Spam check: people never see or fill this */}
-        <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
-        {error && <p role="alert" className="text-[13px] font-semibold text-offer">{error}</p>}
-      </div>
-
-      <button type="submit" disabled={sending} className={`${bigButton} mt-6 bg-navy text-cream hover:bg-ocean hover:text-navy disabled:opacity-60`}>
-        {sending ? "Sending..." : `Place delivery order · AED ${formatPrice(unitPrice(item) * qty)}`}
-      </button>
-      <p className="mt-3 text-center text-[12px] text-navy/50">We will confirm your order on WhatsApp, with the cooking time.</p>
-    </form>
+    </div>
   );
 }

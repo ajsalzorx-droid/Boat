@@ -1,13 +1,55 @@
 import 'server-only'
 import { safeCache } from '@/lib/safe-cache'
 import { getDb, toPlain } from '@/lib/mongodb'
-import type { MenuItem } from '@/data/menu'
+import type { Db } from 'mongodb'
+import { MENU_CATEGORIES, type MenuItem } from '@/data/menu'
 import { bestOffer, offerStatus, type Offer, type OfferBanner } from '@/lib/offers'
 
 // Dishes, the daily catch and offers, loaded on the server so Google gets them in the page HTML.
 // Cached under MENU_TAG; the admin Menu / Daily Catch actions call updateTag(MENU_TAG), so
 // staff changes show on the next visit (no publish step, unlike the SEO Studio).
 export const MENU_TAG = 'menu'
+
+export type MenuCategory = { id: string; name: string; sort: number }
+
+type CategoryDoc = { _id: string; name: string; sort: number; created_at: Date }
+
+// The menu categories (menu tabs, the admin dish form's dropdown), in display order.
+// An empty collection is filled with the starting list (src/data/menu.ts) first.
+export async function readMenuCategories(db: Db): Promise<MenuCategory[]> {
+  const col = db.collection<CategoryDoc>('menu_categories')
+  let docs = await col.find({}).sort({ sort: 1, _id: 1 }).toArray()
+  if (!docs.length) {
+    // Upsert by name, so two first visits at once don't add the list twice
+    await col.bulkWrite(
+      MENU_CATEGORIES.map((name, i) => ({
+        updateOne: {
+          filter: { name },
+          update: { $setOnInsert: { _id: crypto.randomUUID(), name, sort: i, created_at: new Date() } },
+          upsert: true,
+        },
+      }))
+    )
+    docs = await col.find({}).sort({ sort: 1, _id: 1 }).toArray()
+  }
+  const seen = new Set<string>()
+  return docs
+    .filter((d) => {
+      const key = d.name.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .map((d) => ({ id: String(d._id), name: d.name, sort: d.sort }))
+}
+
+export const getMenuCategories = safeCache(
+  async (): Promise<string[]> => (await readMenuCategories(await getDb())).map((c) => c.name),
+  () => [...MENU_CATEGORIES],
+  ['menu-categories'],
+  { tags: [MENU_TAG] },
+  'menu categories'
+)
 
 export type DailyCatchItem = {
   id: string

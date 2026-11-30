@@ -20,7 +20,7 @@ export default function CatboTalk({ data }: { data: CatboData }) {
         <span className="inline-flex items-center gap-3 text-[10px] tracking-[5px] uppercase text-ocean font-bold mb-3">
           <Sparkles size={16} aria-hidden /> Say hello
         </span>
-        <h2 id="catbo-title" className="font-playfair text-[clamp(36px,5vw,64px)] font-bold text-navy leading-none mb-3">
+        <h2 id="catbo-title" className="font-playfair text-[clamp(29px,5vw,64px)] font-bold text-navy leading-none mb-3">
           Meet <em className="italic text-ocean">Catbo</em>
         </h2>
         <p className="text-[15px] md:text-[16px] leading-relaxed text-navy/80 font-light">

@@ -220,6 +220,58 @@ const SCHEMAS = {
   },
   // Staff login sessions (src/lib/session.ts). _id = SHA-256 of the session id in the cookie;
   // MongoDB deletes each session when it expires (TTL index on expires_at).
+  // The kitchen screen (/kitchen): one record per order the admin moved there ("Move to kitchen"),
+  // keyed by the order's id. waiting -> cooking (by one chef) -> done; cancelled with its order.
+  kitchen: {
+    required: ["_id", "order_id", "table", "items", "status", "chef", "sent_at"],
+    properties: {
+      _id: str,
+      order_id: str,
+      booking_id: optStr,
+      delivery_id: optStr,
+      source: { enum: ["booking", "delivery", null] },
+      table: str,
+      name: optStr,
+      location: optStr,
+      items: {
+        bsonType: "array",
+        items: {
+          bsonType: "object",
+          required: ["name", "quantity"],
+          properties: { name: str, quantity: { bsonType: ["int", "long", "double"], minimum: 1 }, image: optStr },
+        },
+      },
+      cooking_minutes: { bsonType: ["int", "long", "double", "null"] },
+      ready_at: optDate,
+      cook_at: optDate,
+      booking_date: optStr,
+      booking_time: optStr,
+      status: { enum: ["waiting", "cooking", "done", "cancelled"] },
+      chef: optStr, // who pressed Start processing
+      sent_at: date,
+      started_at: optDate,
+      completed_at: optDate,
+      customer_notified_at: optDate, // "cooking started" sent to the customer on WhatsApp
+    },
+  },
+  // The restaurant's tables (Admin -> Tables): the booking form and /tables show them. _id "in-3",
+  // "out-12" (what bookings save). Only an available table can be booked.
+  restaurant_tables: {
+    required: ["_id", "area", "number", "status"],
+    properties: {
+      _id: str,
+      area: { enum: ["inside", "outside"] },
+      number: { bsonType: ["int", "long", "double"], minimum: 1 },
+      seats: { bsonType: ["int", "long", "double", "null"] }, // capacity; null = any group size
+      status: { enum: ["available", "reserved", "occupied", "unavailable"] },
+      updated_at: optDate,
+    },
+  },
+  // The chefs the kitchen screen lists on Start processing (Admin -> Dashboard -> Kitchen chefs)
+  kitchen_chefs: {
+    required: ["_id", "name", "created_at"],
+    properties: { _id: str, name: str, created_at: date },
+  },
   sessions: {
     required: ["_id", "email", "role", "created_at", "expires_at", "last_seen_at"],
     properties: {
@@ -240,8 +292,13 @@ const INDEXES = {
   daily_catch: [{ key: { is_available: 1 } }],
   offers: [{ key: { is_active: 1 } }],
   events: [{ key: { slug: 1 }, unique: true }],
-  bookings: [{ key: { date: 1, time: 1 } }, { key: { type: 1, status: 1 } }],
-  orders: [{ key: { status: 1, timestamp: -1 } }, { key: { timestamp: -1 } }],
+  // (also in scripts/db-indexes.mjs, which adds the newer ones to an existing database)
+  bookings: [{ key: { date: 1, time: 1 } }, { key: { type: 1, status: 1 } }, { key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }],
+  deliveries: [{ key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }],
+  orders: [{ key: { status: 1, timestamp: -1 } }, { key: { timestamp: -1 } }, { key: { source: 1, timestamp: -1 } }],
+  kitchen: [{ key: { status: 1, sent_at: 1 } }, { key: { booking_id: 1 } }, { key: { delivery_id: 1 } }, { key: { started_at: -1 } }, { key: { completed_at: -1 } }],
+  game_claims: [{ key: { redeem_requested_at: -1 } }, { key: { status: 1, expires_at: 1 } }],
+  kitchen_chefs: [{ key: { name: 1 } }],
   admin_users: [{ key: { email: 1 }, unique: true }],
   sessions: [{ key: { expires_at: 1 }, expireAfterSeconds: 0 }, { key: { email: 1 } }],
 };

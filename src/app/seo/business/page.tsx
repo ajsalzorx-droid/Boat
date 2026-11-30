@@ -44,6 +44,7 @@ const GROUPS: { title: string; fields: [keyof BusinessInfo, string, string?, str
       ["instagram", "Instagram"],
       ["facebook", "Facebook"],
       ["tiktok", "TikTok"],
+      ["youtube", "YouTube"],
     ],
   },
 ];

@@ -14,6 +14,10 @@ import { toast } from "./Toaster";
 // - useAdminList: both together for a paged table.
 
 const DEBOUNCE_MS = 300;
+
+// Sent by the admin layout when something new comes in (a booking, an order, the kitchen): every
+// list on screen loads again at once, instead of at its next timed check
+export const ADMIN_UPDATE_EVENT = "boat-admin-update";
 const TIMEOUT_MS = 15_000;
 
 type ApiResult<D> = { ok: true; data: D } | { ok: false; error: string; status?: number };
@@ -58,10 +62,33 @@ export function useDebouncedSearch(onSearch?: (query: string) => void) {
 // GET `url` (an /api/admin route) whenever it changes or reload() is called.
 // `pending`: a request is on its way. `changing`: the url differs from the data on screen
 // (a new search, filter or page, not a background refresh).
-export function useAbortableFetch<D>(url: string, opts: { onData?: (data: D) => boolean | void } = {}) {
+// pollMs: fetch again every so often while the tab is in view (live lists: orders, deliveries)
+export function useAbortableFetch<D>(url: string, opts: { onData?: (data: D) => boolean | void; pollMs?: number } = {}) {
   const [reloadKey, setReloadKey] = useState(0);
   const [data, setData] = useState<D | null>(null);
   const [shown, setShown] = useState<{ url: string; key: number } | null>(null);
+
+  // Something new came in (a notification): load again now
+  useEffect(() => {
+    const again = () => setReloadKey((k) => k + 1);
+    window.addEventListener(ADMIN_UPDATE_EVENT, again);
+    return () => window.removeEventListener(ADMIN_UPDATE_EVENT, again);
+  }, []);
+
+  useEffect(() => {
+    if (!opts.pollMs) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setReloadKey((k) => k + 1);
+    }, opts.pollMs);
+    const onVisible = () => {
+      if (!document.hidden) setReloadKey((k) => k + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [opts.pollMs]);
 
   useEffect(() => {
     const controller = new AbortController();

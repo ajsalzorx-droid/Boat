@@ -60,7 +60,7 @@ export const getBusinessInfo = safeCache(
     return merged
   },
   () => DEFAULT_BUSINESS, // database unreachable (not cached)
-  ['business-info-v2'], // v2: renamed so the 11:00–01:00 hours (Nov 2026) show without waiting for a publish
+  ['business-info-v3'], // renamed when a field is added, so it shows without waiting for a publish (v3: YouTube)
   { tags: [SEO_TAG] },
   'business info',
 )

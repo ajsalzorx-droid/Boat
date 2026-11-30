@@ -78,7 +78,7 @@ export default function BlogIndex({ hero, intro, posts, dateText }: Props) {
                 {f.eyebrow}
               </p>
             )}
-            <StyledHeading as="h1" choice={f.title_style} className="font-playfair text-[clamp(32px,4.8vw,64px)] font-bold leading-[1.08] text-balance break-words">
+            <StyledHeading as="h1" choice={f.title_style} className="font-playfair text-[clamp(26px,4.8vw,64px)] font-bold leading-[1.08] text-balance break-words">
               <Heading c={hero} emClassName="italic text-ocean-light" />
             </StyledHeading>
             {lead && <p className="mt-5 md:mt-6 max-w-2xl text-[16px] md:text-[18px] leading-relaxed text-white/75">{lead}</p>}

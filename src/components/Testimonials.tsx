@@ -53,7 +53,7 @@ export default function Testimonials({ google = null, writeUrl = null }: { googl
       <div className="relative z-10 text-center mb-16 md:mb-20">
         <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8 }}>
           <span className="inline-flex items-center gap-3 text-[10px] tracking-[5px] uppercase text-ocean font-bold mb-6">{f.eyebrow}</span>
-          <StyledHeading as="h2" choice={f.title_style} id="reviews-title" className="font-playfair text-[clamp(36px,4.5vw,64px)] font-bold text-white leading-tight">
+          <StyledHeading as="h2" choice={f.title_style} id="reviews-title" className="font-playfair text-[clamp(29px,4.5vw,64px)] font-bold text-white leading-tight">
             <Heading c={c} emClassName="italic text-ocean" />
           </StyledHeading>
 

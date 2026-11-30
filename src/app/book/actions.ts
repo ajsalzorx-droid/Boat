@@ -6,8 +6,10 @@ import { sendBookingReceived } from '@/lib/whatsapp-api'
 import { verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { getBusinessInfo } from '@/lib/seo-data'
+import { getTables, reserveTables } from '@/lib/tables-data'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
-import { ANY_TABLE, checkBooking, clashes, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
+import { choiceKey, cleanChoices } from '@/lib/dish-options'
+import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
 
 // verify: the number isn't proved on this device yet: the form asks for the WhatsApp code
 export type CreateBookingResult = { ok: true } | { ok: false; error: string; verify?: true }
@@ -28,7 +30,8 @@ async function tablesTaken(date: string, time: string) {
     .collection<{ _id: string; table?: string | null; time: string }>('bookings')
     .find({ type: 'table', date, status: { $in: ['new', 'confirmed'] }, table: { $nin: [null, ANY_TABLE] } }, { projection: { table: 1, time: 1 } })
     .toArray()
-  return [...new Set(same.filter((b) => b.table && clashes(b.time, time)).map((b) => b.table as string))]
+  // A booking with several tables ("in-3,in-4") takes each of them
+  return [...new Set(same.filter((b) => b.table && clashes(b.time, time)).flatMap((b) => tableIds(b.table)))]
 }
 
 export async function takenTables(date: string, time: string): Promise<string[]> {
@@ -53,43 +56,62 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
   }
 
   // Opening hours come from the SEO Studio (business info), the same ones the form shows
-  const business = await getBusinessInfo()
-  const problem = checkBooking(input, { opens: business.opens, closes: business.closes })
+  // The tables (and their status) from Admin -> Tables
+  const [business, tables] = await Promise.all([getBusinessInfo(), getTables()])
+  const problem = checkBooking(input, { opens: business.opens, closes: business.closes }, tables)
   if (problem) return { ok: false, error: problem }
   // Only for a number proved on this device (src/lib/phone-verify.ts): the WhatsApp messages about
   // the booking can only ever reach the person who booked
   if ((await verifiedPhone().catch(() => null)) !== whatsappDigits(input.phone.trim())) return { ok: false, error: VERIFY_FIRST, verify: true }
 
   const fish = input.type === 'fish'
-  const table = fish ? null : input.table.trim()
+  const table = fish ? null : joinTables(tableIds(input.table))
   try {
     const db = await getDb()
-    if (table && table !== ANY_TABLE && (await tablesTaken(input.date, input.time)).includes(table))
-      return { ok: false, error: `${tableLabel(table)} has just been booked for that time. Please choose another table.` }
+    if (table && table !== ANY_TABLE) {
+      const taken = await tablesTaken(input.date, input.time)
+      const gone = tableIds(table).filter((id) => taken.includes(id))
+      if (gone.length)
+        return { ok: false, error: `${tableLabel(joinTables(gone))} ${gone.length > 1 ? 'have' : 'has'} just been booked for that time. Please choose another table.` }
+    }
 
     // Pre-ordered dishes: names and prices come from the database (offers running now applied),
     // never from the browser. Same line merged; dishes no longer on the menu are refused.
-    const quantities = new Map<string, number>()
-    for (const line of input.items ?? []) quantities.set(line.id, Math.min((quantities.get(line.id) ?? 0) + line.quantity, MAX_PREORDER_QTY))
+    // The choices (spice, ingredients left out) are kept only where the dish allows them; the same
+    // dish with the same choices is one line.
+    const lines = input.items ?? []
+    const ids = new Set(lines.map((l) => l.id))
     let items: PreorderItem[] = []
-    if (quantities.size) {
+    if (ids.size) {
       const [menu, offerDocs] = await Promise.all([
         db
-          .collection<{ _id: string; name: string; price: number; category: string }>('menu_items')
-          .find({ is_active: true, _id: { $in: [...quantities.keys()] } }, { projection: { name: 1, price: 1, category: 1 } })
+          .collection<{ _id: string; name: string; price: number; category: string; ingredients?: string[]; spice_choice?: boolean }>('menu_items')
+          .find({ is_active: true, _id: { $in: [...ids] } }, { projection: { name: 1, price: 1, category: 1, ingredients: 1, spice_choice: 1 } })
           .toArray(),
         db.collection('offers').find({ is_active: true }).toArray(),
       ])
-      if (menu.length !== quantities.size) {
+      if (menu.length !== ids.size) {
         return { ok: false, error: 'Some dishes you chose are no longer on the menu. Please refresh the page and choose again.' }
       }
       const now = Date.now()
       const offers = offerDocs.map((d) => toPlain(d) as unknown as Offer).filter((o) => offerStatus(o, now) === 'live')
-      items = menu.map((m) => ({
-        name: m.name,
-        quantity: quantities.get(m._id)!,
-        price: unitPrice({ price: m.price, discount: bestOffer(offers, { id: m._id, category: m.category })?.percent }),
-      }))
+      const byId = new Map(menu.map((m) => [m._id, m]))
+      const merged = new Map<string, PreorderItem>()
+      for (const line of lines) {
+        const m = byId.get(line.id)!
+        const choices = cleanChoices(line, m)
+        const key = `${m._id}#${choiceKey(choices)}`
+        const same = merged.get(key)
+        if (same) same.quantity = Math.min(same.quantity + line.quantity, MAX_PREORDER_QTY)
+        else
+          merged.set(key, {
+            name: m.name,
+            quantity: line.quantity,
+            price: unitPrice({ price: m.price, discount: bestOffer(offers, { id: m._id, category: m.category })?.percent }),
+            ...choices,
+          })
+      }
+      items = [...merged.values()]
     }
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
 
@@ -113,6 +135,8 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
       status: 'new',
       created_at: new Date(),
     })
+    // The chosen tables (when still available) are now reserved for this booking (Admin -> Tables)
+    if (table && table !== ANY_TABLE) await reserveTables(db, tableIds(table), id).catch((e) => console.error('Reserving tables failed:', e))
 
     // "We have your request" on WhatsApp from Boat's number, sent after the customer already sees
     // the thank-you screen (a slow or failed send never holds up or fails the booking)

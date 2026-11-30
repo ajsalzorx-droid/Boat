@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, CalendarDays, Images } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Images, PlayCircle } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import EventGallery from "@/components/EventGallery";
 import { paragraphsOf } from "@/lib/blog";
-import { coverAlt, eventDateText, eventPath, eventTitle, photoAlt, type SiteEvent } from "@/lib/events";
+import { coverAlt, eventDateText, eventPath, eventTitle, photoAlt, videoPlayUrl, videoPoster, videoTitle, type SiteEvent } from "@/lib/events";
 import { findEvent, getEvents } from "@/lib/events-data";
 import { getBusinessInfo } from "@/lib/seo-data";
 import { siteUrl, type BusinessInfo } from "@/lib/seo";
@@ -95,6 +95,17 @@ function eventJsonLd(e: SiteEvent, business: BusinessInfo) {
           },
         ]
       : []),
+    // Each video, so Google can show it in video results
+    ...e.videos.map((v, i) => ({
+      "@context": "https://schema.org",
+      "@type": "VideoObject",
+      name: videoTitle(e, v, i),
+      description: v.title || e.description,
+      thumbnailUrl: [videoPoster(v)],
+      uploadDate: e.updated_at,
+      ...(v.kind === "upload" ? { contentUrl: videoPlayUrl(v) } : { embedUrl: videoPlayUrl(v) }),
+      publisher: org,
+    })),
     {
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
@@ -147,15 +158,20 @@ export default async function EventPage({ params }: Props) {
                   {e.tag}
                 </span>
               )}
-              <h1 className="font-playfair text-[clamp(32px,4.8vw,64px)] font-bold leading-[1.08] text-balance break-words">{e.title}</h1>
+              <h1 className="font-playfair text-[clamp(26px,4.8vw,64px)] font-bold leading-[1.08] text-balance break-words">{e.title}</h1>
               {e.description && <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-white/80 md:text-[18px]">{e.description}</p>}
-              {(e.event_date || photos.length > 0) && (
+              {(e.event_date || photos.length > 0 || e.videos.length > 0) && (
                 <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-white/80">
                   {e.event_date && (
                     <span className="inline-flex items-center gap-2">
                       <CalendarDays size={15} className="text-ocean-light" aria-hidden />{" "}
                       <time dateTime={e.event_date}>{eventDateText(e.event_date)}</time>
                     </span>
+                  )}
+                  {e.videos.length > 0 && (
+                    <a href="#videos" className="inline-flex items-center gap-2 py-1 underline-offset-4 hover:underline">
+                      <PlayCircle size={15} className="text-ocean-light" aria-hidden /> {e.videos.length} {e.videos.length === 1 ? "video" : "videos"}
+                    </a>
                   )}
                   {photos.length > 0 && (
                     <a href="#photos" className="inline-flex items-center gap-2 py-1 underline-offset-4 hover:underline">
@@ -180,6 +196,47 @@ export default async function EventPage({ params }: Props) {
                 </p>
               ))}
             </div>
+          </section>
+        )}
+
+        {e.videos.length > 0 && (
+          <section id="videos" aria-labelledby="videos-title" className="scroll-mt-24 px-8 pt-14 md:px-20 md:pt-20">
+            <h2 id="videos-title" className="mb-7 font-playfair text-3xl font-bold text-navy md:mb-10 md:text-4xl">
+              {e.videos.length === 1 ? "Video" : "Videos"}
+            </h2>
+            <ul className={`grid gap-6 ${e.videos.length > 1 ? "md:grid-cols-2" : "max-w-4xl"}`}>
+              {e.videos.map((v, i) => (
+                <li key={`${v.src}-${i}`}>
+                  <figure>
+                    <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy shadow-lg">
+                      {v.kind === "upload" ? (
+                        // Cloudinary's MP4 (plays everywhere), loaded only when played
+                        <video
+                          src={videoPlayUrl(v)}
+                          poster={videoPoster(v)}
+                          controls
+                          playsInline
+                          preload="none"
+                          aria-label={videoTitle(e, v, i)}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <iframe
+                          src={videoPlayUrl(v)}
+                          title={videoTitle(e, v, i)}
+                          loading="lazy"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allowFullScreen
+                          className="absolute inset-0 h-full w-full border-0"
+                        />
+                      )}
+                    </div>
+                    {v.title && <figcaption className="mt-3 text-[15px] text-navy/75">{v.title}</figcaption>}
+                  </figure>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

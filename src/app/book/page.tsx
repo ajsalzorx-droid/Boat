@@ -4,6 +4,7 @@ import { unitPrice } from "@/lib/offers";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { MAX_PREORDER_QTY } from "@/lib/bookings";
 import BookingForm from "./BookingForm";
+import { getTables } from "@/lib/tables-data";
 
 export const generateMetadata = () => pageMetadata("/book");
 
@@ -11,8 +12,9 @@ export const generateMetadata = () => pageMetadata("/book");
 // Opening hours (for the time slots) come from the SEO Studio business info; the phone shown is
 // the WhatsApp number (NEXT_PUBLIC_WHATSAPP_NUMBER).
 // ?dish=<id>&qty=<n> (from a dish's "Add to order" -> Table Booking) starts with that dish pre-ordered.
-export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[] }> }) {
-  const [{ type, dish, qty }, business, menuItems, offers] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers()]);
+// ?cart (from the cart, /cart): the cart's dishes are pre-ordered, and the cart empties once it is sent.
+export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[]; cart?: string | string[]; table?: string | string[] }> }) {
+  const [{ type, dish, qty, cart, table }, business, menuItems, offers, tables] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers(), getTables()]);
   // Dishes to pre-order (same name listed twice in the menu shows once), with offer prices
   const seen = new Set<string>();
   const dishes = withOffers(menuItems, offers)
@@ -22,7 +24,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
       seen.add(key);
       return true;
     })
-    .map((d) => ({ id: d.id, name: d.name, category: d.category, image: d.image, price: Number(d.price) || 0, offerPrice: unitPrice(d), discount: d.discount ?? 0 }));
+    .map((d) => ({ id: d.id, name: d.name, category: d.category, image: d.image, price: Number(d.price) || 0, offerPrice: unitPrice(d), discount: d.discount ?? 0, ingredients: d.ingredients ?? [], spice_choice: d.spice_choice }));
   // The dish asked for, as listed here (a dish whose name is listed twice shows under its first id)
   const asked = typeof dish === "string" ? menuItems.find((d) => d.id === dish) : undefined;
   const pick = asked && dishes.find((d) => d.name.trim().toLowerCase() === asked.name.trim().toLowerCase());
@@ -30,6 +32,10 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
   return (
     <BookingForm
       initialItems={pick ? [{ id: pick.id, quantity }] : []}
+      fromCart={cart !== undefined}
+      tables={tables}
+      // ?table=in-3: a free table tapped on Our Tables (/tables) starts chosen
+      initialTable={typeof table === "string" && tables.some((t) => t.id === table && t.status === "available") ? table : ""}
       initialType={type === "fish" ? "fish" : "table"}
       hours={{ opens: business.opens, closes: business.closes }}
       // Bookings use the restaurant mobile (calls and WhatsApp), not the landline

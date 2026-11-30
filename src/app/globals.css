@@ -326,3 +326,94 @@ html::-webkit-scrollbar-button {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* "Added to cart" (menu dish cards, the navbar cart icon; src/lib/fly-to-cart.ts) */
+@keyframes cart-ripple {
+  from { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+  to { box-shadow: 0 0 0 18px rgba(34, 197, 94, 0); }
+}
+@keyframes cart-pop {
+  0% { transform: scale(0) rotate(-45deg); }
+  60% { transform: scale(1.35) rotate(8deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes cart-bump {
+  0% { transform: scale(1) rotate(0); }
+  25% { transform: scale(1.35) rotate(-12deg); }
+  50% { transform: scale(0.9) rotate(8deg); }
+  75% { transform: scale(1.12) rotate(-4deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes cart-badge {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.7); }
+  100% { transform: scale(1); }
+}
+.cart-ripple { animation: cart-ripple 0.7s ease-out 2; }
+.cart-pop { animation: cart-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.cart-bump { animation: cart-bump 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.cart-badge-pop { animation: cart-badge 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .cart-ripple, .cart-pop, .cart-bump, .cart-badge-pop { animation: none; }
+}
+
+/* Admin loading placeholders (src/app/admin/Skeleton.tsx): a light sweep across grey blocks */
+.shimmer {
+  background-color: #e4e7eb;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 255, 255, 0) 100%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer { animation: none; background-image: none; }
+}
+
+/* The menu's category tabs (src/components/TabScroller.tsx): phones and tablets scroll them by
+   swipe with a thin quiet bar; from 1024px the bar goes and arrow buttons move them */
+.tab-scroll { padding-bottom: 6px; }
+.tab-scroll::-webkit-scrollbar { height: 3px; }
+/* Firefox has no ::-webkit-scrollbar (Chrome would ignore the 3px above if these were set for it too) */
+@supports not selector(::-webkit-scrollbar) {
+  .tab-scroll { scrollbar-width: thin; scrollbar-color: rgb(0 48 73 / 0.2) transparent; }
+}
+.tab-scroll::-webkit-scrollbar-thumb { background: rgb(0 48 73 / 0.2); border-radius: 3px; }
+@media (min-width: 1024px) {
+  .tab-scroll { scrollbar-width: none; padding-bottom: 4px; }
+  .tab-scroll::-webkit-scrollbar { display: none; }
+}
+
+/* Phones (under 640px): the headings and larger text a step smaller, so pages read well on a small
+   screen. Tailwind's text sizes come from these variables (text-base and up; small text keeps its
+   size so it stays readable). Tablets and computers are unchanged. The big headings that scale with
+   the screen (text-[clamp(...)]) have smaller lower limits on phones in their own classes. */
+@media (max-width: 639.98px) {
+  :root {
+    --text-base: 0.9375rem; /* 16 -> 15px */
+    --text-lg: 1.0625rem; /* 18 -> 17px */
+    --text-xl: 1.125rem; /* 20 -> 18px */
+    --text-2xl: 1.3125rem; /* 24 -> 21px */
+    --text-3xl: 1.625rem; /* 30 -> 26px */
+    --text-4xl: 1.875rem; /* 36 -> 30px */
+    --text-5xl: 2.25rem; /* 48 -> 36px */
+    --text-6xl: 2.75rem; /* 60 -> 44px */
+  }
+}
+
+/* Phones: the larger fixed sizes (text-[16px] and up) a step smaller too. Plain CSS outside
+   Tailwind's layers wins over its classes; only below 640px, so tablets and computers keep theirs. */
+@media (max-width: 639.98px) {
+  .text-\[16px\] { font-size: 15px; }
+  .text-\[17px\] { font-size: 15.5px; }
+  .text-\[18px\] { font-size: 16px; }
+  .text-\[19px\] { font-size: 17px; }
+  .text-\[20px\] { font-size: 18px; }
+  .text-\[22px\] { font-size: 19px; }
+  .text-\[24px\] { font-size: 21px; }
+  .text-\[26px\] { font-size: 22px; }
+  .text-\[28px\] { font-size: 24px; }
+}

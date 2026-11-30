@@ -73,7 +73,7 @@ export default async function Home() {
               <span className="w-8 h-[1px] bg-ocean shrink-0"></span>
               {manifesto.fields.eyebrow}
             </span>
-            <StyledHeading as="blockquote" choice={manifesto.fields.title_style} className="font-cormorant italic text-[clamp(28px,3.5vw,52px)] font-bold text-white leading-[1.35] mb-8">
+            <StyledHeading as="blockquote" choice={manifesto.fields.title_style} className="font-cormorant italic text-[clamp(22px,3.5vw,52px)] font-bold text-white leading-[1.35] mb-8">
               &ldquo;<Heading c={manifesto} emClassName="not-italic text-ocean" />&rdquo;
             </StyledHeading>
             <figcaption className="text-[11px] tracking-[3px] uppercase text-white/50 font-semibold not-italic">
@@ -114,7 +114,7 @@ export default async function Home() {
             {/* Headline */}
             <div className="text-center mb-9">
               <p className="text-[11px] tracking-[6px] uppercase text-ocean font-semibold mb-3">{visit.fields.eyebrow}</p>
-              <StyledHeading as="h2" choice={visit.fields.title_style} className="font-playfair text-[clamp(38px,5vw,68px)] font-bold text-white leading-[1.05] drop-shadow-xl">
+              <StyledHeading as="h2" choice={visit.fields.title_style} className="font-playfair text-[clamp(30px,5vw,68px)] font-bold text-white leading-[1.05] drop-shadow-xl">
                 <Heading c={visit} emClassName="italic text-ocean" />
               </StyledHeading>
             </div>

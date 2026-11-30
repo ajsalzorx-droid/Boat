@@ -1,10 +1,13 @@
 import { cdn } from "@/lib/cdn";
 
-// Menu categories in display order (menu page tabs, menu book pages)
+// The starting menu categories, in display order. The live list is in the database
+// (menu_categories, Admin -> Categories); it is filled from this list the first time it is read
+// (src/lib/menu-data.ts), and this list is also the fallback when the database can't be reached.
 export const MENU_CATEGORIES = [
   "Appetizers",
   "Soups & Salads",
   "Main Courses",
+  "Lunch",
   "Signature Dishes",
   "Sharing Platters",
   "Market Fresh",
@@ -22,6 +25,9 @@ export interface MenuItem {
   category: string;
   dietary?: string[];
   ingredients?: string[];
+  // The customer can pick a spice level (Admin -> Menu); unset = on, except desserts and drinks
+  // (hasSpiceChoice, src/lib/dish-options.ts)
+  spice_choice?: boolean;
   tall?: boolean;
   wide?: boolean;
   // Set on the server from the live offers (src/lib/menu-data.ts): % off and the offer's name

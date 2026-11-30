@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { choiceKey, savedChoices } from "@/lib/dish-options";
+import { useLiveTables } from "@/lib/use-live-tables";
 import { motion, AnimatePresence } from "framer-motion";
-import { CalendarDays, ChevronDown, Fish, Check, Phone, Home } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, Fish, Check, Phone, Home } from "lucide-react";
 import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
 import Navbar from "@/components/Navbar";
 import { useSection } from "@/context/ContentContext";
+import { useCart } from "@/context/CartContext";
 import { whatsapp } from "@/lib/whatsapp";
 import {
   addDays,
@@ -19,16 +23,20 @@ import {
   formatDate,
   formatTime,
   MAX_GUESTS,
+  MAX_PREORDER_QTY,
   slotLabel,
   visitDate,
   tableLabel,
   TABLE_AREAS,
-  TABLES,
-  fitsGroup,
-  tablesFor,
+  tableStatusLabel,
+  joinTables,
+  MAX_TABLES_PER_BOOKING,
+  seatsOf,
+  tableIds,
   timeSlots,
   type BookingInput,
   type BookingType,
+  type Table,
 } from "@/lib/bookings";
 import { createBooking, takenTables } from "./actions";
 import PreorderPicker, { type PreorderDish } from "./PreorderPicker";
@@ -62,6 +70,9 @@ const EMPTY: Omit<BookingInput, "type"> = {
   items: [],
 };
 
+// How long the form has been open (the server refuses forms sent instantly: a bot)
+const msSince = (start: number) => Date.now() - start;
+
 const inputClass =
   "w-full border border-navy/20 rounded-lg px-3.5 py-2.5 text-[14px] text-navy bg-white placeholder:text-navy/30 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none transition";
 const labelClass = "block text-[9px] sm:text-[10px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5";
@@ -72,9 +83,15 @@ export default function BookingForm({
   phone,
   dishes,
   initialItems = [],
+  fromCart = false,
+  initialTable = "",
+  tables: initialTables,
 }: {
+  tables: Table[]; // the restaurant's tables, with their status (Admin -> Tables)
+  initialTable?: string; // a table tapped on Our Tables (/tables): chosen from the start
   initialType: BookingType;
   initialItems?: BookingInput["items"];
+  fromCart?: boolean; // from the cart (/book?cart): its dishes are the pre-order, and it empties once sent
   hours: { opens: string; closes: string };
   phone: string;
   dishes: PreorderDish[];
@@ -82,7 +99,35 @@ export default function BookingForm({
   const styles = useSection("fish_styles").items.map((s) => s.title).filter(Boolean);
   const [type, setType] = useState<BookingType>(FISH_PREP_ENABLED ? initialType : "table");
   const [country, setCountry] = useState<string>(COUNTRIES[0][0]); // the phone number's country code (UAE first)
-  const [form, setForm] = useState({ ...EMPTY, items: initialItems });
+  const [form, setForm] = useState({ ...EMPTY, items: initialItems, table: initialTable });
+  const { cart, clearCart } = useCart();
+  // The tables, kept current while the form is open (a table the admin marks reserved or occupied
+  // stops being choosable within seconds, and drops out of the choice if it was picked)
+  const tables = useLiveTables(initialTables);
+  // Back: to the previous page, like the browser's back button; the homepage when there is
+  // none (opened in a new tab, e.g. from a WhatsApp link)
+  const router = useRouter();
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/");
+  };
+  // The cart is read from this device after the page loads: its dishes become the pre-order once
+  // (as listed here: a dish whose name is listed twice in the menu shows under its first id)
+  const cartTaken = useRef(false);
+  useEffect(() => {
+    if (!fromCart || cartTaken.current || !cart.length) return;
+    cartTaken.current = true;
+    const lines: BookingInput["items"] = [];
+    for (const c of cart) {
+      const dish = dishes.find((d) => d.name.trim().toLowerCase() === c.item.name.trim().toLowerCase());
+      if (!dish) continue;
+      // One line per dish and choices (spice, ingredients left out), as in the cart
+      const same = lines.find((l) => l.id === dish.id && choiceKey(l) === choiceKey(c.choices));
+      if (same) same.quantity = Math.min(MAX_PREORDER_QTY, same.quantity + c.quantity);
+      else lines.push({ id: dish.id, quantity: Math.min(MAX_PREORDER_QTY, c.quantity), ...savedChoices(c.choices) });
+    }
+    setForm((f) => ({ ...f, items: lines }));
+  }, [fromCart, cart, dishes]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
   // Dates and times depend on the visitor's current time: worked out after the page loads
@@ -120,9 +165,17 @@ export default function BookingForm({
     };
   }, [takenKey]);
   const tablesKnown = !!takenKey && taken?.key === takenKey;
-  const freeTables = tablesKnown ? tablesFor(form.guests, taken!.ids) : [];
-  const tableOk = freeTables.some((t) => t.id === form.table);
-  const chosenTable = tableOk ? form.table : "";
+  // Free now: available (Admin -> Tables) and not booked near this time. Several can be chosen
+  // (a big group): the ones chosen that are no longer free stop counting as chosen
+  const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !taken!.ids.includes(t.id)) : [];
+  const chosenIds = tableIds(form.table).filter((id) => freeTables.some((t) => t.id === id));
+  const chosenTable = joinTables(chosenIds);
+  const chosenSeats = seatsOf(freeTables.filter((t) => chosenIds.includes(t.id)));
+  const toggleTable = (id: string) => {
+    if (chosenIds.includes(id)) return set({ table: joinTables(chosenIds.filter((x) => x !== id)) });
+    if (chosenIds.length >= MAX_TABLES_PER_BOOKING) return toast(`You can choose up to ${MAX_TABLES_PER_BOOKING} tables. For a bigger party please call us.`, "error");
+    set({ table: joinTables([...chosenIds, id]) });
+  };
 
   // A number not yet proved on this device: the "verify your number" step, then the booking goes
   const [verifying, setVerifying] = useState(false);
@@ -131,7 +184,7 @@ export default function BookingForm({
     e?.preventDefault();
     const booking: BookingInput = { ...form, phone: form.phone.trim() ? fullNumber(country, form.phone) : "", table: chosenTable, type };
     // Same checks as the server, so mistakes show right away
-    const problem = checkBooking(booking, hours);
+    const problem = checkBooking(booking, hours, tables);
     if (problem) {
       setVerifying(false);
       setError(problem);
@@ -141,7 +194,7 @@ export default function BookingForm({
     setStatus("sending");
     let res;
     try {
-      res = await createBooking(booking, { hp: website, ms: Date.now() - openedAt.current });
+      res = await createBooking(booking, { hp: website, ms: msSince(openedAt.current) });
     } catch {
       res = { ok: false as const, error: "Could not send your booking. Please try again or call us." };
     }
@@ -157,6 +210,7 @@ export default function BookingForm({
     }
     setVerifying(false);
     setStatus("done");
+    if (fromCart && form.items.length) clearCart(); // the cart's dishes went with the booking
   };
 
   const reset = () => {
@@ -197,7 +251,16 @@ export default function BookingForm({
               ))}
             </div>}
             {TABS.length === 1 && (
-              <div className="shrink-0 flex items-center justify-center gap-2 py-3.5 border-b border-navy/10 text-[10px] font-bold tracking-[2px] uppercase text-navy">
+              <div className="relative shrink-0 flex items-center justify-center gap-2 py-3.5 border-b border-navy/10 text-[10px] font-bold tracking-[2px] uppercase text-navy">
+                <button
+                  type="button"
+                  onClick={goBack}
+                  aria-label="Go back"
+                  className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-navy/70 hover:text-navy hover:bg-cream/60 transition-colors"
+                >
+                  <ArrowLeft size={16} className="shrink-0" />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
                 <CalendarDays size={16} className="shrink-0" /> {TABS[0].label}
               </div>
             )}
@@ -305,40 +368,41 @@ export default function BookingForm({
 
                     {type === "table" && (
                       <div>
-                        <span className={labelClass}>Choose Your Table *</span>
+                        <span className={labelClass}>Choose Your Table{" "}<span className="normal-case tracking-normal font-normal">(one or more)</span> *</span>
                         {!takenKey ? (
                           <p className="text-[12px] text-navy/50">Pick a date and time first to see the free tables.</p>
                         ) : !tablesKnown ? (
                           <p className="text-[12px] text-navy/50">Checking free tables…</p>
                         ) : (
                           <>
-                            <div role="radiogroup" aria-label="Table" className="flex flex-col gap-3">
-                              {/* Every table shows, by area. One already booked at this time (or too small
-                                  for the group, where seats are set) is greyed out; tapping it says why */}
-                              {TABLE_AREAS.map(({ area, label }) => (
+                            <div role="group" aria-label="Table" className="flex flex-col gap-3">
+                              {/* Every table shows, by area, with its seats. Tap to add a table, tap again to
+                                  take it off: a big group can take several. One reserved, occupied or not
+                                  available (Admin -> Tables), or already booked at this time, is greyed out;
+                                  tapping it says why */}
+                              {TABLE_AREAS.filter(({ area }) => tables.some((t) => t.area === area)).map(({ area, label }) => (
                                 <div key={area}>
                                   <p className="text-[11px] font-bold uppercase tracking-[2px] text-navy/60 mb-1.5">{label}</p>
                                   <div className="grid grid-cols-6 min-[420px]:grid-cols-8 sm:grid-cols-10 gap-1.5">
-                                    {TABLES.filter((t) => t.area === area).map((t) => {
+                                    {tables.filter((t) => t.area === area).map((t) => {
+                                      const closed = t.status !== "available";
                                       const booked = taken!.ids.includes(t.id);
-                                      const small = !fitsGroup(t, form.guests);
-                                      const off = booked || small;
-                                      const picked = chosenTable === t.id;
+                                      const off = closed || booked;
+                                      const picked = chosenIds.includes(t.id);
                                       return (
                                         <button
                                           key={t.id}
                                           type="button"
-                                          role="radio"
-                                          aria-checked={picked}
+                                          aria-pressed={picked}
                                           aria-disabled={off}
-                                          aria-label={`${tableLabel(t.id)}${booked ? ", booked" : small ? ", too small" : ""}`}
-                                          title={tableLabel(t.id)}
+                                          aria-label={`${tableLabel(t.id)}${t.seats ? `, ${t.seats} seats` : ""}${closed ? `, ${tableStatusLabel(t.status).toLowerCase()}` : booked ? ", booked" : ""}`}
+                                          title={`${tableLabel(t.id)}${t.seats ? ` · ${t.seats} seats` : ""}${closed ? ` · ${tableStatusLabel(t.status)}` : ""}`}
                                           onClick={() => {
+                                            if (closed) return toast(`${tableLabel(t.id)} is ${tableStatusLabel(t.status).toLowerCase()} right now. Please choose another table.`, "error");
                                             if (booked) return toast(`${tableLabel(t.id)} is already booked at ${formatTime(form.time)}. Please choose another table or time.`, "error");
-                                            if (small) return toast(`${tableLabel(t.id)} seats up to ${t.seats}. For ${form.guests} guests, please choose a bigger table.`, "error");
-                                            set({ table: t.id });
+                                            toggleTable(t.id);
                                           }}
-                                          className={`h-10 rounded-lg border text-[13px] font-semibold transition-colors ${
+                                          className={`flex h-11 flex-col items-center justify-center rounded-lg border text-[13px] font-semibold leading-none transition-colors ${
                                             picked
                                               ? "bg-navy text-white border-navy"
                                               : off
@@ -346,20 +410,28 @@ export default function BookingForm({
                                                 : "bg-white text-navy border-navy/20 hover:border-navy"
                                           }`}
                                         >
-                                          {t.number}
+                                          <span>{t.number}</span>
+                                          {t.seats ? <span className="mt-0.5 text-[9px] font-normal opacity-70">{t.seats}p</span> : null}
                                         </button>
                                       );
                                     })}
                                   </div>
                                 </div>
                               ))}
-                              {chosenTable && chosenTable !== ANY_TABLE && (
-                                <p className="text-[12px] text-navy/70">Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b></p>
+                              {chosenIds.length > 0 && (
+                                <p className="text-[12px] text-navy/70">
+                                  Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b>
+                                  {chosenSeats !== null && (
+                                    <span className={chosenSeats < form.guests ? "text-offer font-semibold" : ""}>
+                                      {" "}· {chosenSeats} seats{chosenSeats < form.guests ? ` for ${form.guests} guests: please add a table` : ""}
+                                    </span>
+                                  )}
+                                </p>
                               )}
-                              <p className="text-[11px] text-navy/45">Crossed-out tables are already booked at this time.</p>
+                              <p className="text-[11px] text-navy/45">Tap more than one table for a big group. Crossed-out tables are not free at this time.</p>
                             </div>
                             {freeTables.length === 0 && (
-                              <p className="mt-2 text-[12px] text-navy/60">No table for {form.guests} is free at this time. Please pick another time, or call or WhatsApp us and we will arrange one.</p>
+                              <p className="mt-2 text-[12px] text-navy/60">No table is free at this time. Please pick another time, or call or WhatsApp us and we will arrange one.</p>
                             )}
                           </>
                         )}

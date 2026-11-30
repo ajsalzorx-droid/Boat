@@ -83,6 +83,9 @@ export type ClaimDoc = {
   bill_key?: string // bill_no without spaces, in capitals: for "one game discount per bill"
   bill_amount?: number
   discount_amount?: number
+  // the customer pressed "Claim" on Play & Win with their bill number: staff are told (Admin)
+  redeem_requested_at?: Date
+  redeem_bill_no?: string
 }
 
 // claim, with an error: the claim changed (its races ended), for the game to show
@@ -100,7 +103,7 @@ const VERIFY_WINDOW_MS = 15 * 60_000
 // New claims (different numbers) a day: per device, and per network. The restaurant's Wi-Fi is one
 // network for every guest, so that limit is kept high; the device one does the work
 const DAY_MS = 24 * 60 * 60_000
-const NEW_CLAIMS_PER_DEVICE = 2
+const NEW_CLAIMS_PER_DEVICE = 1 // one number per phone a day (the game tablet: no limit, only the number counts)
 const NEW_CLAIMS_PER_IP = 40
 const DEVICE_COOKIE = 'catbo_device'
 // Limits for checking a score against the race's real time (see submitClaimScore)
@@ -293,7 +296,7 @@ export async function checkNumberToday(phoneTyped: string): Promise<{ error: str
     if (await (await claims()).findOne({ phone, day }, { projection: { _id: 1 } })) return { error: null } // today's claim comes back
     if (await playedToday(phone, day)) return { error: PLAYED_TODAY }
     if (await isGameTablet()) return { error: null } // many customers, one device
-    const [deviceCount, ipCount] = await Promise.all([hits(`claim-new-device:${await deviceId()}`, DAY_MS), hits(`claim-new-ip:${await clientIp()}`, DAY_MS)])
+    const [deviceCount, ipCount] = await Promise.all([hits(`claim-new-device:${await deviceId()}:${day}`, DAY_MS), hits(`claim-new-ip:${await clientIp()}`, DAY_MS)])
     if (deviceCount >= NEW_CLAIMS_PER_DEVICE || ipCount >= NEW_CLAIMS_PER_IP) return { error: OTHER_NUMBER_TODAY }
     return { error: null }
   } catch (e) {
@@ -316,7 +319,7 @@ async function claimFor(phone: string, otp: Player): Promise<ClaimResult> {
   if (!doc) {
     const ip = await clientIp()
     const tablet = await isGameTablet() // many customers, one device: no limit per device or network
-    const [deviceCount, ipCount] = await Promise.all([hits(`claim-new-device:${device}`, DAY_MS), hits(`claim-new-ip:${ip}`, DAY_MS)])
+    const [deviceCount, ipCount] = await Promise.all([hits(`claim-new-device:${device}:${day}`, DAY_MS), hits(`claim-new-ip:${ip}`, DAY_MS)])
     if (!tablet && (deviceCount >= NEW_CLAIMS_PER_DEVICE || ipCount >= NEW_CLAIMS_PER_IP))
       return { ok: false, error: OTHER_NUMBER_TODAY }
     for (let tries = 0; !doc && tries < 5; tries++) {
@@ -352,7 +355,7 @@ async function claimFor(phone: string, otp: Player): Promise<ClaimResult> {
       }
     }
     if (!doc) return { ok: false, error: GENERIC_ERROR }
-    if (!tablet) await Promise.all([hit(`claim-new-device:${device}`, NEW_CLAIMS_PER_DEVICE, DAY_MS), hit(`claim-new-ip:${ip}`, NEW_CLAIMS_PER_IP, DAY_MS)])
+    if (!tablet) await Promise.all([hit(`claim-new-device:${device}:${day}`, NEW_CLAIMS_PER_DEVICE, DAY_MS), hit(`claim-new-ip:${ip}`, NEW_CLAIMS_PER_IP, DAY_MS)])
   }
 
   // Away from the game too long since it was last played: its races end now (a new code doesn't reopen them)
@@ -519,6 +522,141 @@ export async function keepClaimScore(claimId: string, chance?: number): Promise<
     return { ok: true, claim: toView(doc) }
   } catch (e) {
     console.error('keepClaimScore failed:', e)
+    return { ok: false, error: GENERIC_ERROR }
+  }
+}
+
+// ---- Claiming the discount at the restaurant (Play & Win -> "Claim") ----
+// The customer types their game code and bill number. Staff are told (Admin -> notifications and
+// Game Claims, the bill number filled in), type the bill amount and apply it there; the customer's
+// page then shows the price after the discount, and WhatsApp says so (applyGameClaim).
+
+export type RewardView = {
+  code: string
+  name: string
+  percent: number
+  status: 'open' | 'used' | 'expired'
+  requested: boolean // sent to staff, not applied yet
+  billNo: string | null
+  billAmount: number | null
+  discountAmount: number | null
+  paid: number | null // the bill after the discount
+  usedAt: string | null // when staff applied it
+  expiresAt: string
+}
+export type RewardResult = { ok: true; reward: RewardView } | { ok: false; error: string }
+
+const REDEEM_PER_IP = 30 // code lookups per network per VERIFY_WINDOW_MS: codes can't be guessed
+const billKeyOf = (bill: string) => bill.toUpperCase().replace(/\s+/g, '')
+const ALREADY_CLAIMED = (d: ClaimDoc) => `This offer has already been claimed${d.bill_no ? ` on bill ${d.bill_no}` : ''}. Each offer can be claimed only once.`
+
+// Play & Win: is the reward this phone remembers still there to claim? (only its state: nothing
+// about the customer). Wrong codes count, like the Claim form
+export async function rewardState(codeTyped: string): Promise<{ status: 'open' | 'used' | 'expired' | 'gone' }> {
+  try {
+    const code = String(codeTyped ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (code.length !== CODE_LENGTH) return { status: 'gone' }
+    const key = `redeem-wrong-ip:${await clientIp()}`
+    if ((await hits(key, VERIFY_WINDOW_MS)) >= REDEEM_PER_IP) return { status: 'open' } // can't tell now: keep it
+    const doc = await (await claims()).findOne({ code }, { projection: { status: 1, expires_at: 1, percent: 1 } })
+    if (!doc) {
+      await hit(key, REDEEM_PER_IP, VERIFY_WINDOW_MS)
+      return { status: 'gone' }
+    }
+    if (doc.status === 'used') return { status: 'used' }
+    return { status: doc.expires_at.getTime() < Date.now() ? 'expired' : doc.percent > 0 ? 'open' : 'gone' }
+  } catch (e) {
+    console.error('rewardState failed:', e)
+    return { status: 'open' }
+  }
+}
+
+function rewardOf(d: ClaimDoc): RewardView {
+  const used = d.status === 'used'
+  const paid = used && d.bill_amount != null ? Math.max(Math.round((d.bill_amount - (d.discount_amount ?? 0)) * 100) / 100, 0) : null
+  return {
+    code: d.code,
+    name: d.name.trim().split(/\s+/)[0],
+    percent: d.percent,
+    status: d.status === 'open' && d.expires_at.getTime() < Date.now() ? 'expired' : d.status,
+    requested: !used && !!d.redeem_requested_at,
+    billNo: (used ? d.bill_no : d.redeem_bill_no) ?? null,
+    billAmount: used ? (d.bill_amount ?? null) : null,
+    discountAmount: used ? (d.discount_amount ?? null) : null,
+    paid,
+    usedAt: d.used_at ? d.used_at.toISOString() : null,
+    expiresAt: d.expires_at.toISOString(),
+  }
+}
+
+async function findForRedeem(codeTyped: string, billTyped: string): Promise<{ error: string } | { doc: ClaimDoc; bill: string; col: Collection<ClaimDoc> }> {
+  const code = String(codeTyped ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const bill = String(billTyped ?? '').trim()
+  if (code.length !== CODE_LENGTH) return { error: `Please enter your ${CODE_LENGTH}-character game code.` }
+  if (!bill || bill.length > 40 || /[<>]/.test(bill)) return { error: 'Please enter your bill number.' }
+  // Only wrong codes count (the restaurant's Wi-Fi is one network for every guest)
+  const key = `redeem-wrong-ip:${await clientIp()}`
+  if ((await hits(key, VERIFY_WINDOW_MS)) >= REDEEM_PER_IP) return { error: 'Too many tries right now. Please wait a few minutes.' }
+  const col = await claims()
+  const doc = await col.findOne({ code })
+  if (!doc) {
+    await hit(key, REDEEM_PER_IP, VERIFY_WINDOW_MS)
+    return { error: 'No discount was found for this code. Please check it.' }
+  }
+  return { doc, bill, col }
+}
+
+// "Claim": tells staff this code is for this bill. A claim still racing ends here: its best score counts
+export async function requestRedeem(codeTyped: string, billTyped: string): Promise<RewardResult> {
+  try {
+    const found = await findForRedeem(codeTyped, billTyped)
+    if ('error' in found) return { ok: false, error: found.error }
+    const { col, bill } = found
+    let doc = found.doc
+    // Claimed once: never again, on any bill
+    if (doc.status === 'used') return { ok: false, error: ALREADY_CLAIMED(doc) }
+    if (doc.expires_at.getTime() < Date.now()) return { ok: false, error: `This code has expired (codes are valid for ${CLAIM_VALID_HOURS} hours).` }
+    doc = await closeIfAway(col, doc)
+    const best = claimScore(scoresOf(doc), doc.chosen_chance ?? null)
+    if (!best || best.percent <= 0) return { ok: false, error: 'This code has no discount yet: catch at least a few fish first.' }
+    const onBill = await col.findOne({ bill_key: billKeyOf(bill), status: 'used' }, { projection: { _id: 1 } })
+    if (onBill) return { ok: false, error: 'This bill already has a game discount. Only one game discount per bill.' }
+    const updated = await col.findOneAndUpdate(
+      { _id: doc._id, status: 'open' },
+      {
+        $set: {
+          redeem_requested_at: new Date(),
+          redeem_bill_no: bill,
+          // claiming ends the races: the score is kept as it is now
+          locked: true,
+          chosen_chance: best.chance,
+          fish: best.fish,
+          metres: best.metres,
+          percent: best.percent,
+        },
+      },
+      { returnDocument: 'after' }
+    )
+    if (!updated) return { ok: false, error: 'This code has just been used. Please ask our staff.' }
+    return { ok: true, reward: rewardOf(updated) }
+  } catch (e) {
+    console.error('requestRedeem failed:', e)
+    return { ok: false, error: GENERIC_ERROR }
+  }
+}
+
+// Has staff applied it yet? (the same code and bill number as the claim)
+export async function redeemStatus(codeTyped: string, billTyped: string): Promise<RewardResult> {
+  try {
+    const found = await findForRedeem(codeTyped, billTyped)
+    if ('error' in found) return { ok: false, error: found.error }
+    const { doc, bill } = found
+    const key = billKeyOf(bill)
+    const same = doc.status === 'used' ? doc.bill_key === key : doc.redeem_bill_no !== undefined && billKeyOf(doc.redeem_bill_no) === key
+    if (!same) return { ok: false, error: 'This code is not being claimed on this bill.' }
+    return { ok: true, reward: rewardOf(doc) }
+  } catch (e) {
+    console.error('redeemStatus failed:', e)
     return { ok: false, error: GENERIC_ERROR }
   }
 }

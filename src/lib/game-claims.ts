@@ -19,13 +19,13 @@ export const CLAIM_VALID_HOURS = 24 // a claim must be used at the till within t
 export const CLAIM_AWAY_MINUTES = 5
 export const AWAY_ENDED_TEXT = `You were away from the game for more than ${CLAIM_AWAY_MINUTES} minutes, so your races for today have ended.`
 
-// Fish caught -> discount on the bill. At least MIN_FISH (25) in one race for any discount:
-// 25 fish = 5 %. From there every fish counts, up to 15 % at 50 fish (0.4 % a fish: 30 fish =
-// 7 %, 40 fish = 11 %). 50 fish or more: 15 %, the most. Fewer than 25: no discount.
+// Fish caught -> discount on the bill. At least MIN_FISH (2) in one race for any discount:
+// 2 fish = 5 %. From there every fish counts, up to 15 % at 50 fish (about 0.21 % a fish:
+// 26 fish = 10 %). 50 fish or more: 15 %, the most. Fewer than 2: no discount.
 // Highest first.
 export const DISCOUNT_TIERS = [
   { fish: 50, percent: 15 },
-  { fish: 25, percent: 5 },
+  { fish: 2, percent: 5 },
 ] as const
 export const MAX_DISCOUNT_PERCENT = DISCOUNT_TIERS[0].percent
 export const MIN_FISH = DISCOUNT_TIERS[DISCOUNT_TIERS.length - 1].fish
@@ -144,3 +144,13 @@ export function checkPlayer(p: ClaimPlayerInput): string | null {
     return 'Please enter a valid phone number, e.g. 050 123 4567.'
   return null
 }
+
+// ---- A discount won, remembered on the phone for Play & Win's "Claim" button ----
+// Saved by the game once the races are over with a discount (CatboRace.tsx); read by
+// src/app/play-win/ClaimReward.tsx. REDEEM_KEY: a claim sent to staff, waiting to be applied.
+export const REWARD_KEY = 'catbo-reward'
+export const REDEEM_KEY = 'catbo-redeem'
+export type StoredReward = { code: string; name: string; percent: number; expiresAt: string }
+// Rewards claimed on this phone (Play & Win's history), newest first; the customer can delete each
+export const HISTORY_KEY = 'catbo-claimed'
+export type ClaimedReward = { code: string; percent: number; billNo: string; billAmount: number; discountAmount: number; paid: number; usedAt: string }

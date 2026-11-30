@@ -47,7 +47,7 @@ export default function OfferPage() {
                 <span className="w-8 h-[1px] bg-ocean shrink-0"></span>
                 {hero.fields.eyebrow}
               </span>
-              <StyledHeading as="h1" choice={hero.fields.title_style} className="font-playfair text-[clamp(40px,6vw,84px)] font-bold leading-none mb-6">
+              <StyledHeading as="h1" choice={hero.fields.title_style} className="font-playfair text-[clamp(32px,6vw,84px)] font-bold leading-none mb-6">
                 <Heading c={hero} emClassName="italic text-ocean" />
               </StyledHeading>
               <p className="text-[15px] text-white/60 max-w-xl leading-relaxed font-light">

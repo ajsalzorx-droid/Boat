@@ -19,7 +19,7 @@ export default function Location() {
           <span className="w-6.5 h-[1px] bg-ocean-light shrink-0"></span>
           {c.fields.eyebrow}
         </span>
-        <StyledHeading as="h2" choice={c.fields.title_style} className="font-playfair font-normal leading-[1.07] text-white text-[clamp(30px,3.4vw,50px)] mb-9.5">
+        <StyledHeading as="h2" choice={c.fields.title_style} className="font-playfair font-normal leading-[1.07] text-white text-[clamp(24px,3.4vw,50px)] mb-9.5">
           <Heading c={c} emClassName="italic text-ocean-light" />
         </StyledHeading>
 

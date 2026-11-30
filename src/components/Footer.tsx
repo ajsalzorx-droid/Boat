@@ -30,6 +30,9 @@ export default function Footer() {
             <a href="https://www.facebook.com/boatseafoodrestaurant/" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white/40 transition-all duration-300 hover:border-[#C49A3C] hover:text-[#C49A3C] hover:bg-white/5" title="Facebook" aria-label="Facebook">
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z" /></svg>
             </a>
+            <a href="https://www.youtube.com/@boatseafood" target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white/40 transition-all duration-300 hover:border-[#C49A3C] hover:text-[#C49A3C] hover:bg-white/5" title="YouTube" aria-label="YouTube">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="5" width="20" height="14" rx="4" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none" /></svg>
+            </a>
           </div>
         </div>
 

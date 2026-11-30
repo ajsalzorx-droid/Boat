@@ -29,7 +29,7 @@ const chooseForm = (): Form => {
 
 export default function FlipBookPopup({ skip = false }: { skip?: boolean }) {
   const [open, setOpen] = useState<Form | null>(null);
-  const { cartCount } = useCart(); // on a phone the cart bar takes the bottom: the banner sits above it
+  const { cartCount, atTable } = useCart(); // on a phone the cart bar takes the bottom: the banner sits above it
 
   useEffect(() => {
     if (skip) return;
@@ -104,7 +104,7 @@ export default function FlipBookPopup({ skip = false }: { skip?: boolean }) {
         <motion.aside
           key="flipbook-banner"
           aria-label="Our menu as a flip book"
-          className={`fixed left-3 right-[4.75rem] z-[45] md:left-6 md:right-auto md:max-w-sm md:bottom-6 font-jost ${cartCount > 0 ? "bottom-[6.5rem]" : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]"}`}
+          className={`fixed left-3 right-[4.75rem] z-[45] md:left-6 md:right-auto md:max-w-sm md:bottom-6 font-jost ${atTable && cartCount > 0 ? "bottom-[6.5rem]" : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]"}`}
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 30 }}
