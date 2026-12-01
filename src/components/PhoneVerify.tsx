@@ -11,7 +11,7 @@ import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 // "Verify your WhatsApp number", in the delivery and booking forms: the customer sends GET OTP to
 // our WhatsApp (the button opens it with that typed), we reply with a 6-digit code in that chat
 // (the game's code system, src/lib/game-otp.ts), they type it here. Then the number is remembered on
-// this device for 30 days (src/lib/phone-verify.ts) and onVerified sends the order or booking.
+// this device for 2 days (src/lib/phone-verify.ts) and onVerified sends the order or booking.
 
 const CODE_DIGITS = 6;
 
@@ -88,7 +88,7 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
         <ShieldCheck size={26} className="text-ocean shrink-0" aria-hidden /> Verify your number
       </h2>
       <p className="mb-6 text-[14px] text-navy/65 leading-relaxed">
-        We send your updates on WhatsApp, so we check it is your number. You only do this once on this phone.
+        We send your updates on WhatsApp, so we check it is your number. After that, this phone is remembered for 2 days.
       </p>
 
       <ol className="flex flex-col gap-5">

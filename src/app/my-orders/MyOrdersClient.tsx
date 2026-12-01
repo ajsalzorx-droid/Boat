@@ -17,7 +17,7 @@ import { forgetMyNumber, myOrders, removeMyOrder, type MyBooking, type MyDeliver
 
 // My Orders: the customer's table bookings and deliveries, by their WhatsApp number. The number is
 // proved on this device first (the same WhatsApp code as the booking and delivery forms), then the
-// device remembers it for 30 days.
+// device remembers it for 2 days.
 
 type Tab = "bookings" | "deliveries";
 
