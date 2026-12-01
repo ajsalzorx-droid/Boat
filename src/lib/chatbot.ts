@@ -17,7 +17,7 @@ import { botTestNumbers, sendText, sendTyping, whatsappChatReady } from '@/lib/w
 //   WATI_BOT_TYPING         "false" to stop showing "typing..." (each one is a Wati API call)
 //   WATI_BOT_STAFF_PAUSE_MIN  minutes the assistant stays quiet in a chat after a staff reply there
 //                           (or after the customer asks for staff); each staff reply starts it again.
-//                           Default 10; 0 = never pause (the assistant always answers)
+//                           Default 2; 0 = never pause (the assistant always answers)
 //
 // MongoDB collections, created on first use, all cleaned up by TTL indexes:
 //   bot_seen   message ids already handled (Wati can deliver one twice)
@@ -35,7 +35,8 @@ const CACHE_MS = 3 * 24 * 60 * 60_000
 // The assistant stays out of a chat staff are answering, for this long after their last message.
 // Short on purpose: it used to be 6 hours, and anything that looked like a staff reply (a game code,
 // a Wati auto-reply) silenced the assistant in that chat for the rest of the day.
-const DEFAULT_STAFF_PAUSE_MIN = 10
+// 2 minutes: 10 felt like the assistant was stuck. Game codes are ours, so they never start it.
+const DEFAULT_STAFF_PAUSE_MIN = 2
 function staffPauseMs() {
   const raw = process.env.WATI_BOT_STAFF_PAUSE_MIN?.trim()
   const set = raw === undefined || raw === '' ? NaN : Number(raw)
@@ -172,6 +173,9 @@ const SUBSCRIBE = new Set(['start', 'subscribe'])
 const UNSUBSCRIBE = new Set([
   'stop', 'stop promotions', 'stop offers', 'unsubscribe', 'no offers', 'cancel offers', 'ഓഫർ വേണ്ട', 'توقف', 'إيقاف', 'बंद करो',
 ])
+// About the game code but not the "GET OTP" request itself (src/lib/game-otp.ts answers that):
+// "otp not received", "game code?" and the like. Answered with the restaurant-only reply, at once.
+const ASKS_ABOUT_OTP = /\b(otp|game code|code for (the )?game)\b/i
 const WANTS_STAFF = /\b(human|agent|staff|manager|real person|customer care|talk to (someone|a person)|call me)\b/
 
 // Same question, same key: "Do you have OFFERS??" and "do you have offers" are one question
@@ -472,8 +476,10 @@ export async function handleWatiEvent(event: WatiEvent) {
   const messageId = event.whatsappMessageId || event.id
   const age = Date.now() / 1000 - Number(event.timestamp)
   if (!messageId || !(age <= MAX_MESSAGE_AGE_S)) return // no timestamp fails too
+  // Asked about OTP / the game code: only the restaurant-only reply (never silence, never a pause)
+  const asksOtp = ASKS_ABOUT_OTP.test(String(event.text ?? '')) && !SERVICE_WORDS.test(String(event.text ?? ''))
   // Facebook two-step verification codes and the like: never answered
-  if (isAutomatedSecurityMessage(String(event.text ?? ''))) return
+  if (!asksOtp && isAutomatedSecurityMessage(String(event.text ?? ''))) return
 
   // All at once: the server is far from the database, so every round trip adds to the wait
   const received = Date.now()
@@ -513,6 +519,7 @@ export async function handleWatiEvent(event: WatiEvent) {
   if (!TEXT_TYPES.has(type) || !text) {
     return say(target, user, FIXED.textOnly.en, chats, {}, [])
   }
+  if (asksOtp) return say(target, user, FIXED.offTopic[languageOf(text)], chats, {}, [])
 
   const started = Date.now()
   const answer = await replyTo(text, chat?.turns ?? [], cache)

@@ -46,6 +46,34 @@ export async function otpCodes(): Promise<Collection<OtpDoc>> {
   return col
 }
 
+// A code is sent only to a number the website asked for first: the customer typed it in the game or
+// the booking / delivery form and tapped the WhatsApp button (requestPhoneCode, src/lib/phone-actions.ts).
+// "GET OTP" typed by hand, with no such request, gets no code. Kept for a while so "send it again"
+// still works; each tap starts the wait again.
+export const OTP_REQUEST_MS = 15 * 60_000
+type RequestDoc = { _id: string; expires_at: Date }
+
+let requestIndex: Promise<unknown> | null = null
+async function otpRequests(): Promise<Collection<RequestDoc>> {
+  const col = (await getDb()).collection<RequestDoc>('game_otp_requests')
+  requestIndex ??= col.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }).catch((e) => {
+    requestIndex = null
+    console.error('game_otp_requests index:', e)
+  })
+  return col
+}
+
+export async function noteCodeRequest(phone: string) {
+  await (await otpRequests()).replaceOne({ _id: phone }, { expires_at: new Date(Date.now() + OTP_REQUEST_MS) }, { upsert: true })
+}
+
+async function hasCodeRequest(phone: string) {
+  return !!(await (await otpRequests()).findOne({ _id: phone, expires_at: { $gt: new Date() } }, { projection: { _id: 1 } }))
+}
+
+const NO_REQUEST_TEXT =
+  'To get a code, first type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there. Then send GET OTP from this number.'
+
 const otpHash = (phone: string, code: string) => createHash('sha256').update(`${phone}:${code}`).digest('hex')
 
 // A new code for this number (the last one stops working)
@@ -113,6 +141,11 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
   const reply = async (text: string) => {
     await rememberOwnMessage(event, text).catch((e) => console.error('Game code: chat note failed:', e))
     return sendText(target, text)
+  }
+  // Typed by hand, not asked for from the website: no code, only how to get one
+  if (!(await hasCodeRequest(phone))) {
+    if (!overNumberDay && !overSite) await reply(NO_REQUEST_TEXT)
+    return true
   }
   if (overNumber || overNumberDay || overSite) {
     await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send GET OTP again.')

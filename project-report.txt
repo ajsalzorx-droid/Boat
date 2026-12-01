@@ -1,148 +1,326 @@
-BOAT SEAFOOD RESTAURANT - WEBSITE PROJECT REPORT
-================================================
-Date: 30 November 2026
-Project: boatweb (Next.js 16 website, admin panel and Catbo Racing game)
-Status: All changes are in the working copy. Nothing has been committed or deployed yet.
+BOAT SEAFOOD RESTAURANT - COMPLETE PROJECT REPORT
+==================================================
+Date:      1 December 2026
+Project:   boatweb  (public website, admin panel, kitchen screen, SEO Studio,
+           WhatsApp assistant, Catbo Racing game)
+Live site: https://boatseafood.com
+Size:      214 TypeScript / TSX source files, about 35,000 lines of code (src/)
 
 
-1. SUMMARY
-----------
-This report covers the work done in this session:
-
-  - Navbar fixes for mobile and desktop
-  - Catbo Racing: "continue as player" expires after 5 minutes away
-  - New claim flow: the customer claims their game discount with a code and bill number,
-    staff are notified, apply it with the bill amount, and the customer gets a WhatsApp message
-  - Claimed rewards history (with delete) on the Play & Win page
-  - Daily play limits (one number per day, one phone per day; game tablet checks the number only)
-  - New game controller icon and a new Catbo "gamer" picture on Play & Win (stored on Cloudinary)
-
-
-2. NAVBAR (src/components/Navbar.tsx, src/components/MyOrdersBell.tsx)
-----------------------------------------------------------------------
-2.1 Mobile menu button was missing
-    Problem: the logo link had a fixed width of 208 px while the logo is only 96 px, so on
-    phones narrower than about 360 px the menu button (three lines) was pushed off the screen.
-    Fix: the logo link now takes only the logo's width; less side padding on phones; the icon
-    group can no longer shrink.
-    Checked: at 320 px the menu button is on screen and opens the menu.
-
-2.2 Mobile header icons
-    - The "My Orders" box icon was replaced by a round gold Play & Win button.
-    - The My Orders update count now shows as a red badge on the three-line menu button, and
-      next to "My Orders" inside the menu.
-
-2.3 Desktop: "Order Online" button was cut off on the right
-    Problem: between about 1440 px and 1800 px the navbar row was wider than the screen.
-    Fix: smaller Order Online button; the wide menu gaps start at 1800 px; the "My Orders"
-    text label shows from 1600 px (icon only below that).
-    Checked: fits at 1100, 1280, 1440, 1536, 1599, 1600, 1800 and 1920 px.
-
-2.4 Play & Win icon
-    The trophy icon was replaced by a game controller icon (like a PS5 controller) on the
-    mobile button, the desktop pill and the mobile menu item.
+CONTENTS
+  1.  Technology stack
+  2.  Database (MongoDB) - every collection
+  3.  Outside services
+  4.  Project structure (folders)
+  5.  Website pages (customer side)
+  6.  Staff areas and roles (admin, kitchen, SEO)
+  7.  WhatsApp: messages, game codes, AI assistant
+  8.  Live updates (event-driven)
+  9.  SEO
+  10. Security
+  11. Performance and caching
+  12. Settings (environment variables)
+  13. Scripts and commands
+  14. Changes made on 1 December 2026
+  15. Pending work
 
 
-3. CATBO RACING GAME (src/components/catbo-race/CatboRace.tsx, claims.ts)
--------------------------------------------------------------------------
-3.1 "Continue as <name>" after leaving the game
-    After more than 5 minutes away (another page, closed, screen off), the phone forgets the
-    player. The game then shows only "Play free" and "Play for a discount".
-    The discount itself stays with the phone number (a new WhatsApp code brings it back).
+==========================================================================================
+1. TECHNOLOGY STACK
+==========================================================================================
+  Language        TypeScript 5 (strict), React 19.2
+  Framework       Next.js 16.4 (App Router, Server Components, Server Actions, webpack build)
+  Styling         Tailwind CSS 4 (PostCSS), Playfair Display + body fonts
+  Server          Node.js custom server (server.js) with pino / pino-http JSON request logs
+                  (no cookies, IPs or secrets in the logs). vercel.json also present.
+  Hosting / CDN   Hostinger (CDN cache purged automatically when staff save content)
+  Database        MongoDB Atlas (official "mongodb" driver v7), database name "boat"
+  Media           Cloudinary (photos as WebP max 1600 px, videos as MP4 max 1280 px + poster)
+  WhatsApp        Wati API (templates, session messages, webhook)
+  AI              Vercel AI SDK v7: Google Gemini first, Anthropic Claude (claude-haiku-5-5)
+                  as the fallback - used only by the WhatsApp assistant
+  Maps            Leaflet (delivery address picker, location map)
+  3D / 360        three.js (Catbo Racing game), Photo Sphere Viewer (360 restaurant tour)
+  Animation       framer-motion, Lenis smooth scroll, page-flip (menu book / company profile)
+  Icons / UI      lucide-react, sweetalert2 (confirm dialogs)
+  Quality         ESLint 9 (eslint-config-next), TypeScript type check
 
-3.2 Daily limits
-    - One discount game per phone number per day (Dubai day).
-    - One phone number per phone (browser) per day; changed from 2 to 1.
-    - With "Game tablet: on" (Admin > Game Claims), only the number is checked, so many
-      customers can play one after another on the restaurant's tablet.
-    - Each discount game still has 5 races (CLAIM_CHANCES); the best one is the discount.
-    Note: a phone is recognised by a browser cookie; clearing it gets around the phone rule,
-    but the number rule still applies.
-
-3.3 Won discount remembered for Play & Win
-    As soon as the player has a discount, the game remembers it on the phone, and the result
-    screen has a "Claim on your bill" button that opens Play & Win with the code filled in.
-
-
-4. CLAIMING THE DISCOUNT (new flow)
------------------------------------
-Files: src/app/play-win/ClaimReward.tsx (new), src/app/play-win/page.tsx,
-       src/components/catbo-race/claims.ts, src/app/admin/actions.ts,
-       src/app/admin/game-claims/page.tsx, src/app/admin/NotificationBell.tsx,
-       src/lib/admin-lists.ts, src/lib/whatsapp-api.ts, src/lib/game-claims.ts
-
-Customer (Play & Win page):
-  1. Sees "<name>, you won X% off" with the code and a Claim button.
-     (Without a saved reward: "Won a discount? Claim".)
-  2. Claim opens two fields: Game code (filled in automatically) and Bill no.
-  3. After sending: "Our staff are applying your X% off" (checked every 6 seconds).
-  4. When staff apply it, the reward moves into "Your claimed rewards" (see section 5).
-
-Admin:
-  - A notification (bell, pop-up and chime) within about 5 seconds:
-    "<name> is claiming a game discount", with the bill no, % and code.
-  - Clicking it opens Game Claims on that customer's card.
-  - The card shows a gold "Claiming now on bill X" banner, the bill no is already filled in,
-    and the cursor is in the Bill (AED) field.
-  - Staff type the bill amount, see Bill / Discount / Customer pays, and press Apply.
-
-WhatsApp:
-  - On Apply, the customer gets "Your Catbo Racing offer has been claimed!" with the bill no,
-    bill, discount and amount paid.
-  - Sent as a normal text (the customer messaged us for their game code within 24 hours).
-    Optional fallback template: WATI_GAME_CLAIMED_TEMPLATE (not set up yet).
-  - The admin notice says whether the message was sent.
-
-Rules:
-  - A claimed offer can never be claimed again, on any bill.
-  - One game discount per bill.
-  - Claiming ends any races left; the best score counts.
-  - Too many wrong codes from one network are blocked for a while (correct codes and status
-    checks do not count, so guests on the restaurant Wi-Fi are not blocked).
-  - Used, expired or deleted rewards disappear from the Play & Win page by themselves.
+  Main libraries (package.json):
+    next, react, react-dom, mongodb, cloudinary, ai, @ai-sdk/google, @ai-sdk/anthropic,
+    three, @photo-sphere-viewer/core, leaflet, framer-motion, lenis, page-flip,
+    lucide-react, sweetalert2, pino, pino-http, server-only
 
 
-5. CLAIMED REWARDS HISTORY (Play & Win)
----------------------------------------
-  - "Your claimed rewards": every reward claimed on this phone, newest first.
-  - Each entry: discount %, date and time, code, bill no, bill, discount, amount paid.
-    The newest shows a "Just claimed" badge.
-  - Each entry has a Delete button with a confirm step (Keep it / Yes, delete).
-  - Delete removes it from the phone only; the claim stays in Admin > Game Claims.
-  - The history is saved on the customer's phone (lost if they clear their browser data).
+==========================================================================================
+2. DATABASE (MONGODB ATLAS, DATABASE "boat")
+==========================================================================================
+Connection: src/lib/mongodb.ts (one shared client). Set up / indexes:
+scripts/mongodb-setup.mjs and scripts/db-indexes.mjs.
+TTL = MongoDB deletes the documents by itself when they expire.
+
+  MENU AND CONTENT
+    menu_items          dishes: name, price, photo, category, options (spice, ingredients)
+    menu_categories     menu categories and their order
+    daily_catch         today's fish and availability
+    offers              % off whole menu / category / dish, with start and end dates
+    offer_broadcasts    record of WhatsApp offer broadcasts sent
+    events              events: story, cover, photos, videos (upload or YouTube), old slugs
+    blog_posts          blog posts (draft / published, blocks, SEO fields)
+    site_content        page texts and images edited in SEO Studio (draft + published)
+    seo_pages           per-page Google title, description, share image, noindex
+    site_settings       business info, delivery apps, other site-wide settings
+
+  BOOKINGS, ORDERS, KITCHEN
+    bookings            table bookings and "your fish" bookings, with pre-ordered dishes
+    restaurant_tables   tables, seats, area, status (free / reserved / occupied / unavailable)
+    orders              table orders (QR) and menu orders
+    deliveries          home delivery orders, address, status, cooking time
+    kitchen             kitchen tickets: started / completed, chef
+    kitchen_chefs       chefs listed on the kitchen screen
+
+  GAME (CATBO RACING)
+    game_claims         discount codes won, claim / apply status, bill number, expiry
+    game_played         races played per number per day (5-a-day limit)
+    game_otp            WhatsApp game codes, stored only as a hash (TTL 5 minutes)
+    game_tablets        devices marked as the restaurant's game tablet
+
+  LOGINS AND SECURITY
+    admin_users         staff accounts: email, scrypt password hash, role (admin/seo/kitchen)
+    sessions            login sessions, stored as SHA-256 hash of the cookie id (7 days)
+    verified_phones     phone numbers proved with a WhatsApp code (for bookings, My Orders)
+    rate_limits         counters for all rate limits (TTL)
+
+  WHATSAPP ASSISTANT
+    bot_contacts        customer numbers and offer consent (YES / STOP), no TTL
+    bot_chats           last turns of each chat (1 hour) and any staff pause (TTL)
+    bot_seen            message ids already handled (2 days, TTL)
+    bot_cache           saved answers to general questions (3 days, TTL)
+
+  LIVE UPDATES
+    live_events         change markers for live screens (deleted after 1 hour, TTL)
+
+  Change streams: bookings, deliveries, orders, kitchen, restaurant_tables, game_claims and
+  live_events are watched, so open screens update at once (section 8).
 
 
-6. PLAY & WIN PICTURE AND CLOUDINARY
-------------------------------------
-  - New picture: Catbo holding a game controller, in the top section of Play & Win.
-  - Uploaded to Cloudinary as catbo/catbo-gamer (1188 x 1324, transparent):
-    https://res.cloudinary.com/xmjctuc9/image/upload/v1796035617/catbo/catbo-gamer.webp
-  - The page loads it at 720 px through cdn(). Recorded in backup/cloudinary-public.json.
-  - A local copy is also in public/catbo/catbo-gamer.webp.
+==========================================================================================
+3. OUTSIDE SERVICES
+==========================================================================================
+  MongoDB Atlas      all data
+  Cloudinary         image and video storage; uploads are signed by the server
+  Wati               WhatsApp send / receive, webhook /api/wati/webhook?key=SECRET
+  Google Gemini      WhatsApp assistant answers (first choice)
+  Anthropic Claude   WhatsApp assistant answers (fallback)
+  Google Places      Google reviews on the site
+  Hostinger          hosting and CDN; cache purge API after staff saves
+  YouTube            event videos (privacy player youtube-nocookie.com)
 
 
-7. TESTING
-----------
-Passed:
-  - TypeScript type check and ESLint on all changed files (only old <img> warnings remain).
-  - Browser checks: navbar at phone and desktop widths, the 5-minute rule with sample saved
-    data, Play & Win reward card, claim form, code auto-fill from the link, wrong-code
-    message, claimed history and Delete (with sample data), new picture from Cloudinary.
+==========================================================================================
+4. PROJECT STRUCTURE
+==========================================================================================
+  boatweb/
+    server.js                 Node server (Next.js handler + logging)
+    next.config.mjs           Next.js settings, security headers, image domains
+    src/app/                  pages and API routes (App Router)
+      page.tsx                home
+      menu, book, cart, tables, your-fish, events, offer, blog, play-win,
+      360-view, menu-book, profile, links, my-orders   public pages
+      admin/                  admin panel (+ actions.ts: every staff server action)
+      kitchen/                kitchen screen
+      seo/                    SEO Studio
+      api/                    admin, live (SSE), preview, tables, wati (webhook)
+      robots.ts, sitemap.ts   robots.txt and sitemap.xml
+    src/components/           shared UI (Navbar, Footer, Hero, MenuShowcase, FlipBook,
+                              Tour360Viewer, PhoneVerify, catbo-race game, ...)
+    src/lib/                  server and shared logic (auth, session, mongodb, bookings,
+                              deliveries, offers, events, blog, seo, chatbot, ai,
+                              whatsapp-api, game-otp, game-claims, live-bus, rate-limit, ...)
+    scripts/                  database setup, indexes, admin creation, image upload
+    loadtest/                 game load test
+    public/                   static images, fonts, icons
 
-Not tested yet (needs a real claim on the live database and WhatsApp):
-  - A full claim from start to finish: customer Claim -> admin notification -> Apply ->
-    WhatsApp message -> entry in the customer's history.
-  - The "already claimed" block with a real used code.
 
-Note: the development server uses the cloud database "boat" and live WhatsApp (Wati)
-settings, so no test claims were created or applied.
+==========================================================================================
+5. WEBSITE PAGES (CUSTOMER SIDE, NO LOGIN)
+==========================================================================================
+  /              Home: hero, menu showcase, daily catch, experience, gallery, reviews, map
+  /menu          Full menu with offers applied and dish options; order at table (QR)
+  /cart          Cart and checkout (table order or home delivery with map address)
+  /book          Table booking, with optional pre-ordered dishes; phone proved by WhatsApp
+  /your-fish     Bring fish from the market, our chefs cook it (booking)
+  /tables        Our Tables: every table and whether it is free now (live)
+  /events        Events list; /events/<slug> story, photos, videos
+  /offer         Current offers
+  /blog          Blog (shown to Google once a post is published)
+  /play-win      Catbo Racing game: free play, or play for a discount (WhatsApp code,
+                 5 races a day, 5 % up to 15 %); claim with bill number; claim history
+  /360-view      360 tour of the restaurant
+  /menu-book     Menu as a flip book
+  /profile       Company profile flip book
+  /links         Links page for the QR code
+  /my-orders     Own bookings and deliveries with live status (proved number only)
 
 
-8. OPEN ITEMS / NEXT STEPS
---------------------------
-  1. Test a full claim end to end (see section 7).
-  2. Optional: create the WhatsApp template WATI_GAME_CLAIMED_TEMPLATE in Wati as a fallback
-     for when the 24-hour window has closed.
-  3. Upload the remaining site images to Cloudinary when ready (menu-book pages and others):
-       node --env-file=.env.local scripts/upload-public-images.mjs
-  4. Review and commit the changes, then deploy.
+==========================================================================================
+6. STAFF AREAS AND ROLES
+==========================================================================================
+All staff sign in at /admin/login. Each role has its own session cookie, and every server
+action checks the exact role on the server.
+
+  ADMIN  (/admin)
+    Menu, Categories, Daily Catch, Offers (+ WhatsApp broadcast), Events,
+    Table Bookings (confirm with table and cooking time, cancel, resend, send to kitchen),
+    Tables, Kitchen Screen, Chefs, Kitchen Logins, Delivery Orders, Delivery Apps,
+    Game Claims (apply to bill, game tablet switch), Settings.
+    Notification bell + pop-up + chime for every new booking, delivery, order, kitchen
+    step and game claim.
+
+  KITCHEN  (/kitchen)
+    Only the kitchen screen: incoming table orders, booking pre-orders and deliveries,
+    ring for new ones, pick chef, Start, Complete. Admin can open it too.
+
+  SEO  (/seo, SEO Studio)
+    Pages: Google title, description, share image, hide from Google, page texts and images,
+    H1 check, mobile / desktop preview, Save draft then Confirm & Publish.
+    Blog posts, Images (alt text), Business info (address, hours, socials).
+    NEW: Events page -> "Event videos" (section 14).
+
+
+==========================================================================================
+7. WHATSAPP
+==========================================================================================
+  Messages sent (Wati templates or session messages):
+    booking received / confirmed, pre-order cooking time, delivery received / confirmed /
+    on the way, game offer claimed, offer broadcasts (only to numbers that said YES).
+
+  Game codes ("GET OTP"):
+    The game opens WhatsApp with "GET OTP"; the webhook replies with a 6-digit code
+    (valid 5 minutes, 5 tries, 3 codes per 15 minutes and 8 per day per number).
+
+  AI assistant (src/lib/chatbot.ts):
+    Answers restaurant questions only, from the live menu, offers and business info.
+    Order of answers: fixed reply (hello, thanks) -> saved answer -> AI (Gemini, then
+    Claude). Off-topic questions get a fixed "restaurant matters only" reply.
+    Replies in English, Malayalam, Arabic or Hindi. Facebook / Google login codes are
+    ignored. Limits: 20 messages per customer per hour, 300 sends per hour overall,
+    AI calls per day (WATI_BOT_AI_DAILY_LIMIT, default 1000).
+    When staff reply in a chat, the assistant waits (WATI_BOT_STAFF_PAUSE_MIN, default
+    now 2 minutes). Offer consent (YES / STOP / START) always works.
+
+
+==========================================================================================
+8. LIVE UPDATES (EVENT-DRIVEN)
+==========================================================================================
+  MongoDB change streams -> live-bus (one per server) -> /api/live (Server-Sent Events)
+  -> open screens reload only what changed. Topics: orders (staff login needed), tables,
+  site. Admin bell and lists, kitchen screen, Our Tables and open website pages update at
+  once. Each screen keeps a slower timed check (30 s) as a fallback.
+
+
+==========================================================================================
+9. SEO
+==========================================================================================
+  - Server-rendered, cached pages; one H1 per page; alt text on every image.
+  - Structured data (JSON-LD): Restaurant (home), Menu, Events ItemList, Event +
+    ImageGallery + VideoObject per event, Blog, BreadcrumbList.
+  - robots.txt and sitemap.xml generated (events and blog posts included).
+  - Canonical links and share images on every public page; staff pages are noindex.
+  - Everything editable in SEO Studio without a developer.
+
+
+==========================================================================================
+10. SECURITY
+==========================================================================================
+  - Every admin / SEO / kitchen action checks the login and exact role on the server.
+  - Session cookie: httpOnly, Secure, SameSite=Lax, random id stored as SHA-256 hash,
+    7-day expiry. Passwords: scrypt hashes. Login limits per IP and per account.
+  - Phone numbers proved by WhatsApp code before bookings and My Orders.
+  - Inputs validated and turned into strings (no NoSQL injection); JSON-LD escaped (no XSS).
+  - Uploads signed by the server (Cloudinary); images converted to WebP.
+  - Wati webhook secret compared in constant time; secret removed from logs.
+  - Game scores replayed on the server; codes single-use; one discount per bill.
+  - Security headers: HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy.
+  - npm audit (production): 0 known vulnerabilities at last check.
+  Open recommendations: full Content-Security-Policy, NODE_ENV=production on the live
+  server, two-factor login for admin.
+
+
+==========================================================================================
+11. PERFORMANCE AND CACHING
+==========================================================================================
+  - Public pages are static or cached (ISR, 60 s); a staff save rebuilds them at once
+    (updateTag) and purges the Hostinger CDN. /menu, /book, /tables are live per request.
+  - Heavy parts (game, 360 view, flip books) load only on their own pages.
+  - Cloudinary serves images at the shown size (f_auto, q_auto); videos load only when played.
+  - Live updates use one open stream instead of repeated requests.
+
+
+==========================================================================================
+12. SETTINGS (ENVIRONMENT VARIABLES, .env.local)
+==========================================================================================
+  Database      MONGODB_URI, MONGODB_DB
+  Site          NEXT_PUBLIC_SITE_URL, NEXT_PUBLIC_WHATSAPP_NUMBER, PORT, NODE_ENV,
+                LOG_LEVEL, TRUSTED_IP_HEADER
+  Cloudinary    CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET,
+                NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+  Google        GOOGLE_PLACES_API_KEY, GOOGLE_PLACE_ID
+  Hostinger     HOSTINGER_API_TOKEN, HOSTINGER_DOMAIN, HOSTINGER_USERNAME
+  AI            GEMINI_API_KEY, GEMINI_MODEL, ANTHROPIC_API_KEY, ANTHROPIC_MODEL
+  Wati          WATI_API_HOST, WATI_API_TOKEN, WATI_WEBHOOK_SECRET
+  Wati templates  WATI_RECEIVED_TEMPLATE, WATI_CONFIRM_TEMPLATE, WATI_PREORDER_TEMPLATE,
+                WATI_PREORDER_COOKING_TEMPLATE, WATI_GAME_CLAIMED_TEMPLATE,
+                WATI_OFFER_TEMPLATE, WATI_OFFER_MAX_RECIPIENTS
+  Assistant     WATI_BOT_ENABLED, WATI_BOT_TEST_NUMBERS, WATI_BOT_AI_DAILY_LIMIT,
+                WATI_BOT_REPLY_DELAY_MS, WATI_BOT_TYPING, WATI_BOT_STAFF_PAUSE_MIN
+  (Values are secret and are not written in this report.)
+
+
+==========================================================================================
+13. SCRIPTS AND COMMANDS
+==========================================================================================
+  npm run dev        development server (localhost:3000)
+  npm run build      production build
+  npm start          production server (node server.js)
+  npm run lint       ESLint
+
+  node --env-file=.env.local scripts/mongodb-setup.mjs        collections and indexes
+  node --env-file=.env.local scripts/db-indexes.mjs --dry-run  check missing indexes
+  node --env-file=.env.local scripts/db-indexes.mjs            add missing indexes
+  node --env-file=.env.local scripts/create-admin.mjs          create a staff login
+  scripts/seed-events.mjs, images-to-cloudinary.mjs, upload-public-images.mjs
+  loadtest/game-load.mjs                                       game load test
+
+
+==========================================================================================
+14. CHANGES MADE ON 1 DECEMBER 2026
+==========================================================================================
+  WhatsApp assistant (src/lib/chatbot.ts)
+    - Staff pause cut from 10 minutes to 2 minutes (customers felt the bot was stuck).
+      Game code replies never start a pause.
+    - Questions about OTP / game code (other than "GET OTP") now get the fixed reply:
+      "Sorry, I can only help with Boat Seafood: our menu, prices, offers, bookings,
+      timings and location." in the customer's language, instead of silence.
+
+  SEO Studio -> Events page: "Event videos"
+    - New: src/app/seo/pages/[slug]/EventVideos.tsx, shown on the Events page.
+    - The SEO specialist picks an event, uploads a video (mp4/mov/webm, up to 100 MB) or
+      adds a YouTube link, orders them, gives each a title (for Google video results),
+      and saves. Saving goes live at once.
+    - Server: listEventVideos and saveEventVideos (SEO login checked; only the videos of
+      the event change); createVideoUpload now also allowed for the SEO login.
+
+  Checks: TypeScript passes. Not yet tested in the browser or on WhatsApp. Not committed.
+
+
+==========================================================================================
+15. PENDING WORK
+==========================================================================================
+  Home delivery: "Delivered" status, payment method, delivery area / fee, driver details,
+  delivery WhatsApp templates, opening-hours check.
+  Database: apply the missing indexes (scripts/db-indexes.mjs).
+  Security: Content-Security-Policy; confirm NODE_ENV=production on the live server.
+  Testing on the live site: game claim flow, event videos (admin and SEO Studio), kitchen
+  login, live updates through the CDN, WhatsApp assistant changes.
+  Content: event "BIRTHDAY PARTY" short summary (70-160 characters).
+  Review, commit and deploy.

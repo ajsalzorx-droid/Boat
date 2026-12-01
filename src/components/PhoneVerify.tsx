@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Check, MessageCircle, ShieldCheck } from "lucide-react";
 import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
-import { devPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
+import { devPhoneCode, requestPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
 import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 
 // "Verify your WhatsApp number", in the delivery and booking forms: the customer sends GET OTP to
@@ -44,7 +44,14 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
     if (opened) codeRef.current?.focus();
   }, [opened]);
 
+  // GET OTP gets a code only for a number asked for here first (src/lib/game-otp.ts). Asked on
+  // arrival too, so scanning the QR code (without the button) works
+  useEffect(() => {
+    requestPhoneCode(phone).catch(() => {});
+  }, [phone]);
+
   const open = () => {
+    requestPhoneCode(phone).catch(() => {});
     openWhatsApp();
     setOpened(true);
     devPhoneCode(phone).catch(() => {}); // on a developer's computer only: the code shows in the terminal

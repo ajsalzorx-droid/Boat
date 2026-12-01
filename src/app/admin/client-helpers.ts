@@ -205,12 +205,12 @@ export async function uploadAdminImage(folder: UploadFolder, file: File): Promis
 
 // Event videos: straight to Cloudinary (signed by createVideoUpload), with the progress 0-100.
 // Returns the video's Cloudinary URL, or null (the reason is shown)
-export async function uploadAdminVideo(file: File, maxMb: number, onProgress: (percent: number) => void): Promise<string | null> {
+export async function uploadAdminVideo(file: File, maxMb: number, onProgress: (percent: number) => void, role: "admin" | "seo" = "admin"): Promise<string | null> {
   if (file.size > maxMb * 1024 * 1024) {
     toast(`Video is too large (max ${maxMb} MB). Shorten it, or put it on YouTube and add the link.`, "error");
     return null;
   }
-  const res = await createVideoUpload(file.name);
+  const res = await createVideoUpload(file.name, role);
   if (actionFailed(res) || !res.ok || !res.data) return null;
   const { uploadUrl, apiKey, timestamp, signature, folder, publicId, eager, eagerAsync } = res.data;
   const form = new FormData();

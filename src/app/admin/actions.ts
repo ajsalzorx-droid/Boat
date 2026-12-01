@@ -457,6 +457,24 @@ export async function saveEvent(id: string | null, input: SiteEventInput) {
   })
 }
 
+// SEO Studio -> Events: the SEO specialist sees every event and changes only its videos
+export type EventVideoRow = { id: string; title: string; slug: string; is_active: boolean; videos: EventVideo[] }
+export async function listEventVideos() {
+  return withAdmin<EventVideoRow[]>(async (db) =>
+    (await db.collection('events').find({}).toArray())
+      .map(toEvent)
+      .sort(newestFirst)
+      .map((e) => ({ id: e.id, title: e.title, slug: e.slug, is_active: e.is_active, videos: e.videos }))
+  , 'seo')
+}
+
+export async function saveEventVideos(id: string, videos: EventVideo[]) {
+  return withAdmin(async (db) => {
+    found(await db.collection<IdDoc>('events').updateOne({ _id: String(id) }, { $set: { videos: eventVideos(videos), updated_at: new Date() } }))
+    refreshSite(EVENTS_TAG)
+  }, 'seo')
+}
+
 export async function setEventActive(id: string, isActive: boolean) {
   return withAdmin(async (db) => {
     found(
@@ -1031,7 +1049,8 @@ export async function createImageUpload(folder: UploadFolder, fileName: string) 
 // then makes, in the background, the MP4 the event page plays and its poster still (src/lib/events.ts)
 const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm', 'm4v']
 export type VideoUploadAuth = { uploadUrl: string; apiKey: string; timestamp: number; signature: string; folder: string; publicId: string; eager: string; eagerAsync: string }
-export async function createVideoUpload(fileName: string) {
+// role: Admin -> Events, or SEO Studio -> Events (each checked against its own login)
+export async function createVideoUpload(fileName: string, role: 'admin' | 'seo' = 'admin') {
   return withAdmin<VideoUploadAuth>(async () => {
     const ext = String(fileName).split('.').pop()?.toLowerCase() ?? ''
     if (!VIDEO_EXTENSIONS.includes(ext)) fail(`Only ${VIDEO_EXTENSIONS.join(', ')} videos are allowed.`)
@@ -1056,7 +1075,7 @@ export async function createVideoUpload(fileName: string) {
       eager: params.eager,
       eagerAsync: params.eager_async,
     }
-  })
+  }, role === 'seo' ? 'seo' : 'admin')
 }
 
 // ---------- Reads for the admin screens (straight from the database, never cached) ----------
