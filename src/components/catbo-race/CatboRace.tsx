@@ -10,6 +10,7 @@ import { checkNumberToday, claimHeartbeat, devGameCode, getClaim, keepClaimScore
 import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { AWAY_ENDED_TEXT, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
+import { requestPhoneCode } from "@/lib/phone-actions";
 import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
 import { WhatsAppQr } from "./WhatsAppQr";
 import { Buoy, Dolphin, ElectricEel, Gull, Jelly, Octopus } from "./GuideArt";
@@ -376,6 +377,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
     if (resendIn > 0) return;
     setError(null);
     setOtp("");
+    requestPhoneCode(fullNumber(country, phone)).catch(() => {}); // the wait for GET OTP starts again
     openWhatsApp();
     startResendWait();
   };
@@ -437,6 +439,8 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       setChecking(false);
     }
     if (blocked) return setError(blocked);
+    // Only now does GET OTP from this number get a code (src/lib/game-otp.ts); the QR code too
+    requestPhoneCode(number).catch(() => {});
     if (by === "app") openWhatsApp();
     setWay(by);
     setOtp("");

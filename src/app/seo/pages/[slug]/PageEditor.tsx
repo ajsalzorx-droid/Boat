@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, AlertTriangle, Eye, Newspaper, EyeOff, RotateCcw, Search, Monitor, Smartphone } from "lucide-react";
+import { ExternalLink, AlertTriangle, Eye, Film, Newspaper, EyeOff, RotateCcw, Search, Monitor, Smartphone } from "lucide-react";
 import { saveContentSection, resetContentSection, saveSeoPage } from "@/app/admin/actions";
 import { actionFailed, uploadAdminImage } from "@/app/admin/client-helpers";
 import { countH1, defaultSection, STUDIO_PAGES, type SectionDef, type StudioPageSlug } from "@/lib/content";
@@ -9,6 +9,7 @@ import { DEFAULT_BUSINESS } from "@/lib/seo";
 import { DESC_LIMIT, TITLE_LIMIT, sectionsFor } from "../../use-studio-data";
 import { useStudio } from "../../studio-context";
 import BlogPostList from "../../blog/BlogPostList";
+import EventVideos from "./EventVideos";
 import {
   Counter,
   FieldInput,
@@ -25,6 +26,7 @@ import {
 
 const SEO_ANCHOR = "seo-settings";
 const POSTS_ANCHOR = "blog-posts";
+const VIDEOS_ANCHOR = "event-videos";
 
 export default function PageEditor({ slug }: { slug: StudioPageSlug }) {
   const page = STUDIO_PAGES.find((p) => p.slug === slug)!;
@@ -161,6 +163,11 @@ export default function PageEditor({ slug }: { slug: StudioPageSlug }) {
               {s.label}
             </JumpChip>
           ))}
+          {slug === "events" && (
+            <JumpChip onClick={() => jumpTo(VIDEOS_ANCHOR)}>
+              <Film size={12} /> Event videos
+            </JumpChip>
+          )}
         </div>
       </div>
 
@@ -355,6 +362,13 @@ export default function PageEditor({ slug }: { slug: StudioPageSlug }) {
                 </Card>
               );
             })}
+
+            {/* Each event's videos (saved straight to the live event page) */}
+            {slug === "events" && (
+              <Card id={VIDEOS_ANCHOR} title="Event videos">
+                <EventVideos />
+              </Card>
+            )}
 
             <p className="text-xs text-gray-400 pb-20">
               An empty field shows the original text. Dish names, prices and photos on the menu are managed by the
