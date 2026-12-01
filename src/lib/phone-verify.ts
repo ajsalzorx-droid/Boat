@@ -13,7 +13,7 @@ import { getDb } from '@/lib/mongodb'
 // keeps only its hash and the number, and MongoDB removes it when it expires.
 
 export const PHONE_COOKIE = 'boat_phone'
-const REMEMBER_DAYS = 30
+const REMEMBER_DAYS = 2
 const REMEMBER_MS = REMEMBER_DAYS * 24 * 60 * 60_000
 
 // Shown when an order or booking arrives for a number not proved on this device
