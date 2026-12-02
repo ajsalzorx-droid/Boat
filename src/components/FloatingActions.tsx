@@ -11,6 +11,7 @@ import { useSection } from "@/context/ContentContext";
 import dynamic from "next/dynamic";
 import { GAME_EVENT, setGameReady } from "@/lib/play-game";
 import CatFishGrab from "@/components/CatFishGrab";
+import GameInProgress from "@/components/catbo-race/GameInProgress";
 
 // Catbo Racing, opened from the peeking cat: its code and pictures load only when it is opened
 const CatboRace = dynamic(() => import("@/components/catbo-race/CatboRace"), { ssr: false });
@@ -162,6 +163,8 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
     {/* Not while the race is open: no cat over the game */}
     {!isMenuPage && !racing && <CatFishGrab target={menuRef} fishSrc={FISH_SRC} onFishGone={setFishGone} onPlay={() => setRacing(true)} />}
     {racing && <CatboRace onClose={() => setRacing(false)} />}
+    {/* Closed mid discount claim: "Your race is still on", with the minutes left to come back */}
+    {!racing && <GameInProgress onResume={() => setRacing(true)} raised={atTable && cartCount > 0} />}
     </>
   );
 }

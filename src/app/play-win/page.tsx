@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Fish, Gift, ReceiptText, Smartphone, Trophy, Waves } from "lucide-react";
+import { Construction, Fish, Gift, ReceiptText, Smartphone, Trophy, Waves } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
@@ -9,6 +9,9 @@ import {
   DISCOUNT_TIERS,
   discountFor,
   formatPercent,
+  GAME_IN_TESTING,
+  GAME_TESTING_TEXT,
+  GAME_TESTING_TITLE,
   MAX_DISCOUNT_PERCENT,
   MIN_FISH,
 } from "@/lib/game-claims";
@@ -60,6 +63,15 @@ export default function PlayWinPage() {
                 <PlayButton />
                 <span className="text-[12px] text-cream/55">Free to play · {chancesText()} for a discount</span>
               </div>
+              {GAME_IN_TESTING && (
+                <div role="note" className="mx-auto mt-7 flex max-w-xl items-start gap-3 rounded-2xl border border-amber-300/40 bg-amber-300/10 px-4 py-3.5 text-left md:mx-0">
+                  <Construction size={20} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
+                  <div>
+                    <p className="text-[14px] font-bold text-cream">{GAME_TESTING_TITLE}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-cream/75">{GAME_TESTING_TEXT}</p>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="relative mx-auto w-56 sm:w-72 md:w-full md:max-w-sm" aria-hidden>
               <div className="absolute inset-6 rounded-full bg-[#C49A3C]/25 blur-3xl" />
