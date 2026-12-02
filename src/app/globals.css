@@ -2,6 +2,8 @@
 
 /* Short screens (a phone turned sideways): compact bars so the flip book gets the height */
 @custom-variant short (@media (max-height: 520px));
+/* A phone held upright: Catbo Racing is drawn turned sideways there */
+@custom-variant upright (@media (orientation: portrait) and (max-width: 47.99rem));
 /* Keyboard-and-mouse computers (wide, with a fine pointer that hovers). Tablets and phones get touch controls */
 @custom-variant kb (@media (min-width: 48rem) and (hover: hover) and (pointer: fine));
 

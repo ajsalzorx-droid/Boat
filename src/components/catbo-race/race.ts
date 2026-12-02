@@ -95,7 +95,8 @@ export async function startRace(canvas: HTMLCanvasElement, onState: (s: RaceStat
   let offsetX = 0;
   let offsetY = 0;
   const worldSize = () => {
-    const r = canvas.getBoundingClientRect();
+    // not getBoundingClientRect: it swaps the sides while the game is turned sideways (CatboRace.tsx)
+    const r = { width: canvas.clientWidth, height: canvas.clientHeight };
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(r.width * ratio));
     canvas.height = Math.max(1, Math.round(r.height * ratio));
