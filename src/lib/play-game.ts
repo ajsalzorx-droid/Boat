@@ -17,6 +17,28 @@ export function setGameReady(ready: boolean) {
   ;(window as unknown as Record<string, boolean>)[READY] = ready
 }
 
+// A discount claim still being played when the game was closed: { leftAt } (ms). FloatingActions
+// shows "Your race is still on" with a countdown until CLAIM_AWAY_MINUTES have passed
+export const LIVE_KEY = 'catbo-live'
+export function markGameLeft() {
+  try {
+    localStorage.setItem(LIVE_KEY, JSON.stringify({ leftAt: Date.now() }))
+  } catch {}
+}
+export function clearGameLeft() {
+  try {
+    localStorage.removeItem(LIVE_KEY)
+  } catch {}
+}
+export function readGameLeft(): number | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIVE_KEY) || 'null')
+    return v && typeof v.leftAt === 'number' ? v.leftAt : null
+  } catch {
+    return null
+  }
+}
+
 export function playGame(e?: MouseEvent) {
   if (!(window as unknown as Record<string, boolean>)[READY]) return // the link's own address opens it
   e?.preventDefault()

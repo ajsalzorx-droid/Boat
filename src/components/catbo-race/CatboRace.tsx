@@ -3,13 +3,14 @@
 import { cdn } from "@/lib/cdn";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronsDown, ChevronsUp, Fish, Flag, Gift, Loader2, LocateFixed, MapPin, MessageCircle, Play, QrCode, RotateCcw, ShieldCheck, Ticket, Trophy, UserPlus, X } from "lucide-react";
+import { ChevronDown, ChevronsDown, ChevronsUp, Construction, Fish, Flag, Gift, Loader2, LocateFixed, MapPin, MessageCircle, Play, QrCode, RotateCcw, ShieldCheck, Ticket, Trophy, UserPlus, X } from "lucide-react";
 import type { Race, RaceState } from "./race";
 import { CAUSES } from "./sim";
 import { checkNumberToday, claimHeartbeat, devGameCode, getClaim, keepClaimScore, leaveClaim, onGameTablet, startClaimChance, submitClaimScore, verifyClaimCode } from "./claims";
 import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
-import { AWAY_ENDED_TEXT, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
+import { AWAY_ENDED_TEXT, GAME_IN_TESTING, GAME_TESTING_TEXT, GAME_TESTING_TITLE, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
+import { clearGameLeft, markGameLeft } from "@/lib/play-game";
 import { requestPhoneCode } from "@/lib/phone-actions";
 import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
 import { WhatsAppQr } from "./WhatsAppQr";
@@ -199,6 +200,19 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       beat(); // the game is closed (or the claim is done here)
     };
   }, [liveClaim]);
+
+  // Closing the game while a discount claim is still being played: FloatingActions shows "Your race
+  // is still on" with the minutes left to come back. Open again (or the claim done): no notice
+  const liveRef = useRef<string | null>(null);
+  useEffect(() => {
+    liveRef.current = liveClaim;
+  }, [liveClaim]);
+  useEffect(() => {
+    clearGameLeft();
+    return () => {
+      if (liveRef.current) markGameLeft();
+    };
+  }, []);
 
   // A discount won (the races are over, with a discount): kept for Play & Win's "Claim" button
   // (src/app/play-win/ClaimReward.tsx), apart from the claim itself, which is forgotten after
@@ -566,6 +580,17 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
   const button =
     "inline-flex items-center justify-center gap-2 bg-navy text-cream rounded-full px-4 sm:px-7 py-3 sm:py-3.5 text-[11px] sm:text-[12px] tracking-[1.5px] sm:tracking-[3px] whitespace-nowrap uppercase font-bold hover:bg-ocean hover:text-navy transition-colors";
 
+  // The game is still being finished: no discounts yet (GAME_IN_TESTING)
+  const testingNotice = GAME_IN_TESTING && (
+    <div role="note" className="shrink-0 mb-3 flex items-start gap-2.5 rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2.5 text-left">
+      <Construction size={18} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />
+      <div>
+        <p className="text-[12.5px] sm:text-[13px] font-bold text-navy leading-snug">{GAME_TESTING_TITLE}</p>
+        <p className="text-[11.5px] sm:text-[12px] text-navy/75 leading-snug">{GAME_TESTING_TEXT}</p>
+      </div>
+    </div>
+  );
+
   return createPortal(
     <div
       role="dialog"
@@ -701,6 +726,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 <p id="rules-title" className="shrink-0 font-playfair text-[19px] sm:text-[24px] leading-tight font-bold text-navy mb-2.5 sm:mb-3 text-center">
                   Game guide &amp; rules
                 </p>
+                {testingNotice}
                 <div
                   className="flex-1 min-h-[7.5rem] overflow-y-auto overscroll-contain pr-2 -mr-2 text-navy/80 text-[12px] sm:text-[13.5px] leading-snug space-y-3 [scrollbar-width:thin] [scrollbar-color:rgba(0,48,73,0.25)_transparent] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-navy/25"
                   data-lenis-prevent
@@ -832,6 +858,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 {closeX}
                 <p className="text-[10px] tracking-[3px] sm:tracking-[4px] uppercase text-ocean font-bold mb-2">Catbo Racing</p>
                 <p className="font-playfair text-[22px] sm:text-[28px] leading-tight font-bold text-navy mb-3">Surf with Catbo!</p>
+                {testingNotice}
                 <p className="text-navy/75 text-[12.5px] leading-snug mb-4 sm:text-[14px] sm:leading-normal sm:mb-5">
                   <span className="hidden kb:inline">Click or press Space</span>
                   <span className="kb:hidden">Tap the screen</span> to jump over buoys and gulls diving at you. Dolphins, and gulls coming from behind, pass over you: don&rsquo;t jump into them! To fish, <span className="hidden kb:inline">press ↓</span><span className="kb:hidden">tap the hook button</span>. One hit and the race is over. It gets harder every 100 m, and more and more sea creatures swim among the fish: never hook an octopus, a jellyfish or an electric eel!
