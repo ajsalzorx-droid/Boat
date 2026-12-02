@@ -44,7 +44,7 @@
   "overrides": {
     "zod": "^4.6.6",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.3"
+      "minimatch": "^11.0.8"
     }
   }
 }

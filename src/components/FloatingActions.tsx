@@ -1,7 +1,7 @@
 "use client";
 
 import { cdn } from "@/lib/cdn";
-import { Home } from "lucide-react";
+import { Gamepad2, Home } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -9,7 +9,7 @@ import Image from "next/image";
 import { useCart } from "@/context/CartContext";
 import { useSection } from "@/context/ContentContext";
 import dynamic from "next/dynamic";
-import { GAME_EVENT, setGameReady } from "@/lib/play-game";
+import { GAME_EVENT, REWARDS_HREF, setGameReady } from "@/lib/play-game";
 import CatFishGrab from "@/components/CatFishGrab";
 import GameInProgress from "@/components/catbo-race/GameInProgress";
 
@@ -156,7 +156,17 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
         </a>
       )}
 
-      {/* Catbo Racing has no floating button: the navbar's Play & Win page and the peeking cat open it */}
+      {/* Catbo Racing: the Play & Win page (what the game gives, and its Play button) */}
+      <Link
+        href={REWARDS_HREF}
+        aria-label="Play & Win: Catbo Racing"
+        title="Play & Win"
+        className="group relative w-11 h-11 md:w-14 md:h-14 flex flex-col items-center justify-center rounded-full bg-[#C49A3C] text-navy shadow-2xl border border-[#C49A3C]/30 hover:bg-white transition-all duration-300"
+      >
+        <Gamepad2 aria-hidden className="shrink-0 w-[18px] h-[18px] md:w-6 md:h-6 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6" />
+        <span aria-hidden className="mt-px text-[8px] md:text-[10px] font-bold uppercase tracking-[0.5px] leading-none">Play</span>
+        <span aria-hidden className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-offer ring-2 ring-white motion-safe:animate-pulse" />
+      </Link>
 
     </div>
     {/* Not on /menu: the button shows Home there, there is no fish */}
