@@ -4,8 +4,7 @@ import { useState, useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
-import { Menu as MenuIcon, X, ShoppingCart, ChevronDown, Gamepad2 } from "lucide-react";
-import { REWARDS_HREF } from "@/lib/play-game";
+import { Menu as MenuIcon, X, ShoppingCart, ChevronDown } from "lucide-react";
 import { MyOrdersLink, OrderUpdateNote, useOrderUpdates } from "./MyOrdersBell";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { useSection } from "@/context/ContentContext";
@@ -196,8 +195,7 @@ export default function Navbar() {
     { href: "/blog", label: nav.nav_blog || "Blog" },
     { href: "/my-orders", label: "My Orders" },
     { href: "/your-fish", label: nav.nav_fresh, accent: true },
-    // Play & Win: the rewards page (what the game gives, and its Play button)
-    { href: REWARDS_HREF, label: nav.nav_game || "Play & Win", game: true },
+    // (Play & Win is reached from the floating game button: src/components/FloatingActions.tsx)
   ];
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -361,18 +359,6 @@ export default function Navbar() {
                 <span className="absolute -bottom-1 left-0 right-0 h-[1px] bg-[#C49A3C] scale-x-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
               </Link>
             </li>
-            {/* Play & Win: the Catbo Racing game (a discount on the bill) */}
-            <li>
-              <Link
-                href={REWARDS_HREF}
-                title={nav.nav_game || "Play & Win"}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#C49A3C]/60 p-1.5 min-[1440px]:px-3 min-[1440px]:py-1 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors whitespace-nowrap"
-              >
-                <Gamepad2 size={13} aria-hidden className="shrink-0" />
-                {/* Below 1440px the navbar is full: the trophy only (the name stays for screen readers) */}
-                <span className="sr-only min-[1440px]:not-sr-only min-[1440px]:whitespace-nowrap">{nav.nav_game || "Play & Win"}</span>
-              </Link>
-            </li>
           </ul>
         </nav>
         
@@ -427,15 +413,7 @@ export default function Navbar() {
 
         {/* Mobile Cart & Menu Button */}
         <div className="flex items-center gap-4 sm:gap-5 shrink-0 lg:hidden">
-          {/* Play & Win: the rewards page (My Orders is in the menu; its updates show on the menu button) */}
-          <Link
-            href={REWARDS_HREF}
-            title={nav.nav_game || "Play & Win"}
-            aria-label={nav.nav_game || "Play & Win"}
-            className="flex items-center justify-center rounded-full border border-[#C49A3C]/60 p-1.5 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy transition-colors"
-          >
-            <Gamepad2 size={16} aria-hidden />
-          </Link>
+          {/* (My Orders is in the menu; its updates show on the menu button) */}
           <CartButton />
           {/* (always shown: the cart page says when it is empty) */}
           <button
@@ -534,9 +512,8 @@ export default function Navbar() {
               <Link
                 href={link.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`${"game" in link ? "inline-flex items-center gap-2 rounded-full border border-[#C49A3C]/60 px-4 py-1.5 text-[#C49A3C]" : link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
+                className={`${link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
               >
-                {"game" in link && <Gamepad2 size={15} aria-hidden />}
                 {link.label}
                 {link.href === "/my-orders" && orderUpdates.count > 0 && (
                   <span className="ml-2 inline-flex min-w-5 h-5 px-1 rounded-full bg-offer text-white text-[10px] font-bold items-center justify-center tracking-normal align-middle">
