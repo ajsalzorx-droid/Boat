@@ -118,6 +118,10 @@ const forgetClaim = () => {
   } catch {}
 };
 
+// Upright phone: the game box is as wide as the screen is tall, turned a quarter clockwise
+const SIDEWAYS =
+  "relative upright:absolute upright:left-1/2 upright:top-1/2 upright:mx-0 upright:w-[100dvh] upright:h-[100dvw] upright:-translate-x-1/2 upright:-translate-y-1/2 upright:rotate-90 upright:rounded-none";
+
 export default function CatboRace({ onClose }: { onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const raceRef = useRef<Race | null>(null);
@@ -559,6 +563,8 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
 
+  const typing = mode === "register" && !askNew; // the form and the code: the phone's keyboard is up
+
   // The X in a card's corner: closes the game (like the X at the top, which a card can cover on a phone)
   const closeX = (
     <button
@@ -573,7 +579,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       <X size={18} aria-hidden />
     </button>
   );
-  const card = "relative bg-cream rounded-2xl px-4 py-5 sm:px-6 sm:py-6 md:px-7 md:py-7 text-center shadow-2xl max-w-sm w-full my-auto";
+  const card = "relative bg-cream rounded-2xl px-4 py-5 sm:px-6 sm:py-6 md:px-7 md:py-7 text-center shadow-2xl max-w-sm upright:max-w-xl short:max-w-xl upright:py-4 short:py-4 w-full my-auto";
   const buttonAlt =
     "inline-flex items-center justify-center gap-2 bg-white text-navy border-2 border-navy rounded-full px-4 sm:px-7 py-2.5 sm:py-3 text-[11px] sm:text-[12px] tracking-[1.5px] sm:tracking-[3px] whitespace-nowrap uppercase font-bold hover:bg-ocean hover:border-ocean transition-colors disabled:opacity-60";
   const field = "w-full rounded-lg border border-navy/20 bg-white px-3.5 py-2.5 text-[16px] text-navy placeholder:text-navy/35 focus:outline-none focus:ring-2 focus:ring-ocean/50";
@@ -597,11 +603,12 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       aria-modal="true"
       aria-label="Catbo Racing"
       className="fixed inset-0 z-[200] flex items-center justify-center bg-navy/60 backdrop-blur-sm p-0 md:p-6 short:p-0 font-jost"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      {/* Phones upright: most of the screen. Tablets upright: tall. Wide screens: 16:9, never taller
+      {/* Phones upright: turned sideways, filling the screen (by CSS: iPhones can't lock the screen's
+          direction), except the screens with typing: most of the screen, upright like the keyboard.
+          A tap outside doesn't close the game. Tablets upright: tall. Wide screens: 16:9, never taller
           than the screen. Short screens (a phone turned sideways): the whole screen */}
-      <div className="relative w-full mx-3 h-[78dvh] rounded-3xl md:mx-0 md:h-auto md:max-w-5xl md:aspect-video md:max-h-[calc(100dvh-3rem)] md:portrait:aspect-auto md:portrait:h-[72dvh] short:mx-0 short:h-dvh short:max-h-none short:max-w-none short:aspect-auto short:rounded-none overflow-hidden bg-[#f7e6d5] shadow-2xl">
+      <div className={`${typing ? "relative" : SIDEWAYS} w-full mx-3 h-[78dvh] rounded-3xl md:mx-0 md:h-auto md:max-w-5xl md:aspect-video md:max-h-[calc(100dvh-3rem)] md:portrait:aspect-auto md:portrait:h-[72dvh] short:mx-0 short:h-dvh short:max-h-none short:max-w-none short:aspect-auto short:rounded-none overflow-hidden bg-[#f7e6d5] shadow-2xl`}>
         <canvas
           ref={canvasRef}
           className="absolute inset-0 w-full h-full touch-none select-none"
@@ -722,13 +729,13 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
               // only the guide in between scrolls (with a thin scrollbar)
               <div className={`${card} text-left max-h-full flex flex-col pb-6 sm:pb-7 md:pb-8`} role="document" aria-labelledby="rules-title">
                 {closeX}
-                <p className="shrink-0 text-[10px] tracking-[3px] sm:tracking-[4px] uppercase text-ocean font-bold mb-1.5 sm:mb-2 text-center">Catbo Racing</p>
-                <p id="rules-title" className="shrink-0 font-playfair text-[19px] sm:text-[24px] leading-tight font-bold text-navy mb-2.5 sm:mb-3 text-center">
+                <p className="upright:hidden short:hidden shrink-0 text-[10px] tracking-[3px] sm:tracking-[4px] uppercase text-ocean font-bold mb-1.5 sm:mb-2 text-center">Catbo Racing</p>
+                <p id="rules-title" className="shrink-0 font-playfair text-[19px] sm:text-[24px] leading-tight font-bold text-navy mb-2.5 sm:mb-3 short:mb-2 text-center">
                   Game guide &amp; rules
                 </p>
                 {testingNotice}
                 <div
-                  className="flex-1 min-h-[7.5rem] overflow-y-auto overscroll-contain pr-2 -mr-2 text-navy/80 text-[12px] sm:text-[13.5px] leading-snug space-y-3 [scrollbar-width:thin] [scrollbar-color:rgba(0,48,73,0.25)_transparent] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-navy/25"
+                  className="flex-1 min-h-[7.5rem] upright:min-h-0 short:min-h-0 overflow-y-auto overscroll-contain pr-2 -mr-2 text-navy/80 text-[12px] sm:text-[13.5px] leading-snug space-y-3 [scrollbar-width:thin] [scrollbar-color:rgba(0,48,73,0.25)_transparent] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-navy/25"
                   data-lenis-prevent
                 >
                   <section>
@@ -828,7 +835,9 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                     </ul>
                   </section>
                 </div>
-                <label className="shrink-0 mt-3 sm:mt-4 flex items-start gap-2.5 text-[12.5px] sm:text-[13px] text-navy cursor-pointer select-none">
+                {/* sideways phone: the tick and the button side by side */}
+                <div className="shrink-0 upright:flex short:flex items-center gap-4 upright:pt-2.5 short:pt-2.5">
+                <label className="mt-3 sm:mt-4 upright:mt-0 short:mt-0 flex-1 flex items-start gap-2.5 text-[12.5px] sm:text-[13px] text-navy cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={accepted}
@@ -838,9 +847,10 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                   />
                   <span>I have read the game guide and accept the rules.</span>
                 </label>
-                <button type="button" disabled={!accepted} className={`${button} shrink-0 w-full mt-3 disabled:opacity-40 disabled:pointer-events-none`} onClick={() => setMode("choose")}>
+                <button type="button" disabled={!accepted} className={`${button} w-full mt-3 upright:w-auto short:w-auto upright:mt-0 short:mt-0 upright:shrink-0 short:shrink-0 disabled:opacity-40 disabled:pointer-events-none`} onClick={() => setMode("choose")}>
                   <ShieldCheck size={16} aria-hidden /> Accept &amp; continue
                 </button>
+                </div>
                 {claim && (
                   <p className="shrink-0 mt-2.5 text-center text-[12px] leading-snug text-navy/70">
                     {claim.name}&rsquo;s game is open on this device.{" "}
@@ -856,14 +866,14 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
             {!askNew && mode === "choose" && (state.phase === "ready" || state.phase === "over") && (
               <div className={card} role="status">
                 {closeX}
-                <p className="text-[10px] tracking-[3px] sm:tracking-[4px] uppercase text-ocean font-bold mb-2">Catbo Racing</p>
+                <p className="text-[10px] tracking-[3px] sm:tracking-[4px] upright:hidden short:hidden uppercase text-ocean font-bold mb-2">Catbo Racing</p>
                 <p className="font-playfair text-[22px] sm:text-[28px] leading-tight font-bold text-navy mb-3">Surf with Catbo!</p>
                 {testingNotice}
                 <p className="text-navy/75 text-[12.5px] leading-snug mb-4 sm:text-[14px] sm:leading-normal sm:mb-5">
                   <span className="hidden kb:inline">Click or press Space</span>
                   <span className="kb:hidden">Tap the screen</span> to jump over buoys and gulls diving at you. Dolphins, and gulls coming from behind, pass over you: don&rsquo;t jump into them! To fish, <span className="hidden kb:inline">press ↓</span><span className="kb:hidden">tap the hook button</span>. One hit and the race is over. It gets harder every 100 m, and more and more sea creatures swim among the fish: never hook an octopus, a jellyfish or an electric eel!
                 </p>
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2.5 upright:flex-row short:flex-row upright:flex-wrap short:flex-wrap upright:[&>button]:flex-1 short:[&>button]:flex-1">
                   <button type="button" autoFocus className={button} onClick={playFree}>
                     <Play size={16} className="fill-current" aria-hidden /> Play free
                   </button>
@@ -878,7 +888,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                     </button>
                   )}
                   {/* The discount game: only at the restaurant. Locked until the location is checked */}
-                  {LOCATION_REQUIRED && <div className="rounded-2xl border border-navy/15 bg-white/70 p-3 text-left">
+                  {LOCATION_REQUIRED && <div className="w-full rounded-2xl border border-navy/15 bg-white/70 p-3 text-left">
                     <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[2px] text-navy/70 mb-1.5">
                       <MapPin size={13} aria-hidden /> Discount game · at Boat Seafood only
                     </p>
@@ -1089,10 +1099,10 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 <p className="flex items-center justify-center gap-1.5 text-navy/75 text-[14px] mb-3">
                   <Fish size={15} aria-hidden /> {state.fish} fish caught
                 </p>
-                <p className="inline-flex items-center gap-1.5 text-navy text-[13px] font-semibold mb-6">
+                <p className="inline-flex items-center gap-1.5 text-navy text-[13px] font-semibold mb-6 upright:mb-3 short:mb-3">
                   <Trophy size={15} aria-hidden /> Best: {state.best} m
                 </p>
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2.5 upright:flex-row short:flex-row upright:flex-wrap short:flex-wrap upright:[&>button]:flex-1 short:[&>button]:flex-1">
                   <button type="button" autoFocus className={button}>
                     <RotateCcw size={16} aria-hidden /> Race again
                   </button>

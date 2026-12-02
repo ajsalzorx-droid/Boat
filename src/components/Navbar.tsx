@@ -482,7 +482,9 @@ export default function Navbar() {
           initial="closed"
           animate="open"
           exit="closed"
-          className="absolute top-full left-0 right-0 bg-ink/95 backdrop-blur-md flex flex-col items-center py-8 gap-6 lg:hidden border-t border-white/5"
+          data-lenis-prevent
+          // never taller than the screen under the header (100% is the header): a short phone scrolls it
+          className="absolute top-full left-0 right-0 max-h-[calc(100dvh-100%)] overflow-y-auto overscroll-contain bg-ink/95 backdrop-blur-md flex flex-col items-start px-5 py-8 gap-6 lg:hidden border-t border-white/5"
         >
           {linksBefore.map((link) => (
             <motion.div key={link.href} variants={mobileItemVariants}>
@@ -497,7 +499,7 @@ export default function Navbar() {
           ))}
 
           {/* Booking: Table Booking, Delivery */}
-          <motion.div variants={mobileItemVariants} className="flex flex-col items-center w-full">
+          <motion.div variants={mobileItemVariants} className="flex flex-col items-start w-full">
             <button
               type="button"
               onClick={() => setIsMobileBookingOpen(!isMobileBookingOpen)}
@@ -517,7 +519,7 @@ export default function Navbar() {
                 transition={{ duration: 0.4, ease: smoothEase }}
                 className="overflow-hidden w-full"
               >
-              <div className="flex flex-col items-center gap-4 pt-6 w-full">
+              <div className="flex flex-col items-start gap-4 pt-6 pl-4 w-full">
                 {bookingLinks.map((link) => (
                   <Link key={link.href} href={link.href} onClick={() => setIsMobileMenuOpen(false)} className="text-[12px] text-white/80 tracking-[2px] uppercase">
                     {link.label}
@@ -534,7 +536,7 @@ export default function Navbar() {
               <Link
                 href={link.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`${"game" in link ? "inline-flex items-center gap-2 rounded-full border border-[#C49A3C]/60 px-4 py-1.5 text-[#C49A3C]" : link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
+                className={`${"game" in link ? "inline-flex items-center gap-2 text-[#C49A3C]" : link.accent ? "text-[#C49A3C]" : "text-white"} text-[15px] font-light tracking-[3px] uppercase`}
               >
                 {"game" in link && <Gamepad2 size={15} aria-hidden />}
                 {link.label}
@@ -547,32 +549,33 @@ export default function Navbar() {
             </motion.div>
           ))}
 
-          {/* Order Online: the delivery apps */}
+          {/* Order Online: the delivery apps, in a card of fixed size on the right that scrolls */}
           {deliveryApps.length > 0 && (
-          <motion.div variants={mobileItemVariants} className="flex flex-col items-center w-full">
+          <motion.div variants={mobileItemVariants} className="relative flex flex-col items-start w-full">
             <button
               type="button"
               onClick={() => setIsMobileDeliveryOpen(!isMobileDeliveryOpen)}
               aria-expanded={isMobileDeliveryOpen}
-              className="flex items-center gap-2 bg-ocean text-navy rounded-lg py-3 px-6 text-[13px] font-bold tracking-[2px] uppercase"
+              className="flex items-center gap-2 bg-ocean text-navy rounded-lg py-3 px-4 text-[13px] font-bold tracking-[1px] whitespace-nowrap uppercase"
             >
               {nav.order}
-              <ChevronDown size={16} aria-hidden className={`transition-transform duration-300 ${isMobileDeliveryOpen ? "rotate-180" : ""}`} />
+              <ChevronDown size={16} aria-hidden className={`transition-transform duration-300 ${isMobileDeliveryOpen ? "rotate-90" : "-rotate-90"}`} />
             </button>
 
             <AnimatePresence initial={false}>
             {isMobileDeliveryOpen && (
               <motion.div
                 key="mobile-delivery"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.4, ease: smoothEase }}
-                className="overflow-hidden w-full"
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 12 }}
+                transition={{ duration: 0.3, ease: smoothEase }}
+                data-lenis-prevent
+                className="absolute right-0 bottom-0 w-[min(9rem,calc(100vw-13.25rem))] h-44 overflow-y-auto overscroll-contain rounded-xl border border-white/15 bg-navy shadow-xl [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.35)_transparent]"
               >
-              <div className="flex flex-col items-center gap-4 pt-6 w-full">
+              <div className="flex flex-col items-start gap-1 p-2 w-full">
                 {deliveryApps.map((app) => (
-                  <a key={app.name + app.url} href={app.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 text-[12px] text-white/80 transition-colors tracking-[2px] uppercase">
+                  <a key={app.name + app.url} href={app.url} target="_blank" rel="noopener noreferrer" className="flex w-full items-center gap-2 px-2 py-2.5 text-[11px] leading-snug text-white/80 transition-colors tracking-[1px] uppercase">
                     <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: app.color }}></span>
                     {app.name}
                   </a>
