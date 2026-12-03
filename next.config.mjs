@@ -47,7 +47,10 @@ const nextConfig = {
         headers: [
           // Pages can only be shown in frames on this site (the SEO Studio previews pages in a frame)
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+          // Scripts only from this site: a script tag slipped into page text can't load code from
+          // elsewhere. ('unsafe-inline': Next.js writes small inline scripts into every page; a nonce
+          // instead would make every page render per visit, without the CDN cache.)
+          { key: "Content-Security-Policy", value: `frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}` },
           // Browsers must use the declared file type (no guessing that turns an upload into a script)
           { key: "X-Content-Type-Options", value: "nosniff" },
           // Other sites only see the domain a visitor came from, not the full address

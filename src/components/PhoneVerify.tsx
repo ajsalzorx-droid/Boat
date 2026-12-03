@@ -136,7 +136,7 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
                   if (digits.length === CODE_DIGITS && !checking) check(digits); // a pasted code goes straight away
                 }}
                 placeholder="••••••"
-                className="w-36 rounded-lg border border-navy/20 bg-white px-3.5 py-2.5 text-center font-jost text-[20px] tracking-[6px] text-navy placeholder:text-navy/25 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none"
+                className="w-36 min-w-0 shrink rounded-lg border border-navy/20 bg-white px-3.5 py-2.5 text-center font-jost text-[20px] tracking-[6px] text-navy placeholder:text-navy/25 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none"
               />
               <button
                 type="button"

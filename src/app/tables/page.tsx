@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { getTables } from "@/lib/tables-data";
+import { getPublicTables } from "@/lib/tables-data";
 import TablesLive from "./TablesLive";
 import { pageMetadata } from "@/lib/seo-data";
 
@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TablesPage() {
-  const tables = await getTables();
+  const tables = await getPublicTables();
 
   return (
     <>

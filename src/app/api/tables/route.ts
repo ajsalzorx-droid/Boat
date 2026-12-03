@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getTables } from '@/lib/tables-data'
+import { getPublicTables } from '@/lib/tables-data'
 
 // The tables and their status right now (Admin -> Tables), for the pages that show them live:
 // Our Tables (/tables) and the booking form ask every few seconds (src/lib/use-live-tables.ts),
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const tables = (await getTables()).map(({ id, area, number, seats, status }) => ({ id, area, number, seats: seats ?? null, status }))
+    const tables = await getPublicTables()
     return NextResponse.json({ tables }, { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } })
   } catch (e) {
     console.error('Tables feed failed:', e)

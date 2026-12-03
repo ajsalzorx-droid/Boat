@@ -4,7 +4,7 @@ import { unitPrice } from "@/lib/offers";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { MAX_PREORDER_QTY } from "@/lib/bookings";
 import BookingForm from "./BookingForm";
-import { getTables } from "@/lib/tables-data";
+import { getPublicTables } from "@/lib/tables-data";
 
 export const generateMetadata = () => pageMetadata("/book");
 
@@ -14,7 +14,7 @@ export const generateMetadata = () => pageMetadata("/book");
 // ?dish=<id>&qty=<n> (from a dish's "Add to order" -> Table Booking) starts with that dish pre-ordered.
 // ?cart (from the cart, /cart): the cart's dishes are pre-ordered, and the cart empties once it is sent.
 export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[]; cart?: string | string[]; table?: string | string[] }> }) {
-  const [{ type, dish, qty, cart, table }, business, menuItems, offers, tables] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers(), getTables()]);
+  const [{ type, dish, qty, cart, table }, business, menuItems, offers, tables] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers(), getPublicTables()]);
   // Dishes to pre-order (same name listed twice in the menu shows once), with offer prices
   const seen = new Set<string>();
   const dishes = withOffers(menuItems, offers)

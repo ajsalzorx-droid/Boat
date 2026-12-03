@@ -52,3 +52,9 @@ export async function getTables(db?: Db): Promise<Table[]> {
   }
   return docs.map(toTable).sort((a, b) => areaOrder(a.area) - areaOrder(b.area) || a.number - b.number)
 }
+
+// The tables for the public pages (Our Tables, the booking form, the menu) and /api/tables:
+// public facts only. Which booking reserved a table stays out of the page (staff only).
+export async function getPublicTables(db?: Db): Promise<Table[]> {
+  return (await getTables(db)).map(({ id, area, number, seats, status }) => ({ id, area, number, seats: seats ?? null, status }))
+}
