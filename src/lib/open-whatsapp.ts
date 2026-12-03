@@ -6,7 +6,8 @@ import { whatsapp, whatsappAndroid, whatsappApp, type WhatsAppApp } from "@/lib/
 // Opens our WhatsApp chat with `text` typed, the way that works on each device. Called during
 // the click, so the browser doesn't block it as a popup.
 // - iPhone/iPad: the app link (whatsapp://) in this tab. With both apps installed, iOS opens one
-//   of them by itself and no link can choose (WhatsAppChoice offers copying instead). No wa.me
+//   of them by itself and no link can choose. So app "business" opens nothing here: the picker
+//   (WhatsAppPicker) copies GET OTP instead, to send from WhatsApp Business by hand. No wa.me
 //   fallback: a timed fallback can fire while iOS shows its "Open in WhatsApp?" box.
 // - Android: an intent link in this tab, so the app opens and the page stays. `app` opens that
 //   one for sure (a phone with both often opens WhatsApp Business by default); left out, the
@@ -14,7 +15,7 @@ import { whatsapp, whatsappAndroid, whatsappApp, type WhatsAppApp } from "@/lib/
 // - Computers: WhatsApp Web / Desktop in a new tab (this tab if the browser blocks it)
 export function openWhatsApp(text: string, app?: WhatsAppApp) {
   if (isIos()) {
-    window.location.href = whatsappApp(text);
+    if (app !== "business") window.location.href = whatsappApp(text);
     return;
   }
   if (isAndroid()) {

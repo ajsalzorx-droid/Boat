@@ -220,12 +220,6 @@ export default async function EventPage({ params }: Props) {
 
         <section aria-label="Visit us" className="flex flex-col gap-3 px-8 py-14 sm:flex-row sm:justify-center md:px-20 md:py-20">
           <Link
-            href="/book"
-            className="inline-flex items-center justify-center rounded-full bg-navy px-7 py-4 text-[11px] font-bold uppercase tracking-[2px] text-cream transition-colors hover:bg-ocean hover:text-navy"
-          >
-            Book a table
-          </Link>
-          <Link
             href="/events"
             className="inline-flex items-center justify-center rounded-full border border-navy/30 px-7 py-4 text-[11px] font-bold uppercase tracking-[2px] text-navy transition-colors hover:bg-navy hover:text-cream"
           >

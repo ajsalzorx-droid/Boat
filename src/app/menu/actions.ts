@@ -6,7 +6,7 @@ import { getDb, newId, toPlain, type IdDoc } from '@/lib/mongodb'
 import { whatsappDigits } from '@/lib/bookings'
 import { deliveryMessageParams, type DeliveryItem } from '@/lib/deliveries'
 import { sendDeliveryReceived } from '@/lib/whatsapp-api'
-import { verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
+import { giveBackFreshCode, hasFreshCode, spendFreshCode, verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
@@ -103,14 +103,19 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
 
   const name = details.name.trim()
   const phone = details.phone.trim()
-  // Only for a number proved on this device (src/lib/phone-verify.ts): our WhatsApp messages
-  // about the order can only ever reach the person who ordered
-  if ((await verifiedPhone().catch(() => null)) !== whatsappDigits(phone)) return { ok: false, error: VERIFY_FIRST, verify: true }
+  // Only with a new WhatsApp code for this number, one code per order (src/lib/phone-verify.ts):
+  // our WhatsApp messages about the order can only ever reach the person who ordered
+  const phoneDigits = whatsappDigits(phone)
+  if (!(await hasFreshCode(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
+  let codeUsed = false // the code was used up, but the order is not saved yet
   try {
     const db = await getDb()
     const priced = await priceLines(db, lines)
     if (!priced.ok) return priced
 
+    // Every check passed: the code is used up now, so a refused cart doesn't cost a new one
+    if (!(await spendFreshCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
+    codeUsed = true
     // Saved for Admin -> Delivery; the kitchen gets it when the admin confirms (with a cooking time)
     const id = newId()
     await db.collection<IdDoc>('deliveries').insertOne({
@@ -124,6 +129,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
       status: 'new',
       created_at: new Date(),
     })
+    codeUsed = false
 
     // "We have your order" on WhatsApp from Boat's number, after the customer already sees the
     // thank-you screen (a slow or failed send never holds up or fails the order)
@@ -139,6 +145,8 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
     })
   } catch (e) {
     console.error('placeDeliveryOrder failed:', e)
+    // Not saved after the code was used up: it still works for the next try
+    if (codeUsed) await giveBackFreshCode().catch(() => {})
     return { ok: false, error: GENERIC_ERROR }
   }
   return { ok: true }

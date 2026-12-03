@@ -5,7 +5,9 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Check, MessageCircle, ShieldCheck } from "lucide-react";
 import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
-import { openWhatsApp } from "@/lib/open-whatsapp";
+import { isAndroid, isIos, openWhatsApp } from "@/lib/open-whatsapp";
+import { WhatsAppPickerSheet } from "./WhatsAppPicker";
+import { CodeTimerNote, useCodeTimer } from "./CodeTimer";
 import WhatsAppChoice from "./WhatsAppChoice";
 import { devPhoneCode, requestPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
 import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
@@ -14,17 +16,19 @@ import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 // our WhatsApp (the button opens it with that typed), we reply with a 6-digit code in that chat
 // (the game's code system, src/lib/game-otp.ts), they type it here. Then the number is remembered on
 // this device for 2 days (src/lib/phone-verify.ts) and onVerified sends the order or booking.
-// everyTime: table bookings, which ask for a new code for each booking
+// everyTime: table bookings and delivery orders, which ask for a new code each time
 
 const CODE_DIGITS = 6;
 
 export default function PhoneVerify({ phone, onVerified, onBack, everyTime = false }: { phone: string; onVerified: () => void | Promise<void>; onBack: () => void; everyTime?: boolean }) {
   const [opened, setOpened] = useState(false);
+  const [picking, setPicking] = useState(false); // phones: "WhatsApp or WhatsApp Business?"
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [done, setDone] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const timer = useCodeTimer(phone, !done); // the code's 1 minute, counted down under the code box
 
   useEffect(() => {
     if (opened) codeRef.current?.focus();
@@ -36,13 +40,16 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
     requestPhoneCode(phone).catch(() => {});
   }, [phone]);
 
-  // app: WhatsApp or WhatsApp Business for sure (Android, WhatsAppChoice); left out, the phone's choice
+  // app: WhatsApp or WhatsApp Business (WhatsAppPicker, WhatsAppChoice); left out, the phone's choice
   const open = (app?: WhatsAppApp) => {
     requestPhoneCode(phone).catch(() => {});
     openWhatsApp(OTP_REQUEST_TEXT, app);
     setOpened(true);
     devPhoneCode(phone).catch(() => {}); // on a developer's computer only: the code shows in the terminal
   };
+
+  // Phones: "WhatsApp or WhatsApp Business?" first; computers: WhatsApp Web straight away
+  const openOrPick = () => (isAndroid() || isIos() ? setPicking(true) : open());
 
   const check = async (typed = code) => {
     const digits = typed.replace(/\D/g, "");
@@ -75,7 +82,7 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
         <ShieldCheck size={26} className="text-ocean shrink-0" aria-hidden /> Verify your number
       </h2>
       <p className="mb-6 text-[14px] text-navy/65 leading-relaxed">
-        We send your updates on WhatsApp, so we check it is your number.{everyTime ? " We ask for a new code for each booking." : " After that, this phone is remembered for 2 days."}
+        We send your updates on WhatsApp, so we check it is your number.{everyTime ? " We ask for a new code each time." : " After that, this phone is remembered for 2 days."}
       </p>
 
       <ol className="flex flex-col gap-5">
@@ -90,20 +97,22 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={() => open()}
+                onClick={() => openOrPick()}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-[11px] font-bold uppercase tracking-[2px] text-white transition-colors hover:bg-[#1ebe5b]"
               >
                 <MessageCircle size={16} aria-hidden /> {opened ? "Open WhatsApp again" : "Open WhatsApp"}
               </button>
-              {/* On a computer: scan it with the phone, WhatsApp opens there with GET OTP typed
-                  (on a phone a QR code can't be scanned by itself: the button does it) */}
-              <div className="hidden md:flex items-center gap-3">
+              {/* Scanned with the phone that has the WhatsApp (a computer, or another phone): WhatsApp
+                  opens there with GET OTP typed. On every screen, also phones */}
+              <div className="flex items-center gap-3">
                 <span className="text-[10px] font-bold uppercase tracking-[2px] text-navy/40">or</span>
-                <WhatsAppQr className="w-24 border border-navy/10 p-1" />
-                <span className="max-w-[7rem] text-[12px] leading-snug text-navy/60">Scan with your phone&apos;s camera</span>
+                <WhatsAppQr className="w-24 shrink-0 border border-navy/10 p-1" />
+                <span className="max-w-[8rem] text-[12px] leading-snug text-navy/60">Scan with the phone that has your WhatsApp</span>
               </div>
             </div>
             <WhatsAppChoice text={OTP_REQUEST_TEXT} onOpen={(app) => open(app)} className="mt-2" />
+            {/* Phones: which WhatsApp, before it opens (a phone may have both) */}
+            <WhatsAppPickerSheet show={picking} phone={phone} onPick={open} onClose={() => setPicking(false)} />
           </div>
         </li>
         <li className="flex gap-3">
@@ -138,7 +147,18 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
               </button>
             </div>
             {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-offer">{error}</p>}
-            <p className="mt-3 text-[12px] text-navy/50">Didn&rsquo;t get a code? Send {OTP_REQUEST_TEXT} again: we reply with a new one.</p>
+            {!done && (
+              <CodeTimerNote
+                timer={timer}
+                request={OTP_REQUEST_TEXT}
+                onResend={() => {
+                  setCode("");
+                  setError(null);
+                  openOrPick();
+                }}
+                className="mt-3"
+              />
+            )}
           </div>
         </li>
       </ol>

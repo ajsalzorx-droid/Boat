@@ -109,7 +109,7 @@ export default function DeliveryCheckout({
     autoFilled.current = true;
   };
 
-  // A number not yet proved on this device: the "verify your number" step, then the order goes
+  // Each order needs a new WhatsApp code: the "verify your number" step, then the order goes
   const [verifying, setVerifying] = useState(false);
 
   const send = async () => {
@@ -166,7 +166,7 @@ export default function DeliveryCheckout({
   }
 
   if (verifying) {
-    return <PhoneVerify phone={phone} onVerified={send} onBack={() => setVerifying(false)} />;
+    return <PhoneVerify phone={phone} onVerified={send} onBack={() => setVerifying(false)} everyTime />;
   }
 
   return (

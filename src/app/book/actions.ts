@@ -3,7 +3,7 @@
 import { after } from 'next/server'
 import { getDb, newId, toPlain, type IdDoc } from '@/lib/mongodb'
 import { sendBookingReceived } from '@/lib/whatsapp-api'
-import { canBookWith, giveBackBookingCode, spendBookingCode, VERIFY_FIRST } from '@/lib/phone-verify'
+import { giveBackFreshCode, hasFreshCode, spendFreshCode, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { getBusinessInfo } from '@/lib/seo-data'
 import { getTables, reserveTables } from '@/lib/tables-data'
@@ -63,7 +63,7 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
   // Only with a new WhatsApp code for this number, one code per booking (src/lib/phone-verify.ts):
   // the WhatsApp messages about the booking can only ever reach the person who booked
   const phoneDigits = whatsappDigits(input.phone.trim())
-  if (!(await canBookWith(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
+  if (!(await hasFreshCode(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
 
   const fish = input.type === 'fish'
   const table = fish ? null : joinTables(tableIds(input.table))
@@ -118,7 +118,7 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
 
     // Every check passed: the code is used up now, so a failed check above doesn't cost a new one
-    if (!(await spendBookingCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
+    if (!(await spendFreshCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
     codeUsed = true
     const id = newId()
     await db.collection<IdDoc>('bookings').insertOne({
@@ -160,7 +160,7 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
   } catch (e) {
     console.error('createBooking failed:', e)
     // Not saved after the code was used up: it still works for the next try
-    if (codeUsed) await giveBackBookingCode().catch(() => {})
+    if (codeUsed) await giveBackFreshCode().catch(() => {})
     return { ok: false, error: GENERIC_ERROR }
   }
   return { ok: true }
