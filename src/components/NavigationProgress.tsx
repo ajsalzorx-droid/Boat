@@ -10,20 +10,26 @@ import { GAME_EVENT } from "@/lib/play-game";
 // URL changes. It replaced a thin bar across the top. It never shows for new tabs, downloads,
 // files (photos, PDFs), same-page #anchor links, or links marked data-no-loader (ones whose click
 // opens something on the page instead of a new page, e.g. the cart drawer at a table).
-// Not on the staff areas (admin, SEO Studio, kitchen): their pages show skeleton placeholders.
-const STAFF = /^\/(admin|seo|kitchen)(\/|$)/;
+// In the admin dashboard it covers only the content area (the sidebar stays usable) until the new
+// admin page is in; that page's own shimmer placeholders then show while its lists load.
+// Not in the SEO Studio or the kitchen screen, nor on the admin login page.
+const STAFF = /^\/(seo|kitchen)(\/|$)/;
+const ADMIN = /^\/admin(\/|$)/;
+const LOGIN = /^\/admin\/login(\/|$)/;
 const FILE = /\.[a-z0-9]{2,5}$/i; // /menu.pdf, /images/x.webp: opened as a file, not a page
 
 export default function NavigationProgress() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [loading, setLoading] = useState(false);
+  // false, or where it shows: over the whole page, or over the admin content
+  const [loading, setLoading] = useState<false | "page" | "admin">(false);
 
   // Clicks on internal links start it (captured early, before the router handles them)
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      if (STAFF.test(window.location.pathname)) return;
+      const from = window.location.pathname;
+      if (STAFF.test(from) || LOGIN.test(from)) return;
       const a = (e.target as Element | null)?.closest?.("a");
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
       // Marked: data-no-loader never shows it; data-no-loader="at-table" not at a restaurant table
@@ -34,10 +40,11 @@ export default function NavigationProgress() {
         if (mark !== "at-table" || atTable) return;
       }
       const url = new URL(a.href, window.location.href);
-      if (url.origin !== window.location.origin || STAFF.test(url.pathname) || FILE.test(url.pathname)) return;
+      if (url.origin !== window.location.origin || STAFF.test(url.pathname) || LOGIN.test(url.pathname) || FILE.test(url.pathname)) return;
       // Same page, or only a #hash change: no navigation to wait for
-      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
-      setLoading(true);
+      if (url.pathname === from && url.search === window.location.search) return;
+      // Admin to admin: over the content only. Anything else (also "Back to Site"): the whole page
+      setLoading(ADMIN.test(from) && ADMIN.test(url.pathname) ? "admin" : "page");
     };
     // A Play link that opens the game right on this page (src/lib/play-game.ts) is no navigation;
     // the game shows its own loading screen while it downloads
@@ -66,5 +73,5 @@ export default function NavigationProgress() {
     return () => window.clearTimeout(t);
   }, [loading]);
 
-  return loading ? <PageLoader /> : null;
+  return loading ? <PageLoader place={loading} /> : null;
 }
