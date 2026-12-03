@@ -1,6 +1,6 @@
 'use server'
 
-import { checkOtp, issueOtp, noteCodeRequest, OTP_DIGITS } from '@/lib/game-otp'
+import { checkOtp, issueOtp, noteCodeRequest, OTP_DIGITS, otpTimeLeft } from '@/lib/game-otp'
 import { whatsappDigits } from '@/lib/bookings'
 import { rememberPhone, verifiedPhone } from '@/lib/phone-verify'
 import { clientIp, hit } from '@/lib/rate-limit'
@@ -44,6 +44,23 @@ export async function requestPhoneCode(phoneTyped: string): Promise<{ ok: boolea
   } catch (e) {
     console.error('requestPhoneCode failed:', e)
     return { ok: false }
+  }
+}
+
+const TIME_LEFT_PER_IP = 60 // checks per visitor per minute (the page asks every few seconds)
+
+// How long the code for this number still works, for the countdown on the "verify" step (the
+// page asks every few seconds while it waits). Says nothing about the code itself
+export type CodeTime = { left: number; sent: number } | null
+export async function codeTimeLeft(phoneTyped: string): Promise<CodeTime> {
+  const phone = whatsappDigits(String(phoneTyped ?? '').trim())
+  if (phone.length < 7 || phone.length > 15) return null
+  try {
+    if (await hit(`code-time-ip:${await clientIp()}`, TIME_LEFT_PER_IP, 60_000)) return null
+    return await otpTimeLeft(phone)
+  } catch (e) {
+    console.error('codeTimeLeft failed:', e)
+    return null
   }
 }
 

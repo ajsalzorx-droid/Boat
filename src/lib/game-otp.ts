@@ -19,10 +19,10 @@ export { OTP_REQUEST_TEXT } from '@/lib/game-claims'
 // "game_otp": one code per number, stored only as a hash, removed by MongoDB when it expires.
 
 export const OTP_DIGITS = 6
-export const OTP_VALID_MS = 5 * 60_000
+export const OTP_VALID_MS = 60_000 // a code works for 1 minute; the page counts it down and offers a new one
 export const OTP_MAX_TRIES = 5 // wrong codes before a new one must be asked for
-const OTP_PER_NUMBER = 3 // codes per number per OTP_WINDOW_MS
-const OTP_PER_NUMBER_DAY = 8
+const OTP_PER_NUMBER = 5 // codes per number per OTP_WINDOW_MS (codes last a minute, so a few resends are normal)
+const OTP_PER_NUMBER_DAY = 12
 const OTP_SITE = 300 // codes for the whole site per OTP_WINDOW_MS
 const OTP_WINDOW_MS = 15 * 60_000
 const DAY_MS = 24 * 60 * 60_000
@@ -94,12 +94,20 @@ export async function issueOtp(phone: string) {
 
 export type OtpCheck = { ok: true } | { ok: false; error: string }
 
+// Seconds the waiting code for this number still works (sent: when it was sent, so the page can
+// tell a new code from the old one), or null when there is none
+export async function otpTimeLeft(phone: string): Promise<{ left: number; sent: number } | null> {
+  const otp = await (await otpCodes()).findOne({ _id: phone }, { projection: { sent_at: 1, expires_at: 1 } })
+  if (!otp) return null
+  return { left: Math.max(0, Math.ceil((otp.expires_at.getTime() - Date.now()) / 1000)), sent: otp.sent_at.getTime() }
+}
+
 // The code typed in the game. Each try is counted before the check, so guessing stops after
 // OTP_MAX_TRIES; a right code works once
 export async function checkOtp(phone: string, typed: string): Promise<OtpCheck> {
   const col = await otpCodes()
   const otp = await col.findOneAndUpdate({ _id: phone, expires_at: { $gt: new Date() } }, { $inc: { tries: 1 } }, { returnDocument: 'after' })
-  if (!otp) return { ok: false, error: 'No code is waiting for this number, or it has expired. Send GET OTP to us on WhatsApp for a new one.' }
+  if (!otp) return { ok: false, error: 'Your code has expired (codes work for 1 minute). Send GET OTP to us on WhatsApp for a new one.' }
   if (otp.tries > OTP_MAX_TRIES) {
     await col.deleteOne({ _id: phone })
     return { ok: false, error: 'Too many wrong codes. Send GET OTP to us on WhatsApp for a new one.' }

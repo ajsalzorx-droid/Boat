@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { openWhatsApp, useDevice } from "@/lib/open-whatsapp";
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
+import { copyText } from "@/lib/copy-text";
 
 // Under an "Open WhatsApp" button, for a phone with both WhatsApp and WhatsApp Business: the
 // wrong one may open (the one without the number typed on our site, so no code comes).
@@ -66,23 +67,4 @@ export default function WhatsAppChoice({
   }
 
   return null;
-}
-
-// The clipboard; the old way where the browser has no clipboard API
-async function copyText(value: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = value;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  }
 }
