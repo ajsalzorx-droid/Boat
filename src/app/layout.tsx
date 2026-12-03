@@ -58,6 +58,8 @@ import { DeliveryProvider } from "@/context/DeliveryContext";
 import { getDeliveryApps } from "@/lib/delivery-data";
 import PreviewBadge from "@/components/PreviewBadge";
 import LiveSiteRefresh from "@/components/LiveSiteRefresh";
+import NavigationProgress from "@/components/NavigationProgress";
+import { Suspense } from "react";
 
 // Pages are kept ready on the server and rebuilt at most every 60 s (ISR). Saving in the admin or
 // Confirm & Publish in the SEO Studio rebuilds them straight away (updateTag), and purges the
@@ -89,6 +91,10 @@ export default async function RootLayout({
           <DeliveryProvider apps={deliveryApps}>
           <CartProvider>
             <SmoothScroll>
+              {/* The loading screen from the moment a link is tapped until the new page shows */}
+              <Suspense fallback={null}>
+                <NavigationProgress />
+              </Suspense>
               {children}
               <FloatingActions youtubeUrl={business.youtube || DEFAULT_BUSINESS.youtube} />
             </SmoothScroll>

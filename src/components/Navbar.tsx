@@ -154,6 +154,9 @@ function CartButton({ className = "" }: { className?: string }) {
         e.preventDefault();
         setIsCartOpen(true);
       }}
+      // At a table it opens the order drawer, not a page: no loading screen there. NavigationProgress
+      // checks "at a table" when it is tapped (the address isn't known while rendering on the server)
+      data-no-loader="at-table"
       aria-label={cartCount ? `Cart, ${cartCount} ${cartCount === 1 ? "dish" : "dishes"}` : "Cart"}
       className={`relative flex items-center justify-center text-white/80 hover:text-white transition-colors ${className}`}
     >
@@ -390,7 +393,9 @@ export default function Navbar() {
               <Link
                 href="/menu"
                 // On the menu page it stays there (keeping a table's ?table=): with dishes chosen it opens
-                // the table's order (at a table) or the cart page, else goes down to the dishes
+                // the table's order (at a table) or the cart page, else goes down to the dishes.
+                // There, no loading screen on the click (NavigationProgress); the cart page shows its own
+                data-no-loader={pathname === "/menu" || undefined}
                 onClick={(e) => {
                   if (pathname !== "/menu") return;
                   e.preventDefault();

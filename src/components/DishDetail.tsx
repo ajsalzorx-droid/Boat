@@ -105,7 +105,7 @@ function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; on
 
       {/* Photo */}
       <div className="relative aspect-[4/3] md:aspect-auto md:min-h-[480px] overflow-hidden bg-navy/5">
-        {item.image && <img src={item.image} alt={item.name} className="absolute inset-0 h-full w-full object-cover" />}
+        {item.image && <DishPhoto key={item.image} src={item.image} alt={item.name} />}
         {item.discount ? <span className={`${chip} absolute left-4 top-4 bg-offer text-white shadow-lg text-[11px]`}>{item.discount}% Off</span> : null}
       </div>
 
@@ -210,6 +210,28 @@ function DishBody({ item, onClose, cartHref, tableNumber }: { item: MenuItem; on
         {step === "added" && <AddedToCart item={item} onClose={onClose} />}
       </div>
     </motion.div>
+  );
+}
+
+// The dish's photo: a shimmer shows until it has loaded, then the photo fades in. A photo the
+// browser already has (complete on mount) shows at once. Keyed by src, so a new dish starts over.
+function DishPhoto({ src, alt }: { src: string; alt: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <>
+      {!loaded && <div aria-hidden className="shimmer absolute inset-0 bg-navy/10" />}
+      {/* eslint-disable-next-line @next/next/no-img-element -- Cloudinary photos, as before */}
+      <img
+        ref={(img) => {
+          if (img?.complete && img.naturalWidth) setLoaded(true);
+        }}
+        src={src}
+        alt={alt}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
+      />
+    </>
   );
 }
 

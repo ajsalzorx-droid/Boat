@@ -29,7 +29,12 @@ export function useLiveTables(initial: Table[]) {
         const res = await fetch('/api/tables', { cache: 'no-store', signal: mine.signal })
         if (!res.ok) return
         const data = (await res.json()) as { tables?: Table[] }
-        if (Array.isArray(data.tables)) setTables(data.tables)
+        // Only when something changed: a new but equal list would redraw the whole booking form
+        // every few seconds, and a tap at that moment felt slow
+        if (Array.isArray(data.tables)) {
+          const next = data.tables
+          setTables((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+        }
       } catch {
         // offline or aborted: keep what is on screen
       } finally {

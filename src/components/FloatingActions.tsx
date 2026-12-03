@@ -12,9 +12,14 @@ import dynamic from "next/dynamic";
 import { GAME_EVENT, REWARDS_HREF, setGameReady } from "@/lib/play-game";
 import CatFishGrab from "@/components/CatFishGrab";
 import GameInProgress from "@/components/catbo-race/GameInProgress";
+import PageLoader from "@/components/PageLoader";
 
 // Catbo Racing, opened from the peeking cat: its code and pictures load only when it is opened
-const CatboRace = dynamic(() => import("@/components/catbo-race/CatboRace"), { ssr: false });
+// While that code downloads, the loading screen shows (the first open on a slow phone took a while)
+const CatboRace = dynamic(() => import("@/components/catbo-race/CatboRace"), {
+  ssr: false,
+  loading: () => <PageLoader label="Loading the game" />,
+});
 
 // MenuIcon-02 split in two layers: the plate (circle, fork, knife) and the fish Catbo steals
 const FISH_SRC = cdn("/MenuIcon-fish.webp");

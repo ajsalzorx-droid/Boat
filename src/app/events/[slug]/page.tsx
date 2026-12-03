@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Images, PlayCircle } from "lucide-
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import EventGallery from "@/components/EventGallery";
+import EventVideos from "@/components/EventVideos";
 import { paragraphsOf } from "@/lib/blog";
 import { coverAlt, eventDateText, eventPath, eventTitle, photoAlt, videoPlayUrl, videoPoster, videoTitle, type SiteEvent } from "@/lib/events";
 import { findEvent, getEvents } from "@/lib/events-data";
@@ -204,39 +205,7 @@ export default async function EventPage({ params }: Props) {
             <h2 id="videos-title" className="mb-7 font-playfair text-3xl font-bold text-navy md:mb-10 md:text-4xl">
               {e.videos.length === 1 ? "Video" : "Videos"}
             </h2>
-            <ul className={`grid gap-6 ${e.videos.length > 1 ? "md:grid-cols-2" : "max-w-4xl"}`}>
-              {e.videos.map((v, i) => (
-                <li key={`${v.src}-${i}`}>
-                  <figure>
-                    <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy shadow-lg">
-                      {v.kind === "upload" ? (
-                        // Cloudinary's MP4 (plays everywhere), loaded only when played
-                        <video
-                          src={videoPlayUrl(v)}
-                          poster={videoPoster(v)}
-                          controls
-                          playsInline
-                          preload="none"
-                          aria-label={videoTitle(e, v, i)}
-                          className="h-full w-full object-contain"
-                        />
-                      ) : (
-                        <iframe
-                          src={videoPlayUrl(v)}
-                          title={videoTitle(e, v, i)}
-                          loading="lazy"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allowFullScreen
-                          className="absolute inset-0 h-full w-full border-0"
-                        />
-                      )}
-                    </div>
-                    {v.title && <figcaption className="mt-3 text-[15px] text-navy/75">{v.title}</figcaption>}
-                  </figure>
-                </li>
-              ))}
-            </ul>
+            <EventVideos videos={e.videos} titles={e.videos.map((v, i) => videoTitle(e, v, i))} eventTitle={e.title} />
           </section>
         )}
 
