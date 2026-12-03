@@ -187,7 +187,7 @@ export default function BookingForm({
     [chosenTable, set],
   );
 
-  // A number not yet proved on this device: the "verify your number" step, then the booking goes
+  // Each booking needs a new WhatsApp code: the "verify your number" step, then the booking goes
   const [verifying, setVerifying] = useState(false);
 
   const submit = async (e?: React.FormEvent) => {
@@ -305,7 +305,7 @@ export default function BookingForm({
                   </motion.div>
                 ) : verifying ? (
                   <motion.div key="verify" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <PhoneVerify phone={fullNumber(country, form.phone)} onVerified={() => submit()} onBack={() => setVerifying(false)} />
+                    <PhoneVerify phone={fullNumber(country, form.phone)} onVerified={() => submit()} onBack={() => setVerifying(false)} everyTime />
                   </motion.div>
                 ) : (
                   <motion.form key={type} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} onSubmit={submit} noValidate className="flex flex-col gap-4">
