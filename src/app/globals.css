@@ -375,6 +375,34 @@ html::-webkit-scrollbar-button {
   .shimmer { animation: none; background-image: none; }
 }
 
+/* Phones and tablets (touch, no mouse): no frosted-glass blur. Blurring what is behind a bar or
+   popup on every scroll frame is heavy for a phone's GPU and made the site lag. The backgrounds
+   behind the blur are mostly 60-95% solid, so they look nearly the same without it. Same test as
+   the smooth scroll (src/components/SmoothScroll.tsx). */
+@media (hover: none) and (pointer: coarse) {
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* The "..." after the page loader's text (src/components/PageLoader.tsx) */
+.loader-dots::after {
+  content: "";
+  animation: loader-dots 1.2s steps(4, end) infinite;
+}
+@keyframes loader-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader-dots::after { animation: none; content: "..."; }
+}
+
 /* The menu's category tabs (src/components/TabScroller.tsx): phones and tablets scroll them by
    swipe with a thin quiet bar; from 1024px the bar goes and arrow buttons move them */
 .tab-scroll { padding-bottom: 6px; }

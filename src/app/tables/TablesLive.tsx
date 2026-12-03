@@ -1,12 +1,24 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { Users } from "lucide-react";
 import { TABLE_AREAS, TABLE_STATUSES, type Table, type TableStatus } from "@/lib/bookings";
 import { useLiveTables } from "@/lib/use-live-tables";
 
 // Our Tables, live: starts with the tables the page was built with, then checks every few seconds
 // (src/lib/use-live-tables.ts), so a status changed in Admin -> Tables shows here within seconds.
+
+// Shown over a table while its booking form is opening (the tap, then the page loads)
+function OpeningOverlay() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-white/80 backdrop-blur-[1px]">
+      <span className="h-6 w-6 animate-spin rounded-full border-2 border-navy/20 border-t-navy" aria-hidden />
+      <span className="text-[10px] font-bold uppercase tracking-[1.5px] text-navy/70">Opening…</span>
+    </span>
+  );
+}
 
 const STATUS_STYLE: Record<TableStatus, { card: string; dot: string }> = {
   available: { card: "border-green-200 bg-white", dot: "bg-green-500" },
@@ -78,9 +90,11 @@ export default function TablesLive({ initial }: { initial: Table[] }) {
                             <Link
                               href={`/book?table=${encodeURIComponent(t.id)}`}
                               aria-label={`Book ${a.label} table ${t.number}${t.seats ? `, ${t.seats} seats` : ""}`}
-                              className={`${box} text-navy no-underline transition-all hover:-translate-y-0.5 hover:border-navy hover:shadow-md focus-visible:outline-2 focus-visible:outline-navy`}
+                              prefetch={false}
+                              className={`${box} relative text-navy no-underline transition-all hover:-translate-y-0.5 hover:border-navy hover:shadow-md focus-visible:outline-2 focus-visible:outline-navy`}
                             >
                               {inner}
+                              <OpeningOverlay />
                             </Link>
                           ) : (
                             <div className={`${box} cursor-not-allowed`} aria-label={`${a.label} table ${t.number}: ${status.label.toLowerCase()}`}>

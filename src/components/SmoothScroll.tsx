@@ -8,6 +8,9 @@ import Lenis from "lenis";
 // is undone when Lenis is still gliding after a wheel or touch scroll: scroll with scrollPageTo
 let activeLenis: Lenis | null = null;
 
+// A touch screen with no mouse: phones and tablets (the same test as the no-blur rule in globals.css)
+const TOUCH_ONLY = "(hover: none) and (pointer: coarse)";
+
 export function scrollPageTo(top: number) {
   if (activeLenis) activeLenis.scrollTo(top, { duration: 1, force: true });
   else window.scrollTo({ top, behavior: "smooth" });
@@ -25,6 +28,10 @@ export default function SmoothScroll({ children }: SmoothScrollProps) {
 
   useEffect(() => {
     if (disabled) return;
+    // Phones and tablets (touch, no mouse): the phone's own scrolling is already smooth, and Lenis
+    // only cost CPU on every frame there (taps felt slower). Plain scrolling; scrollPageTo falls
+    // back to window.scrollTo, and Next.js opens each new page at the top by itself.
+    if (window.matchMedia(TOUCH_ONLY).matches) return;
 
     const lenis = new Lenis({
       duration: 1.2,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { choiceKey, savedChoices } from "@/lib/dish-options";
@@ -27,8 +27,6 @@ import {
   slotLabel,
   visitDate,
   tableLabel,
-  TABLE_AREAS,
-  tableStatusLabel,
   joinTables,
   MAX_TABLES_PER_BOOKING,
   seatsOf,
@@ -40,6 +38,7 @@ import {
 } from "@/lib/bookings";
 import { createBooking, takenTables } from "./actions";
 import PreorderPicker, { type PreorderDish } from "./PreorderPicker";
+import TablePicker from "./TablePicker";
 import PhoneVerify from "@/components/PhoneVerify";
 import Toaster, { toast } from "@/app/admin/Toaster";
 
@@ -72,6 +71,11 @@ const EMPTY: Omit<BookingInput, "type"> = {
 
 // How long the form has been open (the server refuses forms sent instantly: a bot)
 const msSince = (start: number) => Date.now() - start;
+
+// The navbar and the pre-order list redraw only when their own data changes, not on every tap
+// or key press in the form (on a slow phone that made choosing a table lag)
+const QuietNavbar = memo(Navbar);
+const QuietPreorderPicker = memo(PreorderPicker);
 
 const inputClass =
   "w-full border border-navy/20 rounded-lg px-3.5 py-2.5 text-[14px] text-navy bg-white placeholder:text-navy/30 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none transition";
@@ -147,7 +151,8 @@ export default function BookingForm({
 
   const today = now === null ? "" : dubaiNow(now).date;
   const slots = now === null || !form.date ? [] : timeSlots(hours.opens, hours.closes, form.date, now);
-  const set = (patch: Partial<typeof EMPTY>) => setForm((f) => ({ ...f, ...patch }));
+  const set = useCallback((patch: Partial<typeof EMPTY>) => setForm((f) => ({ ...f, ...patch })), []);
+  const setItems = useCallback((items: BookingInput["items"]) => set({ items }), [set]);
 
   // Tables already booked near the chosen date and time (asked of the server when they change).
   // A chosen table that is taken, or too small for the group, stops counting as chosen
@@ -171,11 +176,16 @@ export default function BookingForm({
   const chosenIds = tableIds(form.table).filter((id) => freeTables.some((t) => t.id === id));
   const chosenTable = joinTables(chosenIds);
   const chosenSeats = seatsOf(freeTables.filter((t) => chosenIds.includes(t.id)));
-  const toggleTable = (id: string) => {
-    if (chosenIds.includes(id)) return set({ table: joinTables(chosenIds.filter((x) => x !== id)) });
-    if (chosenIds.length >= MAX_TABLES_PER_BOOKING) return toast(`You can choose up to ${MAX_TABLES_PER_BOOKING} tables. For a bigger party please call us.`, "error");
-    set({ table: joinTables([...chosenIds, id]) });
-  };
+  // Kept the same between redraws while the choice is the same (TablePicker is memoised)
+  const toggleTable = useCallback(
+    (id: string) => {
+      const ids = tableIds(chosenTable);
+      if (ids.includes(id)) return set({ table: joinTables(ids.filter((x) => x !== id)) });
+      if (ids.length >= MAX_TABLES_PER_BOOKING) return toast(`You can choose up to ${MAX_TABLES_PER_BOOKING} tables. For a bigger party please call us.`, "error");
+      set({ table: joinTables([...ids, id]) });
+    },
+    [chosenTable, set],
+  );
 
   // A number not yet proved on this device: the "verify your number" step, then the booking goes
   const [verifying, setVerifying] = useState(false);
@@ -222,7 +232,7 @@ export default function BookingForm({
 
   return (
     <>
-      <Navbar />
+      <QuietNavbar />
       <Toaster />
       {/* Only the form: the card fills the screen under the fixed navbar (92px phone, 137px from md)
           and its fields scroll inside it, with the tabs staying on top */}
@@ -376,48 +386,7 @@ export default function BookingForm({
                         ) : (
                           <>
                             <div role="group" aria-label="Table" className="flex flex-col gap-3">
-                              {/* Every table shows, by area, with its seats. Tap to add a table, tap again to
-                                  take it off: a big group can take several. One reserved, occupied or not
-                                  available (Admin -> Tables), or already booked at this time, is greyed out;
-                                  tapping it says why */}
-                              {TABLE_AREAS.filter(({ area }) => tables.some((t) => t.area === area)).map(({ area, label }) => (
-                                <div key={area}>
-                                  <p className="text-[11px] font-bold uppercase tracking-[2px] text-navy/60 mb-1.5">{label}</p>
-                                  <div className="grid grid-cols-6 min-[420px]:grid-cols-8 sm:grid-cols-10 gap-1.5">
-                                    {tables.filter((t) => t.area === area).map((t) => {
-                                      const closed = t.status !== "available";
-                                      const booked = taken!.ids.includes(t.id);
-                                      const off = closed || booked;
-                                      const picked = chosenIds.includes(t.id);
-                                      return (
-                                        <button
-                                          key={t.id}
-                                          type="button"
-                                          aria-pressed={picked}
-                                          aria-disabled={off}
-                                          aria-label={`${tableLabel(t.id)}${t.seats ? `, ${t.seats} seats` : ""}${closed ? `, ${tableStatusLabel(t.status).toLowerCase()}` : booked ? ", booked" : ""}`}
-                                          title={`${tableLabel(t.id)}${t.seats ? ` · ${t.seats} seats` : ""}${closed ? ` · ${tableStatusLabel(t.status)}` : ""}`}
-                                          onClick={() => {
-                                            if (closed) return toast(`${tableLabel(t.id)} is ${tableStatusLabel(t.status).toLowerCase()} right now. Please choose another table.`, "error");
-                                            if (booked) return toast(`${tableLabel(t.id)} is already booked at ${formatTime(form.time)}. Please choose another table or time.`, "error");
-                                            toggleTable(t.id);
-                                          }}
-                                          className={`flex h-11 flex-col items-center justify-center rounded-lg border text-[13px] font-semibold leading-none transition-colors ${
-                                            picked
-                                              ? "bg-navy text-white border-navy"
-                                              : off
-                                                ? "bg-gray-50 text-navy/30 border-navy/10 cursor-not-allowed line-through"
-                                                : "bg-white text-navy border-navy/20 hover:border-navy"
-                                          }`}
-                                        >
-                                          <span>{t.number}</span>
-                                          {t.seats ? <span className="mt-0.5 text-[9px] font-normal opacity-70">{t.seats}p</span> : null}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              ))}
+                              <TablePicker tables={tables} takenIds={taken!.ids} chosen={chosenTable} time={form.time} onToggle={toggleTable} />
                               {chosenIds.length > 0 && (
                                 <p className="text-[12px] text-navy/70">
                                   Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b>
@@ -471,7 +440,7 @@ export default function BookingForm({
                       </div>
                     )}
 
-                    <PreorderPicker dishes={dishes} value={form.items} onChange={(items) => set({ items })} />
+                    <QuietPreorderPicker dishes={dishes} value={form.items} onChange={setItems} />
 
                     {error && (
                       <p role="alert" className="text-[13px] text-offer bg-offer/5 border border-offer/20 rounded-lg px-4 py-3">{error}</p>
