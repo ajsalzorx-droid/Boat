@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { deleteDelivery, deliveryToKitchen, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
-import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason } from "../client-helpers";
+import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import LocationMap, { pinOf } from "../LocationMap";
 import { RESTAURANT_PIN } from "@/lib/address-lookup";
 import { toast } from "../Toaster";
@@ -181,7 +181,9 @@ export default function AdminDeliveriesPage() {
   const remove = async (d: DeliveryRow) => {
     const ok = await confirmDialog({ title: "Delete this delivery?", text: `The delivery for ${d.name} will be deleted. This cannot be undone.`, confirmText: "Yes, delete", danger: true });
     if (!ok) return;
-    if (actionFailed(await deleteDelivery(d.id))) return;
+    // Gone at once; back if refused
+    f.mutate((data) => ({ ...data, deliveries: data.deliveries.filter((x) => x.id !== d.id), total: Math.max(0, data.total - 1) }));
+    if (actionFailed(await saved(deleteDelivery(d.id)))) return load();
     toast("Delivery deleted");
     load();
   };

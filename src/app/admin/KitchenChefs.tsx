@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { ChefHat, Pencil, Plus, Trash2, X } from "lucide-react";
 import { addChef, removeChef, renameChef } from "./actions";
-import { actionFailed, confirmDialog } from "./client-helpers";
+import { actionFailed, confirmDialog, saved } from "./client-helpers";
 import { toast } from "./Toaster";
 import { CHEF_NAME_MAX, type Chef } from "@/lib/kitchen";
 import { SkeletonList } from "./Skeleton";
 import SearchBox from "./SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
+import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
 
 // Admin -> Chefs: the chefs the kitchen screen lists on "Start processing" (the one who picks their
 // name takes the order; no other chef can). "Add Chef" and Edit open a form; Delete asks first. A
@@ -29,18 +29,27 @@ export default function KitchenChefs() {
     if (!form) return;
     const name = form.name.trim();
     if (!name) return;
+    // Shown at once; the server saves it meanwhile. Refused: the list goes back and the form
+    // opens again as it was.
+    const typed = form;
     setSaving(true);
-    const res = form.id ? await renameChef(form.id, name) : await addChef(name);
-    setSaving(false);
-    if (actionFailed(res)) return;
-    toast(form.id ? `Saved: ${name}` : `${name} added`);
     setForm(null);
+    f.mutate((list) => (typed.id ? list.map((c) => (c.id === typed.id ? { ...c, name } : c)) : [...list, { id: pendingId(), name } as Chef]));
+    const res = typed.id ? await saved(renameChef(typed.id, name)) : await saved(addChef(name));
+    setSaving(false);
+    if (actionFailed(res)) {
+      f.reload();
+      setForm(typed);
+      return;
+    }
+    toast(typed.id ? `Saved: ${name}` : `${name} added`);
     f.reload();
   };
 
   const remove = async (chef: Chef) => {
     if (!(await confirmDialog({ title: `Delete ${chef.name}?`, text: "They won't be listed on the kitchen screen any more. Orders they already took keep their name.", confirmText: "Delete", danger: true }))) return;
-    if (actionFailed(await removeChef(chef.id))) return;
+    f.mutate((list) => list.filter((c) => c.id !== chef.id)); // gone at once; back if refused
+    if (actionFailed(await saved(removeChef(chef.id)))) return f.reload();
     toast(`${chef.name} deleted`);
     f.reload();
   };
@@ -95,7 +104,7 @@ export default function KitchenChefs() {
             </li>
           ) : (
             chefs.map((chef) => (
-              <li key={chef.id} className="flex items-center justify-between gap-3 px-4 md:px-5 py-3">
+              <li key={chef.id} className={`flex items-center justify-between gap-3 px-4 md:px-5 py-3 ${isPending(chef.id) ? PENDING_ROW : ""}`}>
                 <span className="flex min-w-0 items-center gap-2.5 font-semibold text-navy">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ocean/15 text-navy"><ChefHat size={16} aria-hidden /></span>
                   <span className="truncate">{chef.name}</span>

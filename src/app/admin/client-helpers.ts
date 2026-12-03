@@ -156,6 +156,16 @@ export async function cancelWithReason({ title, text, confirmText = "Yes, cancel
   return result.isConfirmed ? String(result.value ?? "") : null;
 }
 
+// An admin action whose change is already on screen (shown before the server answers): a lost
+// connection (the call throws) comes back as a failure too, so the screen is put back as it was
+export async function saved<R extends ActionResult<unknown>>(call: Promise<R>): Promise<R | { ok: false; error: string; status?: number }> {
+  try {
+    return await call;
+  } catch {
+    return { ok: false, error: "Could not save: check the connection and try again." };
+  }
+}
+
 // Shows the error from an admin action (as a toast). Returns true if the action failed.
 // 401 = token missing/expired -> back to login (after a moment, so the message can be read).
 export function actionFailed(res: ActionResult<unknown>): boolean {

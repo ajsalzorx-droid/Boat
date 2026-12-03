@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChefHat, Eye, EyeOff, KeyRound, Plus, Trash2, X } from "lucide-react";
 import { listKitchenAccounts, removeKitchenAccount, saveKitchenAccount, type KitchenAccount } from "../actions";
-import { actionFailed, confirmDialog } from "../client-helpers";
+import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { dubaiDateTime } from "@/lib/deliveries";
 
@@ -49,7 +49,9 @@ export default function KitchenLoginsPage() {
       confirmText: "Yes, remove",
       danger: true,
     });
-    if (!ok || actionFailed(await removeKitchenAccount(a.email))) return;
+    if (!ok) return;
+    setAccounts((list) => list?.filter((x) => x.email !== a.email) ?? list); // gone at once; back if refused
+    if (actionFailed(await saved(removeKitchenAccount(a.email)))) return load();
     toast("Kitchen login removed");
     load();
   };

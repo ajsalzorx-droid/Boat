@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { saveMenuItem, deleteMenuItem, listMenuCategories, type MenuItemRow } from "../actions";
-import { actionFailed, confirmDialog, uploadAdminImage } from "../client-helpers";
+import { actionFailed, confirmDialog, uploadAdminImage, saved } from "../client-helpers";
 import { Plus, Edit, Trash2, X, Upload } from "lucide-react";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { toast } from "../Toaster";
-import { useAdminList } from "../use-admin-list";
+import { isPending, pendingId, PENDING_ROW, useAdminList } from "../use-admin-list";
 import { hasSpiceChoice } from "@/lib/dish-options";
 import { SkeletonRows } from "../Skeleton";
 
@@ -47,7 +47,7 @@ export default function AdminMenuPage() {
 
   // Server-side pages + debounced, abortable search (GET /api/admin/menu-items)
   const list = useAdminList<MenuItemRow>("/api/admin/menu-items", PAGE_SIZE);
-  const { items, total: totalCount, page, loading, busy, goToPage, reload } = list;
+  const { items, total: totalCount, page, loading, busy, goToPage, reload, change } = list;
 
   const handleOpenModal = (item: any = null) => {
     loadCategories(); // pick up categories added in another tab
@@ -109,20 +109,23 @@ export default function AdminMenuPage() {
       spice_choice: formData.spice_choice
     };
 
-    // Token is verified on the server before the item is saved
-    const res = await saveMenuItem(editingId, payload);
-    if (actionFailed(res)) return;
+    // Shown at once (newest first, so a new dish goes on top of page 1); the server saves it
+    // meanwhile. Refused: the list goes back and the form opens again as it was.
+    const id = editingId;
+    setIsModalOpen(false);
+    if (id) change((rows) => rows.map((r) => (r.id === id ? { ...r, ...payload } : r)));
+    else if (page === 0) change((rows) => [{ ...payload, id: pendingId(), is_active: true, created_at: new Date().toISOString() }, ...rows]);
 
-    toast(editingId ? `"${payload.name}" updated` : `"${payload.name}" added to the menu`);
-    if (editingId) {
-      setIsModalOpen(false);
+    // Token is verified on the server before the item is saved
+    const res = await saved(saveMenuItem(id, payload));
+    if (actionFailed(res)) {
       reload();
-    } else {
-      setIsModalOpen(false);
-      // Newest items are listed first, so show page 1
-      if (page === 0) reload();
-      else goToPage(0);
+      setIsModalOpen(true);
+      return;
     }
+    toast(id ? `"${payload.name}" updated` : `"${payload.name}" added to the menu`);
+    if (!id && page !== 0) goToPage(0);
+    else reload();
   };
 
   const handleDelete = async (id: string) => {
@@ -134,10 +137,12 @@ export default function AdminMenuPage() {
       danger: true,
     });
     if (ok) {
-      if (actionFailed(await deleteMenuItem(id))) return;
+      change((rows) => rows.filter((r) => r.id !== id)); // gone at once; back if refused
+      const lastOnPage = items.length === 1 && page > 0;
+      if (actionFailed(await saved(deleteMenuItem(id)))) return reload();
       toast("Menu item deleted");
       // Deleting the last item on a page: step back a page
-      if (items.length === 1 && page > 0) goToPage(page - 1);
+      if (lastOnPage) goToPage(page - 1);
       else reload();
     }
   };
@@ -202,7 +207,7 @@ export default function AdminMenuPage() {
               </tr>
             ) : (
               items.map((item) => (
-                <tr key={item.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                <tr key={item.id} className={`border-b border-gray-50 hover:bg-gray-50/50 transition-colors ${isPending(item.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     {item.image_url ? (
                       <img src={item.image_url} alt={item.name} className="w-10 h-10 object-cover rounded shadow-sm" />

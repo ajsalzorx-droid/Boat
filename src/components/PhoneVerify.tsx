@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Check, MessageCircle, ShieldCheck } from "lucide-react";
 import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
-import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
+import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
+import { openWhatsApp } from "@/lib/open-whatsapp";
+import WhatsAppChoice from "./WhatsAppChoice";
 import { devPhoneCode, requestPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
 import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 
@@ -14,23 +16,6 @@ import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 // this device for 2 days (src/lib/phone-verify.ts) and onVerified sends the order or booking.
 
 const CODE_DIGITS = 6;
-
-// WhatsApp with GET OTP typed, the way that works on each device (as in the game)
-function openWhatsApp() {
-  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  if (ios) {
-    window.location.href = whatsappApp(OTP_REQUEST_TEXT);
-    return;
-  }
-  if (/Android/i.test(navigator.userAgent)) {
-    window.location.href = whatsappAndroid(OTP_REQUEST_TEXT);
-    return;
-  }
-  const url = whatsapp(OTP_REQUEST_TEXT);
-  const tab = window.open(url, "_blank");
-  if (tab) tab.opener = null;
-  else window.location.href = url;
-}
 
 export default function PhoneVerify({ phone, onVerified, onBack }: { phone: string; onVerified: () => void | Promise<void>; onBack: () => void }) {
   const [opened, setOpened] = useState(false);
@@ -50,9 +35,10 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
     requestPhoneCode(phone).catch(() => {});
   }, [phone]);
 
-  const open = () => {
+  // app: WhatsApp or WhatsApp Business for sure (Android, WhatsAppChoice); left out, the phone's choice
+  const open = (app?: WhatsAppApp) => {
     requestPhoneCode(phone).catch(() => {});
-    openWhatsApp();
+    openWhatsApp(OTP_REQUEST_TEXT, app);
     setOpened(true);
     devPhoneCode(phone).catch(() => {}); // on a developer's computer only: the code shows in the terminal
   };
@@ -98,10 +84,12 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
             <p className="text-[14px] text-navy">
               Send <b>{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{phone}</b>.
             </p>
+            {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
+            <p className="mt-1 text-[12px] leading-snug text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</p>
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={open}
+                onClick={() => open()}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-[11px] font-bold uppercase tracking-[2px] text-white transition-colors hover:bg-[#1ebe5b]"
               >
                 <MessageCircle size={16} aria-hidden /> {opened ? "Open WhatsApp again" : "Open WhatsApp"}
@@ -114,6 +102,7 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
                 <span className="max-w-[7rem] text-[12px] leading-snug text-navy/60">Scan with your phone&apos;s camera</span>
               </div>
             </div>
+            <WhatsAppChoice text={OTP_REQUEST_TEXT} onOpen={(app) => open(app)} className="mt-2" />
           </div>
         </li>
         <li className="flex gap-3">

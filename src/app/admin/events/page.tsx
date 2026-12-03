@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { deleteEvent, saveEvent, setEventActive } from "../actions";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { actionFailed, confirmDialog, uploadAdminImage, uploadAdminVideo } from "../client-helpers";
+import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { actionFailed, confirmDialog, uploadAdminImage, uploadAdminVideo, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, Film, ImagePlus, Link2, Plus, Trash2, Upload, X } from "lucide-react";
 import { slugify } from "@/lib/blog";
@@ -49,6 +49,8 @@ export default function AdminEventsPage() {
 
   // Refetch after add/edit/delete
   const reload = f.reload;
+  // Change the events on screen at once, before the server answers (a reload follows)
+  const changeEvents = f.mutate;
 
   const openModal = (event: SiteEvent | null = null) => {
     if (event) {
@@ -151,12 +153,22 @@ export default function AdminEventsPage() {
       toast("Add a cover photo.", "error");
       return;
     }
+    // Shown at once; the server saves it meanwhile. Refused: the list goes back and the form
+    // opens again as it was.
+    const id = editingId;
+    const input = { ...form, slug: form.slug.replace(/^-+|-+$/g, "") };
     setSaving(true);
-    const res = await saveEvent(editingId, { ...form, slug: form.slug.replace(/^-+|-+$/g, "") });
-    setSaving(false);
-    if (actionFailed(res)) return;
-    toast(editingId ? `"${form.title}" updated` : `"${form.title}" added`);
     setIsModalOpen(false);
+    if (id) changeEvents((list) => list.map((ev) => (ev.id === id ? ({ ...ev, ...input } as SiteEvent) : ev)));
+    else changeEvents((list) => [{ ...input, id: pendingId(), is_active: true } as unknown as SiteEvent, ...list]);
+    const res = await saved(saveEvent(id, input));
+    setSaving(false);
+    if (actionFailed(res)) {
+      reload();
+      setIsModalOpen(true);
+      return;
+    }
+    toast(id ? `"${form.title}" updated` : `"${form.title}" added`);
     reload();
   };
 
@@ -167,13 +179,16 @@ export default function AdminEventsPage() {
       confirmText: "Yes, delete",
       danger: true,
     });
-    if (!ok || actionFailed(await deleteEvent(event.id))) return;
+    if (!ok) return;
+    changeEvents((list) => list.filter((ev) => ev.id !== event.id)); // gone at once; back if refused
+    if (actionFailed(await saved(deleteEvent(event.id)))) return reload();
     toast("Event deleted");
     reload();
   };
 
   const toggleActive = async (event: SiteEvent) => {
-    if (actionFailed(await setEventActive(event.id, !event.is_active))) return;
+    changeEvents((list) => list.map((ev) => (ev.id === event.id ? { ...ev, is_active: !event.is_active } : ev))); // at once
+    if (actionFailed(await saved(setEventActive(event.id, !event.is_active)))) return reload();
     toast(event.is_active ? "Event hidden" : "Event is on the website");
     reload();
   };
@@ -228,7 +243,7 @@ export default function AdminEventsPage() {
               <tr><td colSpan={5} className="p-8 text-center text-gray-400">{s.query ? `No events match “${s.query}”.` : "No events yet. Add one!"}</td></tr>
             ) : (
               events.map((event) => (
-                <tr key={event.id} className={`border-b border-gray-50 transition-colors ${!event.is_active ? "bg-gray-50/50 opacity-60" : "hover:bg-gray-50/50"}`}>
+                <tr key={event.id} className={`border-b border-gray-50 transition-colors ${!event.is_active ? "bg-gray-50/50 opacity-60" : "hover:bg-gray-50/50"} ${isPending(event.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     <div className="flex items-center gap-3">
                       {/* eslint-disable-next-line @next/next/no-img-element */}

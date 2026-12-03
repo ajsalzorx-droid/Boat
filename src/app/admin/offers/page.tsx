@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { saveOffer, deleteOffer, setOfferActive, type OfferInput } from "../actions";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { actionFailed, confirmDialog, messageDialog, uploadAdminImage } from "../client-helpers";
+import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { actionFailed, confirmDialog, messageDialog, uploadAdminImage, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { Plus, Edit, Trash2, X, AlertCircle, Search, Upload, Monitor, Smartphone } from "lucide-react";
 import { MAX_OFFER_PERCENT, offerStatus, toDubaiDay, type Offer, type OfferScope } from "@/lib/offers";
@@ -71,6 +71,8 @@ export default function AdminOffersPage() {
 
   // Refetch after add/edit/delete
   const fetchOffers = f.reload;
+  // Change the offers on screen at once, before the server answers (a reload follows)
+  const changeOffers = (fn: (list: Offer[]) => Offer[]) => f.mutate((d) => ({ ...d, offers: fn(d.offers) }));
 
   const handleOpenModal = (offer: Offer | null = null) => {
     if (offer) {
@@ -134,18 +136,27 @@ export default function AdminOffersPage() {
 
     const payload: OfferInput = { ...formData, percent: Number(formData.percent) };
 
+    // Shown at once; the server saves it meanwhile. Refused: the list goes back and the form
+    // opens again as it was.
+    const id = editingId;
+    setIsModalOpen(false);
+    if (id) changeOffers((list) => list.map((o) => (o.id === id ? ({ ...o, ...payload } as Offer) : o)));
+    else changeOffers((list) => [{ ...payload, id: pendingId(), is_active: true } as unknown as Offer, ...list]);
+
     // Token is verified on the server before the offer is saved
-    const res = await saveOffer(editingId, payload);
-    if (actionFailed(res)) return;
+    const res = await saved(saveOffer(id, payload));
+    if (actionFailed(res)) {
+      fetchOffers();
+      setIsModalOpen(true);
+      return;
+    }
 
     const sent = res.ok ? res.data?.whatsapp : null;
-    const saved = editingId ? `"${payload.title}" updated` : `"${payload.title}" added`;
-    if (sent?.status === "sent") toast(`${saved}. WhatsApp banner accepted for ${sent.accepted} customers${sent.rejected ? ` (${sent.rejected} rejected)` : ""}.`);
-    else if (sent?.status === "skipped") toast(`${saved}. WhatsApp banner not sent: ${sent.reason}`);
-    else if (sent?.status === "failed") toast(`${saved}, but the WhatsApp banner failed: ${sent.error}`, "error");
-    else toast(saved);
-
-    setIsModalOpen(false);
+    const done = id ? `"${payload.title}" updated` : `"${payload.title}" added`;
+    if (sent?.status === "sent") toast(`${done}. WhatsApp banner accepted for ${sent.accepted} customers${sent.rejected ? ` (${sent.rejected} rejected)` : ""}.`);
+    else if (sent?.status === "skipped") toast(`${done}. WhatsApp banner not sent: ${sent.reason}`);
+    else if (sent?.status === "failed") toast(`${done}, but the WhatsApp banner failed: ${sent.error}`, "error");
+    else toast(done);
     fetchOffers();
   };
 
@@ -158,14 +169,16 @@ export default function AdminOffersPage() {
       danger: true,
     });
     if (ok) {
-      if (actionFailed(await deleteOffer(id))) return;
+      changeOffers((list) => list.filter((o) => o.id !== id)); // gone at once; back if refused
+      if (actionFailed(await saved(deleteOffer(id)))) return fetchOffers();
       toast("Offer deleted");
       fetchOffers();
     }
   };
 
   const toggleActive = async (id: string, isActive: boolean) => {
-    if (actionFailed(await setOfferActive(id, !isActive))) return;
+    changeOffers((list) => list.map((o) => (o.id === id ? { ...o, is_active: !isActive } : o))); // at once
+    if (actionFailed(await saved(setOfferActive(id, !isActive)))) return fetchOffers();
     toast(isActive ? "Offer turned off" : "Offer turned on");
     fetchOffers();
   };
@@ -257,7 +270,7 @@ export default function AdminOffersPage() {
               offers.map((offer) => {
                 const status = STATUS_STYLE[offerStatus(offer)];
                 return (
-                  <tr key={offer.id} className={`border-b border-gray-50 transition-colors ${!offer.is_active ? 'bg-gray-50/50 opacity-60' : 'hover:bg-gray-50/50'}`}>
+                  <tr key={offer.id} className={`border-b border-gray-50 transition-colors ${!offer.is_active ? 'bg-gray-50/50 opacity-60' : 'hover:bg-gray-50/50'} ${isPending(offer.id) ? PENDING_ROW : ""}`}>
                     <td className="p-4">
                       <div className="flex items-center gap-3">
                         {offer.banner_url || offer.banner_mobile_url ? (
