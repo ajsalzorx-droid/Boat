@@ -5,9 +5,9 @@ import { whatsapp, whatsappAndroid, whatsappApp, type WhatsAppApp } from "@/lib/
 
 // Opens our WhatsApp chat with `text` typed, the way that works on each device. Called during
 // the click, so the browser doesn't block it as a popup.
-// - iPhone/iPad: the app link (whatsapp://) in this tab. With both apps installed, iOS itself
-//   asks "WhatsApp or WA Business?". No wa.me fallback: while iOS shows that box the page still
-//   counts as visible, so a timed fallback fired behind it and asked a second time.
+// - iPhone/iPad: the app link (whatsapp://) in this tab. With both apps installed, iOS opens one
+//   of them by itself and no link can choose (WhatsAppChoice offers copying instead). No wa.me
+//   fallback: a timed fallback can fire while iOS shows its "Open in WhatsApp?" box.
 // - Android: an intent link in this tab, so the app opens and the page stays. `app` opens that
 //   one for sure (a phone with both often opens WhatsApp Business by default); left out, the
 //   phone's own choice.
@@ -35,4 +35,11 @@ export const isAndroid = () => /Android/i.test(navigator.userAgent);
 const noChange = () => () => {};
 export function useAndroid() {
   return useSyncExternalStore(noChange, isAndroid, () => false);
+}
+
+// "android", "ios" or "other" (computers); "other" while drawn on the server
+export type Device = "android" | "ios" | "other";
+const device = (): Device => (isAndroid() ? "android" : isIos() ? "ios" : "other");
+export function useDevice() {
+  return useSyncExternalStore(noChange, device, (): Device => "other");
 }

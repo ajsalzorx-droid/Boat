@@ -84,7 +84,7 @@ export default function ClaimReward() {
 function ClaimedHistory({ items, just, onDelete }: { items: ClaimedReward[]; just: string | null; onDelete: (code: string) => void }) {
   if (!items.length) return null;
   return (
-    <section aria-labelledby="claimed-title" aria-live="polite" className="px-4 sm:px-6 pt-8">
+    <section aria-labelledby="claimed-title" aria-live="polite" className="px-8 md:px-20 pt-8">
       <div className="mx-auto max-w-3xl">
         <h2 id="claimed-title" className="mb-3 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[3px] text-navy/60">
           <History size={15} aria-hidden /> Your claimed rewards

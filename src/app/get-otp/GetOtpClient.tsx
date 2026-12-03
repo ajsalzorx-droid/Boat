@@ -4,9 +4,10 @@ import { MessageCircle } from "lucide-react";
 import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { openWhatsApp, useAndroid } from "@/lib/open-whatsapp";
+import WhatsAppChoice from "@/components/WhatsAppChoice";
 
 // On Android: one button for each app, so a phone with both opens the one with the customer's
-// number. Elsewhere one button (on iPhone, iOS asks which app itself).
+// number. Elsewhere one button; on iPhone the message and number can also be copied (iOS picks the app itself).
 export default function GetOtpClient() {
   const android = useAndroid();
   const button = "flex w-full items-center justify-center gap-2 rounded-lg px-6 py-4 text-[12px] font-bold uppercase tracking-[2px] transition-colors";
@@ -32,9 +33,13 @@ export default function GetOtpClient() {
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => openWhatsApp(OTP_REQUEST_TEXT)} className={`${button} bg-[#25D366] text-white hover:bg-[#1ebe5b]`}>
-            <MessageCircle size={18} aria-hidden /> Open WhatsApp
-          </button>
+          <>
+            <button type="button" onClick={() => openWhatsApp(OTP_REQUEST_TEXT)} className={`${button} bg-[#25D366] text-white hover:bg-[#1ebe5b]`}>
+              <MessageCircle size={18} aria-hidden /> Open WhatsApp
+            </button>
+            {/* iPhone with both apps: iOS picks one itself, so copying is offered */}
+            <WhatsAppChoice text={OTP_REQUEST_TEXT} tone="dark" className="mt-4" />
+          </>
         )}
         <p className="mt-8 text-[12px] leading-snug text-cream/45">Then go back to the website and type the code there.</p>
       </div>
