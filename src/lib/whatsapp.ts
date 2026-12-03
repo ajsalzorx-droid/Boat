@@ -18,9 +18,13 @@ export const whatsappApp = (text?: string) =>
 // whatsapp://), from the current tab, so the page stays where it is. Only when no WhatsApp is
 // installed does the browser go to the wa.me page instead. A plain wa.me link opened in a new tab
 // often stopped at WhatsApp's web page ("Continue to chat") in QR-scanner and in-app browsers.
-export const whatsappAndroid = (text?: string) =>
+// app: one of them for sure (a phone with both, where the wrong one opens by default); left out,
+// the phone's own choice. Not installed: the wa.me page
+export type WhatsAppApp = 'whatsapp' | 'business'
+const ANDROID_PACKAGE: Record<WhatsAppApp, string> = { whatsapp: 'com.whatsapp', business: 'com.whatsapp.w4b' }
+export const whatsappAndroid = (text?: string, app?: WhatsAppApp) =>
   `intent://send?phone=${WHATSAPP_NUMBER}${text ? `&text=${encodeURIComponent(text)}` : ''}` +
-  `#Intent;scheme=whatsapp;S.browser_fallback_url=${encodeURIComponent(whatsapp(text))};end`
+  `#Intent;scheme=whatsapp;${app ? `package=${ANDROID_PACKAGE[app]};` : ''}S.browser_fallback_url=${encodeURIComponent(whatsapp(text))};end`
 
 // The same number written for people, e.g. 971507487220 -> "+971 50 748 7220"
 export const WHATSAPP_DISPLAY = WHATSAPP_NUMBER.replace(/^971(\d{2})(\d{3})(\d{4})$/, '+971 $1 $2 $3')

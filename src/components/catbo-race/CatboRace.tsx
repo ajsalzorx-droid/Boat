@@ -7,7 +7,9 @@ import { ChevronDown, ChevronsDown, ChevronsUp, Construction, Fish, Flag, Gift, 
 import type { Race, RaceState } from "./race";
 import { CAUSES } from "./sim";
 import { checkNumberToday, claimHeartbeat, devGameCode, getClaim, keepClaimScore, leaveClaim, onGameTablet, startClaimChance, submitClaimScore, verifyClaimCode } from "./claims";
-import { whatsapp, whatsappAndroid, whatsappApp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
+import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
+import { openWhatsApp as openChat } from "@/lib/open-whatsapp";
+import WhatsAppChoice from "@/components/WhatsAppChoice";
 import { AWAY_ENDED_TEXT, GAME_IN_TESTING, GAME_TESTING_TEXT, GAME_TESTING_TITLE, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
 import { clearGameLeft, markGameLeft } from "@/lib/play-game";
@@ -339,29 +341,9 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
   // Step 1: name and number are checked, then WhatsApp opens with "GET OTP" typed, to send to us.
   // Our reply in that chat is the code (src/lib/game-otp.ts). Opened during the click, so the
   // browser doesn't block it as a popup
-  // Computers: a new tab (wa.me); a browser that blocks it goes to WhatsApp in this tab instead.
-  // Android: an intent link in this tab (whatsappAndroid), so the app opens and the game stays.
-  // iPhone/iPad: only the app link (whatsapp://), in this tab, which stays on the game. No wa.me
-  // fallback: while iOS shows its own "Open in WhatsApp / WA Business?" box the page still counts
-  // as visible, so a timed fallback fired behind it and left the player on an api.whatsapp.com
-  // page asking a second time. If WhatsApp didn't open, "Open WhatsApp again" is on the code screen
-  const openWhatsApp = () => {
-    const url = whatsapp(OTP_REQUEST_TEXT);
-    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (ios) {
-      window.location.href = whatsappApp(OTP_REQUEST_TEXT);
-      return;
-    }
-    // Android: the app straight away, the game stays open in this tab (no WhatsApp web page)
-    if (/Android/i.test(navigator.userAgent)) {
-      window.location.href = whatsappAndroid(OTP_REQUEST_TEXT);
-      return;
-    }
-    // Computers: WhatsApp Web / Desktop in a new tab
-    const tab = window.open(url, "_blank");
-    if (tab) tab.opener = null;
-    else window.location.href = url;
-  };
+  // How it opens on each device: src/lib/open-whatsapp.ts. app: WhatsApp or WhatsApp Business for
+  // sure (Android, WhatsAppChoice); left out, the phone's own choice
+  const openWhatsApp = (app?: WhatsAppApp) => openChat(OTP_REQUEST_TEXT, app);
   // Before WhatsApp: can this number still play today (all its races used, or this phone already
   // played with another number)? Checked while the number is typed, so the tap usually knows
   // the answer at once and WhatsApp opens during the click itself
@@ -391,12 +373,12 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
     setResendAt(now + RESEND_WAIT_S * 1000);
   };
   // A new code: WhatsApp opens again with GET OTP typed; our reply is a new code (the old one stops working)
-  const resendCode = () => {
+  const resendCode = (app?: WhatsAppApp) => {
     if (resendIn > 0) return;
     setError(null);
     setOtp("");
     requestPhoneCode(fullNumber(country, phone)).catch(() => {}); // the wait for GET OTP starts again
-    openWhatsApp();
+    openWhatsApp(app);
     startResendWait();
   };
   // "New player": everything about this customer goes from this device (their claim too, on the
@@ -1026,6 +1008,8 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                   <div className="mb-4 md:mb-0 md:border-r md:border-navy/15 md:pr-6">
                     <p className="text-[12.5px] sm:text-[13px] leading-snug text-navy/75 mb-3">
                       <b className="text-navy">1.</b> Send <b>{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>.
+                      {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
+                      <span className="block mt-1 text-[12px] text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</span>
                     </p>
                     <div className={way === "qr" ? "block" : "hidden md:block"}>
                       <WhatsAppQr className="mx-auto w-40 sm:w-44 short:w-28" />
@@ -1041,6 +1025,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                       >
                         <MessageCircle size={16} aria-hidden /> {resendIn > 0 ? `Open WhatsApp again (${resendIn}s)` : "Open WhatsApp"}
                       </button>
+                      {resendIn === 0 && <WhatsAppChoice text={OTP_REQUEST_TEXT} onOpen={(app) => { setWay("app"); resendCode(app); }} className="mt-2" />}
                     </div>
                     <button
                       type="button"

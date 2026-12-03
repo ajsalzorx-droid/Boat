@@ -71,8 +71,12 @@ async function hasCodeRequest(phone: string) {
   return !!(await (await otpRequests()).findOne({ _id: phone, expires_at: { $gt: new Date() } }, { projection: { _id: 1 } }))
 }
 
-const NO_REQUEST_TEXT =
-  'To get a code, first type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there. Then send GET OTP from this number.'
+// GET OTP from a number the website didn't ask a code for. Often a phone with two WhatsApps
+// (personal and Business) sent it from the other one, so the reply says which number it came from
+const noRequestText = (phone: string) =>
+  `This message came from +${phone}, and no code was asked for this number on our website.` +
+  '\n\nTwo WhatsApps on your phone (WhatsApp and WhatsApp Business)? Send GET OTP from the one with the number you typed on the website.' +
+  '\n\nNew here? First type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there. Then send GET OTP from that number.'
 
 const otpHash = (phone: string, code: string) => createHash('sha256').update(`${phone}:${code}`).digest('hex')
 
@@ -144,7 +148,7 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
   }
   // Typed by hand, not asked for from the website: no code, only how to get one
   if (!(await hasCodeRequest(phone))) {
-    if (!overNumberDay && !overSite) await reply(NO_REQUEST_TEXT)
+    if (!overNumberDay && !overSite) await reply(noRequestText(phone))
     return true
   }
   if (overNumber || overNumberDay || overSite) {
