@@ -14,10 +14,11 @@ import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
 // our WhatsApp (the button opens it with that typed), we reply with a 6-digit code in that chat
 // (the game's code system, src/lib/game-otp.ts), they type it here. Then the number is remembered on
 // this device for 2 days (src/lib/phone-verify.ts) and onVerified sends the order or booking.
+// everyTime: table bookings, which ask for a new code for each booking
 
 const CODE_DIGITS = 6;
 
-export default function PhoneVerify({ phone, onVerified, onBack }: { phone: string; onVerified: () => void | Promise<void>; onBack: () => void }) {
+export default function PhoneVerify({ phone, onVerified, onBack, everyTime = false }: { phone: string; onVerified: () => void | Promise<void>; onBack: () => void; everyTime?: boolean }) {
   const [opened, setOpened] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +75,7 @@ export default function PhoneVerify({ phone, onVerified, onBack }: { phone: stri
         <ShieldCheck size={26} className="text-ocean shrink-0" aria-hidden /> Verify your number
       </h2>
       <p className="mb-6 text-[14px] text-navy/65 leading-relaxed">
-        We send your updates on WhatsApp, so we check it is your number. After that, this phone is remembered for 2 days.
+        We send your updates on WhatsApp, so we check it is your number.{everyTime ? " We ask for a new code for each booking." : " After that, this phone is remembered for 2 days."}
       </p>
 
       <ol className="flex flex-col gap-5">

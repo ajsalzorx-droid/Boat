@@ -3,7 +3,7 @@
 import { after } from 'next/server'
 import { getDb, newId, toPlain, type IdDoc } from '@/lib/mongodb'
 import { sendBookingReceived } from '@/lib/whatsapp-api'
-import { verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
+import { canBookWith, giveBackBookingCode, spendBookingCode, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { getBusinessInfo } from '@/lib/seo-data'
 import { getTables, reserveTables } from '@/lib/tables-data'
@@ -60,12 +60,14 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
   const [business, tables] = await Promise.all([getBusinessInfo(), getTables()])
   const problem = checkBooking(input, { opens: business.opens, closes: business.closes }, tables)
   if (problem) return { ok: false, error: problem }
-  // Only for a number proved on this device (src/lib/phone-verify.ts): the WhatsApp messages about
-  // the booking can only ever reach the person who booked
-  if ((await verifiedPhone().catch(() => null)) !== whatsappDigits(input.phone.trim())) return { ok: false, error: VERIFY_FIRST, verify: true }
+  // Only with a new WhatsApp code for this number, one code per booking (src/lib/phone-verify.ts):
+  // the WhatsApp messages about the booking can only ever reach the person who booked
+  const phoneDigits = whatsappDigits(input.phone.trim())
+  if (!(await canBookWith(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
 
   const fish = input.type === 'fish'
   const table = fish ? null : joinTables(tableIds(input.table))
+  let codeUsed = false // the code was used up, but the booking is not saved yet
   try {
     const db = await getDb()
     if (table && table !== ANY_TABLE) {
@@ -115,6 +117,9 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
     }
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
 
+    // Every check passed: the code is used up now, so a failed check above doesn't cost a new one
+    if (!(await spendBookingCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
+    codeUsed = true
     const id = newId()
     await db.collection<IdDoc>('bookings').insertOne({
       _id: id,
@@ -135,6 +140,7 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
       status: 'new',
       created_at: new Date(),
     })
+    codeUsed = false
     // The chosen tables (when still available) are now reserved for this booking (Admin -> Tables)
     if (table && table !== ANY_TABLE) await reserveTables(db, tableIds(table), id).catch((e) => console.error('Reserving tables failed:', e))
 
@@ -153,6 +159,8 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
     })
   } catch (e) {
     console.error('createBooking failed:', e)
+    // Not saved after the code was used up: it still works for the next try
+    if (codeUsed) await giveBackBookingCode().catch(() => {})
     return { ok: false, error: GENERIC_ERROR }
   }
   return { ok: true }
