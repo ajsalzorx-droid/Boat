@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDown, ArrowUp, Check, Eye, EyeOff, ExternalLink, Pencil, Plus, Trash2, X } from "lucide-react";
 import { listDeliveryApps, saveDeliveryApps } from "../actions";
-import { actionFailed, confirmDialog } from "../client-helpers";
+import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import SearchBox from "../SearchBox";
 import { deliveryAppProblem, DELIVERY_LIMITS, type DeliveryApp } from "@/lib/delivery";
@@ -42,10 +42,16 @@ export default function AdminDeliveryPage() {
     const apps = next.map(withoutKey).map(clean);
     const problem = apps.map((a, i) => deliveryAppProblem(a, i + 1)).find(Boolean);
     if (problem) return problem;
+    // Shown at once; put back as it was if the server refuses
+    const before = rows;
+    setRows(next);
     setSaving(true);
-    const res = await saveDeliveryApps(apps);
+    const res = await saved(saveDeliveryApps(apps));
     setSaving(false);
-    if (actionFailed(res) || !res.ok) return "Could not save. Please try again.";
+    if (actionFailed(res) || !res.ok) {
+      setRows(before);
+      return "Could not save. Please try again.";
+    }
     // The saved rows keep their keys, so an open Edit stays on its app
     const fresh = res.data ?? apps;
     setRows(fresh.map((a, i) => ({ ...a, key: next[i]?.key ?? nextKey++ })));

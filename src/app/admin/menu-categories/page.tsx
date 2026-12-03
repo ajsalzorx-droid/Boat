@@ -3,13 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Edit, Plus, Tags, Trash2, X } from "lucide-react";
 import { addMenuCategory, deleteMenuCategory, moveMenuCategory, renameMenuCategory, type MenuCategoryRow } from "../actions";
-import { actionFailed, confirmDialog } from "../client-helpers";
+import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { SkeletonRows } from "../Skeleton";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { useAbortableFetch, useDebouncedSearch, isPending, pendingId, PENDING_ROW } from "../use-admin-list";
 
 const NAME_MAX = 60;
+
+// The list with rows i and j changed places (a category moved up or down)
+const swap = <T,>(list: T[], i: number, j: number) => {
+  if (j < 0 || j >= list.length) return list;
+  const next = [...list];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+};
 
 // Admin -> Categories: the menu's sections (menu page tabs, the dish form's Category dropdown),
 // stored in the database (menu_categories). "Add Category" (and Edit) open a form. The search runs
@@ -24,12 +32,17 @@ export default function AdminMenuCategoriesPage() {
   // The form: a new category (id null) or renaming one
   const [form, setForm] = useState<{ id: string | null; name: string } | null>(null);
 
-  // Runs one change, then reloads the list
-  const run = async (action: () => ReturnType<typeof addMenuCategory>, done: string) => {
+  // Runs one change: shown on screen at once (show), then saved; a reload follows. Refused: the
+  // list goes back as it was
+  const run = async (action: () => ReturnType<typeof addMenuCategory>, done: string, show: (list: MenuCategoryRow[]) => MenuCategoryRow[]) => {
     setBusy(true);
+    f.mutate(show);
     try {
-      const res = await action();
-      if (actionFailed(res)) return false;
+      const res = await saved(action());
+      if (actionFailed(res)) {
+        f.reload();
+        return false;
+      }
       toast(done);
       f.reload();
       return true;
@@ -45,10 +58,12 @@ export default function AdminMenuCategoriesPage() {
     if (!name) return;
     const current = form.id ? rows.find((r) => r.id === form.id) : null;
     if (current && current.name === name) return setForm(null);
-    const ok = form.id
-      ? await run(() => renameMenuCategory(form.id!, name), `Renamed to "${name}"`)
-      : await run(() => addMenuCategory(name), `"${name}" added`);
-    if (ok) setForm(null);
+    const typed = form;
+    setForm(null); // closed at once; opens again as it was if the server refuses
+    const ok = typed.id
+      ? await run(() => renameMenuCategory(typed.id!, name), `Renamed to "${name}"`, (list) => list.map((r) => (r.id === typed.id ? { ...r, name } : r)))
+      : await run(() => addMenuCategory(name), `"${name}" added`, (list) => [...list, { id: pendingId(), name, sort: list.length, dishes: 0 }]);
+    if (!ok) setForm(typed);
   };
 
   const handleDelete = async (row: MenuCategoryRow) => {
@@ -58,7 +73,7 @@ export default function AdminMenuCategoriesPage() {
       confirmText: "Yes, delete",
       danger: true,
     });
-    if (ok) await run(() => deleteMenuCategory(row.id), `"${row.name}" deleted`);
+    if (ok) await run(() => deleteMenuCategory(row.id), `"${row.name}" deleted`, (list) => list.filter((r) => r.id !== row.id));
   };
 
   return (
@@ -119,14 +134,14 @@ export default function AdminMenuCategoriesPage() {
               </tr>
             ) : (
               rows.map((row, i) => (
-                <tr key={row.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                <tr key={row.id} className={`border-b border-gray-50 hover:bg-gray-50/50 transition-colors ${isPending(row.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     {/* The order is the whole list's: off while the list is filtered by a search */}
                     <div className="flex gap-1" title={searching ? "Clear the search to change the order" : undefined}>
-                      <button type="button" aria-label={`Move ${row.name} up`} disabled={busy || searching || i === 0} onClick={() => run(() => moveMenuCategory(row.id, "up"), "Order saved")} className="p-1.5 text-gray-500 hover:bg-gray-100 rounded disabled:opacity-30">
+                      <button type="button" aria-label={`Move ${row.name} up`} disabled={busy || searching || i === 0} onClick={() => run(() => moveMenuCategory(row.id, "up"), "Order saved", (list) => swap(list, i, i - 1))} className="p-1.5 text-gray-500 hover:bg-gray-100 rounded disabled:opacity-30">
                         <ArrowUp size={16} />
                       </button>
-                      <button type="button" aria-label={`Move ${row.name} down`} disabled={busy || searching || i === rows.length - 1} onClick={() => run(() => moveMenuCategory(row.id, "down"), "Order saved")} className="p-1.5 text-gray-500 hover:bg-gray-100 rounded disabled:opacity-30">
+                      <button type="button" aria-label={`Move ${row.name} down`} disabled={busy || searching || i === rows.length - 1} onClick={() => run(() => moveMenuCategory(row.id, "down"), "Order saved", (list) => swap(list, i, i + 1))} className="p-1.5 text-gray-500 hover:bg-gray-100 rounded disabled:opacity-30">
                         <ArrowDown size={16} />
                       </button>
                     </div>

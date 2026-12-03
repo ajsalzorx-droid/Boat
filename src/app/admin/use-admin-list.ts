@@ -138,6 +138,8 @@ export function useAbortableFetch<D>(url: string, opts: { onData?: (data: D) => 
     changing: shown?.url !== url,
     /** Fetch again (after add, edit or delete, or a timed refresh) */
     reload: () => setReloadKey((k) => k + 1),
+    /** Change what is on screen now, before the server answers (see useAdminList's change) */
+    mutate: (fn: (d: D) => D) => setData((d) => (d === null ? d : fn(d))),
   };
 }
 
@@ -171,5 +173,22 @@ export function useAdminList<T>(endpoint: string, pageSize: number) {
     clearSearch: s.clearSearch,
     goToPage: setPage,
     reload: f.reload,
+    /**
+     * Show an add, edit or delete at once, while the server saves it: the rows on screen change
+     * now, then a reload brings the saved ones (an added row's real id). If the server refuses,
+     * the reload puts the list back as it was. Rows added here have an id starting PENDING_ID.
+     */
+    change: (fn: (items: T[]) => T[]) =>
+      f.mutate(({ items, total }) => {
+        const next = fn(items);
+        return { items: next, total: Math.max(0, total + next.length - items.length) };
+      }),
   };
 }
+
+// The id of a row shown before the server has saved it (its controls wait for the real one)
+export const PENDING_ID = "pending-";
+export const pendingId = () => `${PENDING_ID}${Date.now()}`;
+export const isPending = (id: unknown) => typeof id === "string" && id.startsWith(PENDING_ID);
+// For such a row: faded, its buttons not clickable yet
+export const PENDING_ROW = "opacity-50 pointer-events-none animate-pulse";

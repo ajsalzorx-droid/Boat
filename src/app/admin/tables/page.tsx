@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Armchair, CalendarClock, ExternalLink, Pencil, Plus, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { createTable, deleteTable, listTables, setTableStatus, updateTable } from "../actions";
-import { actionFailed, confirmDialog } from "../client-helpers";
+import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import SearchBox from "../SearchBox";
 import { formatDate, formatTime, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, TABLE_AREAS, TABLE_STATUSES, tableLabel, visitDate, type Table, type TableArea, type TableStatus } from "@/lib/bookings";
@@ -45,13 +45,16 @@ export default function AdminTablesPage() {
   }, []);
 
   const changeStatus = async (t: Table, status: TableStatus) => {
-    setBusy(t.id);
-    const res = await setTableStatus(t.id, status);
-    setBusy(null);
-    if (actionFailed(res)) return;
-    toast(`${tableLabel(t.id)}: ${TABLE_STATUSES.find((s) => s.value === status)!.label}`);
-    // Set by hand: no longer tied to a booking
+    // Shown at once (set by hand: no longer tied to a booking); put back if the server refuses
     setTables((list) => list.map((x) => (x.id === t.id ? { ...x, status, reserved_by: null, reserved_for: null } : x)));
+    setBusy(t.id);
+    const res = await saved(setTableStatus(t.id, status));
+    setBusy(null);
+    if (actionFailed(res)) {
+      setTables((list) => list.map((x) => (x.id === t.id ? t : x)));
+      return;
+    }
+    toast(`${tableLabel(t.id)}: ${TABLE_STATUSES.find((s) => s.value === status)!.label}`);
   };
 
   const byPlace = (a: Table, b: Table) => (a.area === b.area ? a.number - b.number : a.area === "inside" ? -1 : 1);
@@ -62,9 +65,9 @@ export default function AdminTablesPage() {
 
   const remove = async (t: Table) => {
     if (!(await confirmDialog({ title: `Delete ${tableLabel(t.id)}?`, text: "It is removed from the booking form and the tables page. Bookings that chose it keep its name.", confirmText: "Delete", danger: true }))) return;
-    if (actionFailed(await deleteTable(t.id))) return;
+    setTables((list) => list.filter((x) => x.id !== t.id)); // gone at once; back if refused
+    if (actionFailed(await saved(deleteTable(t.id)))) return load();
     toast(`${tableLabel(t.id)} deleted`);
-    setTables((list) => list.filter((x) => x.id !== t.id));
   };
 
   // A short list, all on screen: filtered here as you type (by number, area or status)

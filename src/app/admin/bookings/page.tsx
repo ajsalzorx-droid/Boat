@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
-import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason } from "../client-helpers";
+import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
@@ -169,7 +169,9 @@ export default function AdminBookingsPage() {
       danger: true,
     });
     if (!ok) return;
-    if (actionFailed(await deleteBooking(b.id))) return;
+    // Gone at once; back if refused
+    f.mutate((d) => ({ ...d, bookings: d.bookings.filter((x) => x.id !== b.id), total: Math.max(0, d.total - 1) }));
+    if (actionFailed(await saved(deleteBooking(b.id)))) return load();
     toast("Booking deleted");
     load();
   };

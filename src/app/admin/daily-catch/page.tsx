@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { saveDailyCatch, deleteDailyCatch, setDailyCatchAvailability, type DailyCatchRow } from "../actions";
-import { actionFailed, confirmDialog, uploadAdminImage } from "../client-helpers";
+import { actionFailed, confirmDialog, uploadAdminImage, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { Plus, Edit, Trash2, X, AlertCircle, Upload } from "lucide-react";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
-import { useAdminList } from "../use-admin-list";
+import { isPending, pendingId, PENDING_ROW, useAdminList } from "../use-admin-list";
 import { SkeletonRows } from "../Skeleton";
 
 const PAGE_SIZE = 8;
@@ -28,7 +28,7 @@ export default function AdminDailyCatchPage() {
 
   // Server-side pages + debounced, abortable search (GET /api/admin/daily-catch)
   const list = useAdminList<DailyCatchRow>("/api/admin/daily-catch", PAGE_SIZE);
-  const { items, total: totalCount, page, loading, busy, goToPage, reload: fetchItems } = list;
+  const { items, total: totalCount, page, loading, busy, goToPage, reload: fetchItems, change } = list;
 
   const handleOpenModal = (item: any = null) => {
     if (item) {
@@ -78,12 +78,24 @@ export default function AdminDailyCatchPage() {
       is_available: formData.is_available
     };
 
-    // Token is verified on the server before the catch is saved
-    if (actionFailed(await saveDailyCatch(editingId, payload))) return;
-
-    toast(editingId ? `"${payload.name}" updated` : `"${payload.name}" added to the daily catch`);
+    // Shown at once (last edited first, so on top of page 1); the server saves it meanwhile.
+    // Refused: the list goes back and the form opens again as it was.
+    const id = editingId;
     setIsModalOpen(false);
-    // Last edited are listed first, so the saved catch is on page 1
+    if (page === 0)
+      change((rows) => {
+        const old = id ? rows.find((r) => r.id === id) : undefined;
+        const row = { ...(old ?? { id: pendingId() }), ...payload } as DailyCatchRow;
+        return [row, ...rows.filter((r) => r.id !== id)];
+      });
+
+    // Token is verified on the server before the catch is saved
+    if (actionFailed(await saved(saveDailyCatch(id, payload)))) {
+      fetchItems();
+      setIsModalOpen(true);
+      return;
+    }
+    toast(id ? `"${payload.name}" updated` : `"${payload.name}" added to the daily catch`);
     if (page === 0) fetchItems();
     else goToPage(0);
   };
@@ -97,16 +109,19 @@ export default function AdminDailyCatchPage() {
       danger: true,
     });
     if (ok) {
-      if (actionFailed(await deleteDailyCatch(id))) return;
+      change((rows) => rows.filter((r) => r.id !== id)); // gone at once; back if refused
+      const lastOnPage = items.length === 1 && page > 0;
+      if (actionFailed(await saved(deleteDailyCatch(id)))) return fetchItems();
       toast("Catch deleted");
       // Deleting the last item on a page: step back a page
-      if (items.length === 1 && page > 0) goToPage(page - 1);
+      if (lastOnPage) goToPage(page - 1);
       else fetchItems();
     }
   };
 
   const toggleAvailability = async (id: string, currentStatus: boolean) => {
-    if (actionFailed(await setDailyCatchAvailability(id, !currentStatus))) return;
+    change((rows) => rows.map((r) => (r.id === id ? { ...r, is_available: !currentStatus } : r))); // at once
+    if (actionFailed(await saved(setDailyCatchAvailability(id, !currentStatus)))) return fetchItems();
     toast(currentStatus ? "Marked as sold out" : "Marked as available");
     fetchItems();
   };
@@ -176,7 +191,7 @@ export default function AdminDailyCatchPage() {
               </tr>
             ) : (
               items.map((item) => (
-                <tr key={item.id} className={`border-b border-gray-50 transition-colors ${!item.is_available ? 'bg-gray-50/50 opacity-60' : 'hover:bg-gray-50/50'}`}>
+                <tr key={item.id} className={`border-b border-gray-50 transition-colors ${!item.is_available ? 'bg-gray-50/50 opacity-60' : 'hover:bg-gray-50/50'} ${isPending(item.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     {item.image_url ? (
                       <img src={item.image_url} alt={item.name} className="w-10 h-10 object-cover rounded shadow-sm" />
