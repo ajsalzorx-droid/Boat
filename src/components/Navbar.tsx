@@ -384,36 +384,43 @@ export default function Navbar() {
               number of updates since they last looked) */}
           <MyOrdersLink count={orderUpdates.count} showLabel className="ml-2 min-[1280px]:ml-4" />
           <CartButton className="p-1" />
-          {/* Order Online: the button orders on the website; its menu lists the delivery apps */}
+          {/* Order Online: a click opens the list of delivery apps; with none set, it orders on the website */}
           <NavDropdown
             align="right"
             empty={deliveryApps.length === 0}
             className="ml-1 min-[1280px]:ml-2 min-[1440px]:ml-3"
-            trigger={(open) => (
-              <Link
-                href="/menu"
-                // On the menu page it stays there (keeping a table's ?table=): with dishes chosen it opens
-                // the table's order (at a table) or the cart page, else goes down to the dishes.
-                // There, no loading screen on the click (NavigationProgress); the cart page shows its own
-                data-no-loader={pathname === "/menu" || undefined}
-                onClick={(e) => {
-                  if (pathname !== "/menu") return;
-                  e.preventDefault();
-                  if (cartCount > 0) return atTable(pathname) ? setIsCartOpen(true) : router.push("/cart");
-                  const dishes = document.querySelector("nav[aria-label=\"Menu categories\"]");
-                  if (dishes) window.scrollTo({ top: dishes.getBoundingClientRect().top + window.scrollY - 75, behavior: "smooth" });
-                }}
-                aria-expanded={deliveryApps.length > 0 ? open : undefined}
-                className="relative group block"
-              >
-                <div className={`${open ? "bg-white" : "bg-ocean"} text-navy rounded-lg py-2 px-4 min-[1440px]:px-5 text-[11px] min-[1600px]:text-[12px] font-bold tracking-[1.5px] uppercase transition-all hover:bg-white flex items-center gap-2 whitespace-nowrap`}>
-                  {nav.order}
-                  {deliveryApps.length > 0 && (
+            trigger={(open) =>
+              deliveryApps.length > 0 ? (
+                // With delivery apps, a click only opens their list (it does not go to the menu)
+                <button type="button" aria-expanded={open} aria-haspopup="true" className="relative group block">
+                  <div className={`${open ? "bg-white" : "bg-ocean"} text-navy rounded-lg py-2 px-4 min-[1440px]:px-5 text-[11px] min-[1600px]:text-[12px] font-bold tracking-[1.5px] uppercase transition-all hover:bg-white flex items-center gap-2 whitespace-nowrap`}>
+                    {nav.order}
                     <ChevronDown size={16} aria-hidden className={`-mx-1 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
-                  )}
-                </div>
-              </Link>
-            )}
+                  </div>
+                </button>
+              ) : (
+                // No delivery apps: it orders on the website. On the menu page it stays there (keeping a
+                // table's ?table=): with dishes chosen it opens the table's order (at a table) or the cart
+                // page, else goes down to the dishes. There, no loading screen on the click
+                // (NavigationProgress); the cart page shows its own
+                <Link
+                  href="/menu"
+                  data-no-loader={pathname === "/menu" || undefined}
+                  onClick={(e) => {
+                    if (pathname !== "/menu") return;
+                    e.preventDefault();
+                    if (cartCount > 0) return atTable(pathname) ? setIsCartOpen(true) : router.push("/cart");
+                    const dishes = document.querySelector("nav[aria-label=\"Menu categories\"]");
+                    if (dishes) window.scrollTo({ top: dishes.getBoundingClientRect().top + window.scrollY - 75, behavior: "smooth" });
+                  }}
+                  className="relative group block"
+                >
+                  <div className="bg-ocean text-navy rounded-lg py-2 px-4 min-[1440px]:px-5 text-[11px] min-[1600px]:text-[12px] font-bold tracking-[1.5px] uppercase transition-all hover:bg-white flex items-center gap-2 whitespace-nowrap">
+                    {nav.order}
+                  </div>
+                </Link>
+              )
+            }
           >
             {deliveryApps.length > 0 && (
               // A long list scrolls inside a fixed height (data-lenis-prevent: the wheel scrolls the list, not the page)
