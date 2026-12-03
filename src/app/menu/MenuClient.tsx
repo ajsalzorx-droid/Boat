@@ -18,6 +18,7 @@ import { StyledHeading } from "@/components/ContentText";
 import { placeOrder, type PlaceOrderResult } from "./actions";
 import { formatPrice, unitPrice } from "@/lib/offers";
 import { flyToCart } from "@/lib/fly-to-cart";
+import PhoneVerify from "@/components/PhoneVerify";
 import { CartLineChoicePanel, CartLineChoices, InOrderNote } from "@/components/DishChoicePicker";
 
 // Shown as a tab only while some dish has a live offer
@@ -56,6 +57,9 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
   const [showSuccess, setShowSuccess] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the order line (uid) whose choices are open
   const [isConfirming, setIsConfirming] = useState(false);
+  // Several orders from this table or number just now: the WhatsApp code is asked for first
+  // (placeOrder in ./actions), then the order goes
+  const [verifying, setVerifying] = useState(false);
   const [orderStatus, setOrderStatus] = useState<'idle' | 'submitting' | 'complete'>('idle');
   // When the page opened: the server refuses orders sent instantly (bots), see src/lib/rate-limit.ts
   const openedAt = useRef(0);
@@ -140,9 +144,12 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
 
     if (!result.ok) {
       setOrderStatus('idle');
+      if (result.verify) return setVerifying(true);
+      setVerifying(false);
       setOrderError(result.error);
       return;
     }
+    setVerifying(false);
 
     // Order sent: the form starts empty again (name, number, table) and the cart is emptied
     try {
@@ -502,16 +509,24 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => orderStatus === 'idle' && setIsConfirming(false)}
+                onClick={() => {
+                  if (orderStatus !== 'idle') return;
+                  setIsConfirming(false);
+                  setVerifying(false);
+                }}
                 className="absolute inset-0 bg-ink/80 backdrop-blur-md"
               />
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="relative bg-white text-navy p-10 md:p-14 max-w-lg w-full rounded-sm shadow-2xl text-center"
+                className={`relative bg-white text-navy max-w-lg w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain rounded-sm shadow-2xl text-center ${verifying ? "p-6 md:p-10" : "p-10 md:p-14"}`}
               >
-                {orderStatus === 'idle' ? (
+                {orderStatus === 'idle' && verifying ? (
+                  <div className="text-left">
+                    <PhoneVerify phone={customer.phone} onVerified={submitOrder} onBack={() => setVerifying(false)} />
+                  </div>
+                ) : orderStatus === 'idle' ? (
                   <>
                     <div className="w-20 h-20 bg-ocean/20 text-ocean rounded-full flex items-center justify-center mx-auto mb-8">
                       <Utensils size={40} />

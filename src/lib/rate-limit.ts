@@ -59,10 +59,15 @@ export async function hits(key: string, windowMs: number) {
 // TRUSTED_IP_HEADER in the environment to that one (e.g. "cf-connecting-ip" behind Cloudflare,
 // "x-real-ip" behind nginx): then only it is read, and a faked header can't dodge the limits.
 // Not set: the first of these that is present (as before).
+let warnedIp = false // the warning below, once per server start
 export async function clientIp() {
   const h = await headers()
   const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase()
   if (trusted) return (h.get(trusted)?.split(',')[0].trim() || 'unknown').slice(0, 64)
+  if (process.env.NODE_ENV === 'production' && !warnedIp) {
+    warnedIp = true
+    console.warn('TRUSTED_IP_HEADER is not set: per-IP limits read headers a visitor can fake. Set it to the header your host sets (x-real-ip on Hostinger).')
+  }
   return (
     h.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||
     h.get('cf-connecting-ip')?.trim() ||

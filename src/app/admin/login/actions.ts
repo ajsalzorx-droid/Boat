@@ -1,5 +1,6 @@
 'use server'
 
+import { createHash, randomBytes } from 'node:crypto'
 import { cookies, headers } from 'next/headers'
 import { clientIp, hit, hits } from '@/lib/rate-limit'
 import { getDb } from '@/lib/mongodb'
@@ -14,7 +15,8 @@ import {
   type Role,
 } from '@/lib/session'
 
-type AdminUser = { email: string; password_hash: string; role: Role }
+// known_devices: hashes of the tokens in the KNOWN_DEVICE cookie of browsers that signed in before
+type AdminUser = { email: string; password_hash: string; role: Role; known_devices?: string[] }
 
 export type LoginResult = { ok: true; role: Role; home: string } | { ok: false; error: string }
 
@@ -27,6 +29,12 @@ const MAX_ATTEMPTS_PER_IP = 20
 const MAX_FAILS_PER_ACCOUNT = 8
 const TOO_MANY = 'Too many attempts. Please wait 15 minutes and try again.'
 
+// A browser that signed in to an account before keeps its own count of wrong passwords, so a
+// stranger who types wrong passwords for an account (to lock it) does not lock out its owner
+const KNOWN_DEVICE = 'boat_known_device'
+const MAX_KNOWN_DEVICES = 10 // per account, the newest kept
+const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
+
 // Compared against when the email is unknown, so a wrong email takes as long as a wrong password
 let dummyHash: Promise<string> | null = null
 
@@ -35,16 +43,20 @@ export async function login(email: string, password: string): Promise<LoginResul
   const ip = await clientIp()
   const cleanEmail = String(email ?? '').trim().toLowerCase().slice(0, 200)
   const pass = String(password ?? '')
-  const failKey = `login-fail:${cleanEmail}`
+  const jar = await cookies()
+  const deviceToken = jar.get(KNOWN_DEVICE)?.value?.slice(0, 64)
+  const deviceHash = deviceToken ? tokenHash(deviceToken) : null
 
   try {
     const db = await getDb()
     // Together, not one after another: every database trip adds to the wait at login
-    const [ipLimited, fails, user] = await Promise.all([
+    const [ipLimited, user] = await Promise.all([
       hit(`login-ip:${ip}`, MAX_ATTEMPTS_PER_IP, WINDOW_MS),
-      hits(failKey, WINDOW_MS),
       db.collection<AdminUser>('admin_users').findOne({ email: cleanEmail }),
     ])
+    const known = !!deviceHash && !!user?.known_devices?.includes(deviceHash)
+    const failKey = known ? `login-fail:${cleanEmail}:${deviceHash}` : `login-fail:${cleanEmail}`
+    const fails = await hits(failKey, WINDOW_MS)
     if (ipLimited || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
     if (!cleanEmail || !pass || pass.length > 200) return { ok: false, error: WRONG }
 
@@ -56,15 +68,26 @@ export async function login(email: string, password: string): Promise<LoginResul
 
     // Each role has its own cookie: logging in here leaves the other area's session alone
     const cookieName = SESSION_COOKIES[user.role]
-    const jar = await cookies()
     const [sid] = await Promise.all([
       createSession(user.email, user.role, ip, h.get('user-agent')),
       deleteSession(jar.get(cookieName)?.value), // a new session id on every login
     ])
+    // This browser is now known to the account (see KNOWN_DEVICE)
+    // (one token per browser, shared by the accounts signed in on it)
+    let newDevice: string | null = null
+    if (!known) {
+      newDevice = deviceToken ?? randomBytes(32).toString('base64url')
+      if (!deviceToken) jar.set(KNOWN_DEVICE, newDevice, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 365 * 24 * 60 * 60 })
+    }
     // Only a record: the visitor doesn't wait for it
     void db
-      .collection('admin_users')
-      .updateOne({ email: cleanEmail }, { $set: { last_login_at: new Date() } })
+      .collection<AdminUser>('admin_users')
+      .updateOne(
+        { email: cleanEmail },
+        newDevice
+          ? { $set: { last_login_at: new Date() }, $push: { known_devices: { $each: [tokenHash(newDevice)], $slice: -MAX_KNOWN_DEVICES } } }
+          : { $set: { last_login_at: new Date() } }
+      )
       .catch((e) => console.error('last_login_at:', e))
 
     // The cookie holds only the random session id; the session lives on the server

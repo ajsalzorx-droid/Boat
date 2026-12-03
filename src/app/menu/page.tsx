@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { menuJsonLd } from "@/lib/seo";
 import MenuClient from "./MenuClient";
-import { getTables } from "@/lib/tables-data";
+import { getPublicTables } from "@/lib/tables-data";
 
 type MenuSearch = { table?: string | string[]; offers?: string | string[]; dish?: string | string[] };
 
@@ -37,7 +37,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
     getActiveMenuItems(),
     getLiveOffers(),
     getBusinessInfo(),
-    getTables(), // the tables to pick from when ordering without a table QR code
+    getPublicTables(), // the tables to pick from when ordering without a table QR code
     getMenuCategories(), // the tabs, in the order set in Admin -> Categories
   ]);
   const tableNumber = typeof table === "string" && table ? table : null;
@@ -47,7 +47,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(menuJsonLd(business, items)).replace(/</g, "\u003c") }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(menuJsonLd(business, items)).replace(/</g, "\\u003c") }}
       />
       <MenuClient initialItems={items} menuCategories={categories} tableNumber={tableNumber} openOffers={openOffers !== undefined} openDish={typeof dish === "string" ? dish : null} tables={tables} />
     </>

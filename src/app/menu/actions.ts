@@ -36,6 +36,11 @@ const GENERIC_ERROR = 'Could not send your order. Please try again or ask a wait
 // site (so a bot that fakes its IP still can't flood the kitchen screen)
 const MAX_ORDERS_PER_IP = 3 // per minute
 const MAX_ORDERS_SITE = 120 // per 10 minutes, all visitors together
+// Table orders need no WhatsApp code (a guest at the table just orders). Past a few, per table or
+// per phone number typed, the WhatsApp code is asked for (as for delivery) instead: the real guest
+// proves their number and goes on ordering; a prank sender, without that phone, can't
+const MAX_ORDERS_PER_TABLE = 5 // per 15 minutes
+const MAX_ORDERS_PER_PHONE = 5 // per 15 minutes
 const TOO_MANY = 'Too many orders. Please wait a minute and try again.'
 
 // Bots, then the per-visitor and whole-site limits; null = may go on
@@ -58,6 +63,17 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
   const tableName = table?.trim() || 'Takeaway'
   if (!/^[A-Za-z0-9 -]{1,10}$/.test(tableName)) {
     return { ok: false, error: 'Invalid table number.' }
+  }
+
+  const phoneDigits = whatsappDigits(customer!.phone)
+  const proved = (await verifiedPhone().catch(() => null)) === phoneDigits // proved on this device
+  if (!proved) {
+    const span = 15 * 60_000
+    const [tableBusy, phoneBusy] = await Promise.all([
+      tableName === 'Takeaway' ? false : hit(`order-table:${tableName.toLowerCase()}`, MAX_ORDERS_PER_TABLE, span),
+      hit(`order-phone:${phoneDigits}`, MAX_ORDERS_PER_PHONE, span),
+    ])
+    if (tableBusy || phoneBusy) return { ok: false, error: VERIFY_FIRST, verify: true }
   }
 
   return saveOrder(lines, { table: tableName, name: customer!.name.trim(), phone: customer!.phone.trim() })
