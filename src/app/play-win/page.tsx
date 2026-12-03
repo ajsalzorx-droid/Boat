@@ -44,10 +44,10 @@ export default function PlayWinPage() {
       <Navbar />
       <main className="bg-[#F7F3EA] text-navy">
         {/* The way in: what you win, and Play */}
-        <section className="relative overflow-hidden bg-gradient-to-br from-ink via-navy to-[#0b4a6b] px-6 pt-[130px] pb-20 md:pt-[190px] md:pb-28 text-cream">
+        <section className="relative overflow-hidden bg-gradient-to-br from-ink via-navy to-[#0b4a6b] px-8 md:px-20 pt-[130px] pb-20 md:pt-[190px] md:pb-28 text-cream">
           <Waves aria-hidden className="pointer-events-none absolute -left-10 bottom-6 h-40 w-40 text-white/5" />
           <Waves aria-hidden className="pointer-events-none absolute -right-8 top-32 h-56 w-56 text-white/5" />
-          <div className="relative mx-auto grid max-w-6xl items-center gap-12 md:grid-cols-[1.15fr_0.85fr]">
+          <div className="relative grid items-center gap-12 md:grid-cols-[1.15fr_0.85fr]">
             <div className="text-center md:text-left">
               <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#C49A3C]/50 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[3px] text-[#C49A3C]">
                 <Trophy size={13} aria-hidden /> Catbo Racing
@@ -86,8 +86,8 @@ export default function PlayWinPage() {
         <ClaimReward />
 
         {/* The rewards */}
-        <section aria-labelledby="rewards-title" className="px-6 py-20 md:py-28">
-          <div className="mx-auto max-w-6xl">
+        <section aria-labelledby="rewards-title" className="px-8 md:px-20 py-20 md:py-28">
+          <div>
             <div className="mb-12 text-center">
               <span className="mb-3 block text-[10px] font-bold uppercase tracking-[4px] text-ocean">The rewards</span>
               <h2 id="rewards-title" className="font-playfair text-4xl md:text-5xl font-bold">More fish, bigger discount</h2>
@@ -123,8 +123,8 @@ export default function PlayWinPage() {
         </section>
 
         {/* How it works */}
-        <section aria-labelledby="how-title" className="bg-white px-6 py-20 md:py-24">
-          <div className="mx-auto max-w-6xl">
+        <section aria-labelledby="how-title" className="bg-white px-8 md:px-20 py-20 md:py-24">
+          <div>
             <h2 id="how-title" className="mb-12 text-center font-playfair text-4xl font-bold">How it works</h2>
             <ol className="grid gap-6 md:grid-cols-3">
               {[
@@ -158,7 +158,7 @@ export default function PlayWinPage() {
         </section>
 
         {/* The fine print, then Play again */}
-        <section className="px-4 sm:px-6 py-20">
+        <section className="px-8 md:px-20 py-20">
           <div className="mx-auto max-w-3xl rounded-3xl bg-navy px-4 py-12 text-center text-cream sm:px-12">
             <Gift size={34} className="mx-auto mb-4 text-[#C49A3C]" aria-hidden />
             <h2 className="mb-5 font-playfair text-3xl md:text-4xl font-bold">Ready to race?</h2>

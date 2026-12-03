@@ -32,8 +32,8 @@ export default function TablesLive({ initial }: { initial: Table[] }) {
   const free = tables.filter((t) => t.status === "available").length;
 
   return (
-      <main className="min-h-dvh bg-[#F7F3EA] px-4 sm:px-6 pt-[124px] pb-16 md:pt-[175px] text-navy">
-        <div className="mx-auto max-w-6xl">
+      <main className="min-h-dvh bg-[#F7F3EA] px-8 md:px-20 pt-[124px] pb-16 md:pt-[175px] text-navy">
+        <div>
           <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div>
               <span className="mb-3 block text-[9px] font-bold uppercase tracking-[4px] text-ocean">Waterfront Market, Deira</span>
