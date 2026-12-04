@@ -2,7 +2,7 @@
 
 import { cdn } from "@/lib/cdn";
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Hand, Maximize, Minimize, Mouse } from "lucide-react";
+import { ChevronLeft, ChevronRight, Hand, Maximize, Minimize, Mouse, ZoomIn } from "lucide-react";
 import "@photo-sphere-viewer/core/index.css";
 
 // The 360° walk through the restaurant. The Next and Previous buttons below the photo change place
@@ -11,8 +11,8 @@ import "@photo-sphere-viewer/core/index.css";
 // The next and previous photos are loaded ahead.
 // Looking around takes the left mouse button held down while dragging, one finger dragged on a
 // touch screen (two fingers pinch to zoom and turn the view as they move), or two fingers moved
-// sideways on a trackpad. The mouse wheel, a trackpad pinch or two fingers moved up or down on a
-// trackpad zoom. A plain mouse move
+// any way on a laptop trackpad. The mouse wheel, Ctrl + scroll (mouse or trackpad) and a trackpad
+// pinch zoom. A plain mouse move
 // leaves the view still. A hint says how; it hides while the visitor looks around and comes back.
 // The viewer (three.js) and the photos download only when the tour comes near the screen.
 
@@ -45,9 +45,11 @@ const TURN_MS = 900; // the cube turn between places
 
 
 const DRAG_SPEED = 0.005; // radians of view per pixel of a mouse or finger drag
-const TRACKPAD_SPEED = 0.003; // radians of view per unit of sideways two-finger travel on a trackpad
+const TRACKPAD_SPEED = 0.003; // radians of view per unit of two-finger travel on a trackpad
+const TRACKPAD_GESTURE_MS = 300; // a pause this long ends a trackpad swipe (then a mouse wheel zooms again)
 const WHEEL_ZOOM = 0.08; // zoom levels per unit of scroll: one mouse-wheel notch is about 8 levels
 const PINCH_WHEEL_ZOOM = 0.4; // a trackpad pinch sends small steps, so each counts for more
+const CTRL_ZOOM_MAX = 4; // zoom levels at most per trackpad step with Ctrl (a swipe sends bigger ones than a pinch)
 const PINCH_SPEED = 0.25; // zoom levels per pixel the two fingers move apart
 const PINCH_START = 20; // pixels the gap between two fingers must change before they zoom
 const PAN_START = 8; // pixels two fingers must move together before they turn the view
@@ -125,6 +127,7 @@ export default function Tour360Viewer({ className }: { className: string }) {
     let fingers: { spread: number; x: number; y: number } | null = null; // two fingers down: zoom and turn
     let twoStart = { spread: 0, x: 0, y: 0 }; // where the two fingers came down
     let twoMode: "pinch" | "pan" | null = null; // what the two fingers are doing
+    let lastTrackpad = -Infinity; // when the last trackpad scroll came (the swipe it belongs to)
     const small = isSmallScreen();
 
     // Fetched and decoded ahead of time, so a change of place is quick
@@ -293,16 +296,40 @@ export default function Tour360Viewer({ className }: { className: string }) {
       setHint(true);
     };
 
-    // Rolling the mouse wheel zooms in and out, and so does a trackpad pinch (sent as a scroll
-    // with Ctrl) or two fingers moved up or down on a trackpad. Two fingers moved sideways on a
-    // trackpad turn the view.
+    // Rolling the mouse wheel zooms in and out; on a laptop trackpad, pinching (two fingers apart
+    // or together, sent as a scroll with Ctrl) zooms. Two fingers moved together on a trackpad
+    // (up, down or sideways) turn the view.
+    // Both arrive as the same "wheel" event, so which one it is comes from how it scrolls: a mouse
+    // wheel jumps in whole notches (100 or 120 pixels, or lines), a trackpad in many small, uneven
+    // steps, often a little sideways too. Once a trackpad is seen, the rest of that swipe (and its
+    // glide after the fingers lift) stays a trackpad.
+    const looksLikeTrackpad = (e: WheelEvent) => {
+      if (e.deltaMode !== 0) return false; // lines or pages: a mouse
+      if (e.deltaX !== 0) return true;
+      const notch = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+      if (notch) return notch % 120 !== 0; // Chrome, Edge, Safari: a mouse notch is 120
+      const y = Math.abs(e.deltaY);
+      return y < 40 || !Number.isInteger(y);
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault(); // or the page (or, on a pinch, the browser) scrolls or zooms instead
       if (!viewer || busy) return;
-      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return look(-e.deltaX, 0, TRACKPAD_SPEED);
+      const now = e.timeStamp;
+      // Ctrl + scroll zooms, with a mouse wheel or two fingers on a trackpad; a trackpad pinch
+      // arrives the same way. Trackpad steps are small, so each counts for more, but a fast swipe
+      // can't jump more than CTRL_ZOOM_MAX at once
+      if (e.ctrlKey) {
+        const step = looksLikeTrackpad(e)
+          ? Math.max(-CTRL_ZOOM_MAX, Math.min(CTRL_ZOOM_MAX, PINCH_WHEEL_ZOOM * e.deltaY))
+          : WHEEL_ZOOM * e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+        return viewer.zoom(Math.max(0, Math.min(100, viewer.getZoomLevel() - step)));
+      }
+      if (now - lastTrackpad < TRACKPAD_GESTURE_MS || looksLikeTrackpad(e)) {
+        lastTrackpad = now;
+        return look(-e.deltaX, -e.deltaY, TRACKPAD_SPEED);
+      }
       const lines = e.deltaMode === 1 ? 33 : 1; // some mice report lines, not pixels
-      const step = (e.ctrlKey ? PINCH_WHEEL_ZOOM : WHEEL_ZOOM) * e.deltaY * lines;
-      viewer.zoom(Math.max(0, Math.min(100, viewer.getZoomLevel() - step)));
+      viewer.zoom(Math.max(0, Math.min(100, viewer.getZoomLevel() - WHEEL_ZOOM * e.deltaY * lines)));
     };
 
     import("@photo-sphere-viewer/core").then(({ Viewer }) => {
@@ -382,8 +409,19 @@ export default function Tour360Viewer({ className }: { className: string }) {
           touch ? "flex" : "hidden md:flex" /* the mouse hint is left out on phone-sized screens */
         } ${hint ? "opacity-100" : "opacity-0"}`}
       >
-        {touch ? <Hand size={16} aria-hidden /> : <Mouse size={18} aria-hidden />}
-        {touch ? "Drag to look around" : "Hold the left mouse button and drag to look around"}
+        {touch ? (
+          <>
+            <Hand size={16} aria-hidden /> Drag to look around
+          </>
+        ) : (
+          <>
+            <Mouse size={18} aria-hidden /> Hold the left mouse button and drag to look around
+            {/* Zooming on a laptop: Ctrl with the mouse wheel or two fingers on the trackpad */}
+            <span aria-hidden className="mx-1 h-4 w-px bg-white/30" />
+            <ZoomIn size={16} aria-hidden />
+            <kbd className="rounded border border-white/40 bg-white/10 px-1.5 py-px font-jost text-[11px] leading-none">Ctrl</kbd>+ scroll to zoom
+          </>
+        )}
       </div>
       </div>
       {/* Previous and Next, below the photo */}
