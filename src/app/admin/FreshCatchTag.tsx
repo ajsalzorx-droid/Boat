@@ -23,6 +23,7 @@ export function FreshCatchDetails({ fc }: { fc: FreshCatchInfo }) {
         <span className="text-navy/70">· {fc.style} style</span>
         {fc.cooking && <span className="text-navy/70">· {fc.cooking}</span>}
       </div>
+      {fc.discount ? <p className="text-xs text-offer">{fc.discount}% offer on the fish</p> : null}
       {fc.charge ? <p className="text-xs text-navy/70">Includes AED {fc.charge} processing charge</p> : null}
       {choices && <p className="text-xs text-navy/70">{choices}</p>}
       {fc.note && <p className="mt-1 text-xs text-navy/80 break-words">Note: {fc.note}</p>}

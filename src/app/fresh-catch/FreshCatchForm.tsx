@@ -40,7 +40,8 @@ import { placeDeliveryOrder } from "@/app/menu/actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
 import TablePicker from "@/app/book/TablePicker";
 
-export type CatchFish = { id: string; name: string; origin: string; price: number; image_url: string; ingredients: string[] };
+// discount: a live "Fresh catch fish" offer's % (0 = none); offerPrice: the price with it taken off
+export type CatchFish = { id: string; name: string; origin: string; price: number; discount: number; offerPrice: number; image_url: string; ingredients: string[] };
 
 const QuietNavbar = memo(Navbar);
 const QuietPreorderPicker = memo(PreorderPicker);
@@ -174,7 +175,7 @@ export default function FreshCatchForm({
   const choice: CatchChoice = { id: fishId, style, spice, without, note, cooking: cookingStyle?.name ?? "" };
   // The fish with the cooking style's processing charge (the server adds the same, from the database)
   const charge = cookingStyle?.charge ?? 0;
-  const fishTotal = chosenFish ? Math.round((chosenFish.price + charge) * 100) / 100 : 0;
+  const fishTotal = chosenFish ? Math.round((chosenFish.offerPrice + charge) * 100) / 100 : 0;
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -441,7 +442,7 @@ export default function FreshCatchForm({
                       )}
                       <div className="min-w-0 flex-1">
                         <label htmlFor="fc-fish" className={labelClass}>Choose Your Fish *</label>
-                        <SelectMenu id="fc-fish" value={fishId} onChange={pickFish} className={inputClass} listHeight={LIST_HEIGHT} options={fish.map((f) => ({ value: f.id, label: `${f.name}${f.origin ? ` (${f.origin})` : ""} · AED ${formatPrice(f.price)}` }))} />
+                        <SelectMenu id="fc-fish" value={fishId} onChange={pickFish} className={inputClass} listHeight={LIST_HEIGHT} options={fish.map((f) => ({ value: f.id, label: `${f.name}${f.origin ? ` (${f.origin})` : ""} · AED ${formatPrice(f.offerPrice)}${f.discount ? ` (${f.discount}% off)` : ""}` }))} />
                       </div>
                     </div>
 
@@ -501,16 +502,24 @@ export default function FreshCatchForm({
                   {error && <p role="alert" className="text-[13px] text-offer bg-offer/5 border border-offer/20 rounded-lg px-4 py-3">{error}</p>}
 
                   {/* What the price on the button is made of, when a processing charge is added */}
-                  {chosenFish && cookingStyle && charge > 0 && (
+                  {chosenFish && ((cookingStyle && charge > 0) || chosenFish.discount > 0) && (
                     <div className="flex flex-col gap-1 text-[13px] text-navy/70">
                       <p className="flex justify-between gap-3">
-                        <span>{chosenFish.name}</span>
-                        <span>AED {formatPrice(chosenFish.price)}</span>
+                        <span>
+                          {chosenFish.name}
+                          {chosenFish.discount > 0 && <span className="ml-2 rounded-full bg-offer px-2 py-0.5 text-[10px] font-bold text-white">{chosenFish.discount}% OFF</span>}
+                        </span>
+                        <span>
+                          {chosenFish.discount > 0 && <s className="mr-1.5 text-navy/40">AED {formatPrice(chosenFish.price)}</s>}
+                          AED {formatPrice(chosenFish.offerPrice)}
+                        </span>
                       </p>
-                      <p className="flex justify-between gap-3">
-                        <span>{cookingStyle.name} processing charge</span>
-                        <span>AED {formatPrice(charge)}</span>
-                      </p>
+                      {cookingStyle && charge > 0 && (
+                        <p className="flex justify-between gap-3">
+                          <span>{cookingStyle.name} processing charge</span>
+                          <span>AED {formatPrice(charge)}</span>
+                        </p>
+                      )}
                     </div>
                   )}
 

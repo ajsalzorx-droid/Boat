@@ -1,7 +1,9 @@
 // Offers (Admin -> Offers): a percentage off the whole menu, some categories or chosen dishes,
 // optionally only between two dates. Shared by the server (pages, order totals) and the browser.
 
-export type OfferScope = 'all' | 'categories' | 'items'
+// fish: the fresh catch fish (Admin -> Fish), not menu dishes. item_ids then holds fish ids;
+// none = every fish. The % comes off the fish price only, never the processing charge.
+export type OfferScope = 'all' | 'categories' | 'items' | 'fish'
 
 export type Offer = {
   id: string
@@ -53,6 +55,7 @@ export function offerStatus(offer: Offer, now = Date.now()): 'live' | 'scheduled
 }
 
 export function offerCovers(offer: Offer, item: { id: string; category: string }) {
+  if (offer.scope === 'fish') return false // fresh catch fish only (fishOffer), never a menu dish
   if (offer.scope === 'all') return true
   if (offer.scope === 'categories') return offer.categories.includes(item.category)
   return offer.item_ids.includes(item.id)
@@ -62,6 +65,15 @@ export function offerCovers(offer: Offer, item: { id: string; category: string }
 export function bestOffer(offers: Offer[], item: { id: string; category: string }) {
   let best: Offer | undefined
   for (const o of offers) if (offerCovers(o, item) && (!best || o.percent > best.percent)) best = o
+  return best
+}
+
+// The best live offer on a fresh catch fish (Admin -> Fish): offers for "Fresh catch fish" that
+// name this fish, or name none (every fish). Pass live offers only.
+export function fishOffer(offers: Offer[], fishId: string) {
+  let best: Offer | undefined
+  for (const o of offers)
+    if (o.scope === 'fish' && (!o.item_ids?.length || o.item_ids.includes(fishId)) && (!best || o.percent > best.percent)) best = o
   return best
 }
 

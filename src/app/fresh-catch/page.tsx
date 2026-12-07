@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getBusinessInfo } from "@/lib/seo-data";
 import { getActiveMenuItems, getCookingStyles, getFishList, getLiveOffers, withOffers } from "@/lib/menu-data";
-import { unitPrice } from "@/lib/offers";
+import { discounted, fishOffer, unitPrice } from "@/lib/offers";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { getPublicTables } from "@/lib/tables-data";
 import FreshCatchForm from "./FreshCatchForm";
@@ -34,7 +34,12 @@ export default async function FreshCatchPage({ searchParams }: { searchParams: P
     })
     .map((d) => ({ id: d.id, name: d.name, category: d.category, image: d.image, price: Number(d.price) || 0, offerPrice: unitPrice(d), discount: d.discount ?? 0, ingredients: d.ingredients ?? [], spice_choice: d.spice_choice }));
   // The fish from Admin -> Fish
-  const fishList = catches.map((c) => ({ id: c.id, name: c.name, origin: "", price: Number(c.price) || 0, image_url: c.image_url || "", ingredients: [] as string[] }));
+  // The fish from Admin -> Fish, with a live "Fresh catch fish" offer (Admin -> Offers) taken off
+  const fishList = catches.map((c) => {
+    const price = Number(c.price) || 0;
+    const discount = fishOffer(offers, c.id)?.percent ?? 0;
+    return { id: c.id, name: c.name, origin: "", price, discount, offerPrice: discount ? discounted(price, discount) : price, image_url: c.image_url || "", ingredients: [] as string[] };
+  });
   // ?fish=<id or name> (a fish's "Book" on the homepage sends its name): starts with that fish
   const asked = typeof fish === "string" ? fish.trim().toLowerCase() : "";
   const initialFish = fishList.find((c) => c.id === fish || c.name.trim().toLowerCase() === asked)?.id ?? fishList[0]?.id ?? "";

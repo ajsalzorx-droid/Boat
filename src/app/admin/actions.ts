@@ -352,10 +352,15 @@ export async function saveOffer(id: string | null, input: OfferInput) {
     if (!Number.isInteger(percent) || percent < 1 || percent > MAX_OFFER_PERCENT)
       fail(`Discount must be a whole number from 1 to ${MAX_OFFER_PERCENT} %.`)
     const scope = input?.scope
-    if (!['all', 'categories', 'items'].includes(scope)) fail('Choose what the offer applies to.')
+    if (!['all', 'categories', 'items', 'fish'].includes(scope)) fail('Choose what the offer applies to.')
     const known = scope === 'categories' ? (await readMenuCategories(db)).map((c) => c.name) : []
     const categories = scope === 'categories' ? (Array.isArray(input.categories) ? input.categories : []).filter((c) => known.includes(c)) : []
-    const itemIds = scope === 'items' ? (Array.isArray(input.item_ids) ? input.item_ids : []).map(String).slice(0, 200) : []
+    const picked = (Array.isArray(input?.item_ids) ? input.item_ids : []).map(String).slice(0, 200)
+    // Fresh catch fish: the chosen fish that still exist in Admin -> Fish (none chosen = every fish)
+    const fishIds = scope === 'fish' && picked.length
+      ? (await db.collection<IdDoc>('fish_list').find({ _id: { $in: picked } }, { projection: { _id: 1 } }).toArray()).map((f) => String(f._id))
+      : []
+    const itemIds = scope === 'items' ? picked : fishIds
     if (scope === 'categories' && !categories.length) fail('Choose at least one category.')
     if (scope === 'items' && !itemIds.length) fail('Choose at least one dish.')
     const startsAt = day(input?.start_day, 'Start date', 'start')
@@ -1242,7 +1247,7 @@ export async function listOffers(search = '') {
   return withAdmin(async (db) => {
     const broadcastReady = offerBroadcastReady()
     const offerFind = await smartSearch(db.collection('offers'), search, ['title', 'description'])
-    const [subscribers, offers, dishes, categories] = await Promise.all([
+    const [subscribers, offers, dishes, categories, fish] = await Promise.all([
       broadcastReady ? subscriberCount(db) : 0,
       db.collection('offers').find(offerFind).sort({ created_at: -1, _id: 1 }).toArray(),
       db
@@ -1251,9 +1256,12 @@ export async function listOffers(search = '') {
         .sort({ category: 1, name: 1 })
         .toArray(),
       readMenuCategories(db),
+      // For "Fresh catch fish" offers: Admin -> Fish
+      db.collection('fish_list').find({}, { projection: { name: 1, price: 1 } }).sort({ name: 1 }).toArray(),
     ])
     return {
       categories: categories.map((c) => c.name),
+      fish: fish.map((f) => ({ id: String(f._id), name: String(f.name), price: Number(f.price) })),
       broadcastReady,
       subscribers, // the count only: numbers stay on the server
       offers: offers.map((d) => toPlain(d) as unknown as Offer),
@@ -2163,7 +2171,7 @@ const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception']
 export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
 const STAFF_EMAIL_RE = /^[^s@<>]+@[^s@<>]+.[^s@<>]+$/
 const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet
-const MIN_PASSWORD = 8
+const MIN_PASSWORD = 4 // staff logins (kitchen, reception): at least 4 characters
 
 export async function listStaffAccounts() {
   return withAdmin<StaffAccount[]>(async (db) => {
