@@ -9,6 +9,8 @@ import { getBusinessInfo } from '@/lib/seo-data'
 import { getTables, reserveTables } from '@/lib/tables-data'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices } from '@/lib/dish-options'
+import { freshCatchLine } from '@/lib/fresh-catch-data'
+import type { CatchChoice, FreshCatchInfo } from '@/lib/fresh-catch'
 import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
 
 // verify: the number isn't proved on this device yet: the form asks for the WhatsApp code
@@ -44,8 +46,10 @@ export async function takenTables(date: string, time: string): Promise<string[]>
   }
 }
 
-// Saves a table reservation or fish-preparation request; staff see it in Admin -> Bookings
-export async function createBooking(input: BookingInput, guard?: FormGuard): Promise<CreateBookingResult> {
+// Saves a table reservation or fish-preparation request; staff see it in Admin -> Bookings.
+// catchChoice: a fresh catch order with a table (/fresh-catch): the fish goes first in the
+// pre-order, and the booking is tagged "Fresh Catch" in the admin (fresh_catch)
+export async function createBooking(input: BookingInput, guard?: FormGuard, catchChoice?: CatchChoice): Promise<CreateBookingResult> {
   // Bots: a hidden field was filled, or the form was sent instantly
   if (looksLikeBot(guard)) return { ok: false, error: GENERIC_ERROR }
   if (
@@ -115,6 +119,15 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
       }
       items = [...merged.values()]
     }
+    // The fresh catch, checked against today's catch (name and price from the database)
+    let freshCatch: FreshCatchInfo | null = null
+    if (catchChoice) {
+      if (input.type !== 'table') return { ok: false, error: 'Please choose a table booking.' }
+      const fc = await freshCatchLine(db, catchChoice)
+      if (!fc.ok) return { ok: false, error: fc.error }
+      items = [fc.line, ...items]
+      freshCatch = fc.info
+    }
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
 
     // Every check passed: the code is used up now, so a failed check above doesn't cost a new one
@@ -137,6 +150,7 @@ export async function createBooking(input: BookingInput, guard?: FormGuard): Pro
       notes: input.notes.trim() || null,
       items: items.length ? items : null,
       items_total: items.length ? itemsTotal : null,
+      ...(freshCatch && { fresh_catch: freshCatch }),
       status: 'new',
       created_at: new Date(),
     })

@@ -172,8 +172,11 @@ export function actionFailed(res: ActionResult<unknown>): boolean {
   if (res.ok) return false;
   toast(res.error, "error");
   if (res.status === 401) {
-    const next = encodeURIComponent(window.location.pathname);
-    setTimeout(() => window.location.assign(`/admin/login?next=${next}`), 1200);
+    const path = window.location.pathname;
+    const next = encodeURIComponent(path);
+    // The kitchen and the reception desk sign in on their own page
+    const page = path.startsWith("/kitchen") ? "/kitchen/login" : path.startsWith("/reception") ? "/reception/login" : "/admin/login";
+    setTimeout(() => window.location.assign(`${page}?next=${next}`), 1200);
   }
   return true;
 }

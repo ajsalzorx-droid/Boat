@@ -22,6 +22,7 @@ export default function AdminDailyCatchPage() {
     origin: "",
     price: "",
     description: "",
+    ingredients: "",
     image_url: "",
     is_available: true
   });
@@ -38,13 +39,14 @@ export default function AdminDailyCatchPage() {
         origin: item.origin,
         price: item.price.toString(),
         description: item.description || "",
+        ingredients: Array.isArray(item.ingredients) ? item.ingredients.join(", ") : "",
         image_url: item.image_url || "",
         is_available: item.is_available
       });
     } else {
       setEditingId(null);
       setFormData({
-        name: "", origin: "", price: "", description: "", image_url: "", is_available: true
+        name: "", origin: "", price: "", description: "", ingredients: "", image_url: "", is_available: true
       });
     }
     setIsModalOpen(true);
@@ -74,6 +76,7 @@ export default function AdminDailyCatchPage() {
       origin: formData.origin,
       price: parseFloat(formData.price),
       description: formData.description,
+      ingredients: formData.ingredients.split(",").map((d) => d.trim()).filter(Boolean),
       image_url: formData.image_url,
       is_available: formData.is_available
     };
@@ -131,7 +134,7 @@ export default function AdminDailyCatchPage() {
     <div className="h-full min-h-0 flex flex-col gap-6">
       <div className="shrink-0 flex flex-col items-end md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
-          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Daily Catch</h1>
+          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Fresh Catch</h1>
           <p className="text-sm md:text-base text-gray-500">Manage the fresh catches of the day displayed on the homepage.</p>
         </div>
         <button 
@@ -263,6 +266,11 @@ export default function AdminDailyCatchPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
                 <textarea rows={3} value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none"></textarea>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Ingredients (comma separated) <span className="font-normal text-gray-400">· shown on the fresh catch order form; customers can remove any</span></label>
+                <input type="text" value={formData.ingredients} onChange={e => setFormData({...formData, ingredients: e.target.value})} placeholder="Garlic, Lemon, Onion, Coriander" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
               </div>
 
               <div>

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { CalendarDays, ChevronDown, Phone, User, Users, Utensils } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import type { BookingRow } from "./actions";
+import { FreshCatchDetails, FreshCatchTag } from "./FreshCatchTag";
 import { useAbortableFetch } from "./use-admin-list";
 import Pagination from "./Pagination";
 import { formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
 import { formatPrice } from "@/lib/offers";
 import { SkeletonCards } from "./Skeleton";
+import { useDeskArea } from "./desk-role";
 
 // The dashboard's "Table Bookings" tab: upcoming table bookings (new or confirmed), soonest first,
 // with who booked, the table, the visit time and the food they pre-ordered. Confirming or
@@ -26,6 +28,7 @@ const STATUS_STYLE: Record<string, string> = {
 // query: the dashboard's search box (already debounced there). Searched on the server; a newer
 // search or page aborts the request still running (src/app/admin/use-admin-list.ts).
 export default function BookingOrders({ query = "" }: { query?: string }) {
+  const { base } = useDeskArea(); // /admin or /reception: its own Table Booking page
   // The page is for one search: a new search starts on page 1
   const [paged, setPaged] = useState({ query, page: 0 });
   const page = paged.query === query ? paged.page : 0;
@@ -70,6 +73,7 @@ export default function BookingOrders({ query = "" }: { query?: string }) {
                     <span className="min-w-0">{b.name}</span>
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {b.fresh_catch && <FreshCatchTag />}
                     {b.table && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
                         <Utensils size={11} aria-hidden /> {tableLabel(b.table)}
@@ -137,12 +141,13 @@ export default function BookingOrders({ query = "" }: { query?: string }) {
                     )}
                   </>
                 )}
+                {b.fresh_catch && <FreshCatchDetails fc={b.fresh_catch} />}
                 {b.notes && <p className="text-xs text-navy/70 bg-white border border-gray-100 rounded-lg px-3 py-2 break-words">Note: {b.notes}</p>}
               </div>
 
               <div className="p-4 bg-white border-t border-gray-100">
                 <Link
-                  href="/admin/bookings"
+                  href={`${base}/bookings`}
                   className="w-full bg-navy hover:bg-ocean hover:text-navy text-white py-3 rounded-lg flex items-center justify-center gap-2 transition-all font-bold text-xs uppercase tracking-wider no-underline"
                 >
                   <CalendarDays size={16} aria-hidden />

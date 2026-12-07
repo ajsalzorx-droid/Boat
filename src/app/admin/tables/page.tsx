@@ -83,7 +83,7 @@ export default function AdminTablesPage() {
     <div className="space-y-6">
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Tables</h1>
+          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Add Table</h1>
           <p className="text-sm md:text-base text-gray-500">
             The restaurant&rsquo;s tables. Only available tables can be booked on the website.{" "}
             <Link href="/tables" target="_blank" className="inline-flex items-center gap-1 font-semibold text-ocean hover:underline">

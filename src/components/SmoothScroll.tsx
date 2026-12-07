@@ -23,7 +23,7 @@ interface SmoothScrollProps {
 export default function SmoothScroll({ children }: SmoothScrollProps) {
   const pathname = usePathname();
   // Admin and kitchen scroll inside their own panels; Lenis hijacks the wheel and blocks that.
-  const disabled = pathname.startsWith("/admin") || pathname.startsWith("/kitchen");
+  const disabled = pathname.startsWith("/admin") || pathname.startsWith("/kitchen") || pathname.startsWith("/reception");
   const lenisRef = useRef<Lenis | null>(null);
 
   useEffect(() => {

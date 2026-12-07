@@ -580,6 +580,7 @@ export const CONTENT_SECTIONS = [
       fields: [
         { key: 'title', label: 'Name', type: 'text' },
         { key: 'description', label: 'Caption', type: 'text' },
+        { key: 'charge', label: 'Processing charge (AED)', type: 'text', hint: 'A number, e.g. 25. Shown on the card and its details; leave empty to hide.' },
         ...listImage,
       ],
       default: [
@@ -693,7 +694,7 @@ export const CONTENT_SECTIONS = [
       fixedAlt('logo_alt', 'Logo – alt text', cdn('/logo.webp'), 'Boat Seafood Restaurant'),
       text('tagline', 'Tagline', 'Seafood Restaurant'),
       text('location', 'Location', 'Dubai · Waterfront Market'),
-      text('btn_menu', 'Button – View Menu', 'View Menu'),
+      text('btn_menu', 'Button – Menu', 'Menu'),
       text('btn_offers', 'Button – Special Offers', 'Special Offers'),
       text('btn_review', 'Button – Review Us', 'Review Us'),
       link('review_url', 'Review Us link', 'https://share.google/6sDV8BO7ZwyKB4VK0'),

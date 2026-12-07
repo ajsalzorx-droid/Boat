@@ -7,8 +7,19 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSection } from "@/context/ContentContext";
 import { Heading, StyledHeading } from "@/components/ContentText";
-import DailyCatch from "@/components/DailyCatch";
-import type { DailyCatchItem } from "@/lib/menu-data";
+import StyleDetail, { type CookingStyle } from "@/components/StyleDetail";
+import { useState } from "react";
+import { scrollPageTo } from "@/components/SmoothScroll";
+import type { CookingStyleItem } from "@/lib/menu-data";
+
+// Preparation styles shown before "Show More"
+const STYLES_FIRST = 4;
+
+// A style's processing charge as typed in the content ("25", "AED 25") -> "AED 25"; "" when none
+const chargeOf = (v: string | undefined) => {
+  const n = Number(String(v ?? "").replace(/[^\d.]/g, ""));
+  return n > 0 ? `AED ${Number.isInteger(n) ? n : n.toFixed(2)}` : "";
+};
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 // Text, photos and lists come from the SEO Studio; the icons stay fixed by position.
@@ -48,14 +59,18 @@ const fadeUp = (delay = 0) => ({
 });
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
-// dailyCatch: today's fish (Admin -> Daily Catch, the ones marked available), loaded on the server (page.tsx)
-export default function YourFishClient({ dailyCatch }: { dailyCatch: DailyCatchItem[] }) {
+export default function YourFishClient({ cookingStyles }: { cookingStyles: CookingStyleItem[] }) {
   const heroSection = useSection("fish_hero");
   const hero = heroSection.fields;
   const how = useSection("fish_steps");
-  const stylesSection = useSection("fish_styles");
   const story = useSection("fish_story");
-  const cta = useSection("fish_cta").fields;
+  const stylesSection = useSection("fish_styles");
+  // Admin -> Cooking Styles; the older Preparation Styles list (SEO Studio) only while none are added
+  const styles: Record<string, string>[] = cookingStyles.length
+    ? cookingStyles.map((c) => ({ title: c.name, description: c.description ?? "", image: c.image_url, alt: `${c.name} fish prepared at Boat Seafood Restaurant, Dubai`, charge: c.charge == null ? "" : String(c.charge) }))
+    : stylesSection.items;
+  const [showAllStyles, setShowAllStyles] = useState(false);
+  const [viewingStyle, setViewingStyle] = useState<CookingStyle | null>(null);
 
   const steps = how.items.map((step, i) => ({
     title: step.title,
@@ -64,7 +79,6 @@ export default function YourFishClient({ dailyCatch }: { dailyCatch: DailyCatchI
     alt: step.alt,
     number: String(i + 1).padStart(2, "0"),
   }));
-  const styles = stylesSection.items;
   const features = [story.fields.feature1, story.fields.feature2, story.fields.feature3].map((label, i) => ({
     label,
     icon: featureIcons[i].icon,
@@ -200,8 +214,99 @@ export default function YourFishClient({ dailyCatch }: { dailyCatch: DailyCatchI
           </div>
         </section>
 
-        {/* Today's fresh catch (Admin -> Daily Catch): shown while any fish is marked available */}
-        {dailyCatch.length > 0 && <DailyCatch items={dailyCatch} />}
+
+        {/* ══════════════════════════════════════════════════════════
+            PREPARATION STYLES: how the chefs can cook the catch (Fried, Grilled, Tawa...),
+            edited in Admin -> Content -> Your Fish -> Preparation Styles
+        ══════════════════════════════════════════════════════════ */}
+        <section id="styles" className="bg-[#F7F3EA] py-28 px-8 md:px-20">
+          <div>
+            <motion.div {...fadeUp()} className="text-center mb-20">
+              <div className="flex items-center justify-center gap-4 mb-5">
+                <span className="w-14 h-[1px] bg-[#C89B4B]/50" />
+                <span className="font-cormorant italic text-[#C89B4B] text-2xl tracking-wide">
+                  {stylesSection.fields.eyebrow}
+                </span>
+                <span className="w-14 h-[1px] bg-[#C89B4B]/50" />
+              </div>
+              <StyledHeading as="h2" choice={stylesSection.fields.title_style} className="font-playfair text-[clamp(22px,4vw,50px)] font-semibold text-[#0E2A47] mb-5">
+                {stylesSection.fields.title}
+              </StyledHeading>
+              <p className="font-jost text-[14.5px] text-[#0E2A47]/55 font-light max-w-lg mx-auto leading-relaxed">
+                {stylesSection.fields.body}
+              </p>
+            </motion.div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 mb-14">
+              {/* All styles are in the HTML (search engines read them); past the first few they are only hidden until Show More */}
+              {styles.map((s, i) => (
+                <motion.article
+                  key={i}
+                  {...fadeUp((i % STYLES_FIRST) * 0.07)}
+                  onClick={() => setViewingStyle({ title: s.title ?? "", description: s.description ?? "", image: s.image ?? "", alt: s.alt, charge: chargeOf(s.charge) })}
+                  className={`group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-2 transition-all duration-500 cursor-pointer ${!showAllStyles && i >= STYLES_FIRST ? "hidden" : ""}`}
+                >
+                  <div className="relative aspect-square overflow-hidden bg-[#0E2A47]/5">
+                    {s.image && (
+                      <Image
+                        src={s.image}
+                        alt={s.alt || s.title}
+                        fill
+                        className="object-cover transition-transform duration-700 group-hover:scale-110"
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-[#0E2A47]/0 group-hover:bg-[#0E2A47]/20 transition-colors duration-500" />
+                    {/* Processing charge (Admin -> Content -> Preparation Styles), like the catch cards' price */}
+                    {chargeOf(s.charge) && (
+                      <div className="absolute top-2 left-2 md:top-4 md:left-4 bg-white/90 backdrop-blur-md px-2.5 py-1 md:px-3.5 md:py-1.5 rounded-full shadow-sm">
+                        <span className="font-jost text-[8px] md:text-[9px] tracking-[1.5px] md:tracking-[2px] uppercase text-[#0E2A47] font-bold whitespace-nowrap">
+                          <span className="hidden sm:inline">Processing </span>{chargeOf(s.charge)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-4 py-4">
+                    <StyledHeading as="h3" choice={stylesSection.fields.item_title_style} className="font-playfair text-[15px] font-semibold text-[#0E2A47] mb-1">
+                      {/* the keyboard way to the details (a click anywhere on the card works too) */}
+                      <button type="button" className="cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy">
+                        {s.title}
+                      </button>
+                    </StyledHeading>
+                    <p className="font-jost text-[11.5px] text-[#0E2A47]/50 font-light leading-relaxed">
+                      {s.description}
+                    </p>
+                  </div>
+                  <div className="h-[2px] w-0 group-hover:w-full bg-[#C89B4B] transition-all duration-500 mx-auto" />
+                </motion.article>
+              ))}
+            </div>
+
+            {/* Show More: the rest of the styles open here (the page stays put; no link away) */}
+            {styles.length > STYLES_FIRST && (
+              <motion.div {...fadeUp(0.2)} className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Show Less: back up to the top of the styles (under the fixed navbar), so
+                    // the page doesn't stay down where the extra cards were
+                    if (showAllStyles) {
+                      const top = document.getElementById("styles")?.getBoundingClientRect().top;
+                      if (top !== undefined) scrollPageTo(top + window.scrollY - 90);
+                    }
+                    setShowAllStyles((v) => !v);
+                  }}
+                  aria-expanded={showAllStyles}
+                  className="group inline-flex items-center gap-3 bg-[#0E2A47] text-white font-jost text-[11px] font-semibold tracking-[3px] uppercase px-10 py-4 max-md:whitespace-nowrap max-md:px-7 rounded-lg transition-all duration-300 hover:bg-[#C89B4B] hover:shadow-lg hover:shadow-[#C89B4B]/25 hover:-translate-y-0.5"
+                >
+                  {showAllStyles ? "Show Less" : "Show More"}
+                  <svg className={`w-4 h-4 transition-transform ${showAllStyles ? "rotate-180" : "group-hover:translate-y-0.5"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+              </motion.div>
+            )}
+          </div>
+          <StyleDetail style={viewingStyle} onClose={() => setViewingStyle(null)} />
+        </section>
 
         {/* ══════════════════════════════════════════════════════════
             2. HOW IT WORKS
@@ -257,76 +362,6 @@ export default function YourFishClient({ dailyCatch }: { dailyCatch: DailyCatchI
                 </motion.article>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* ══════════════════════════════════════════════════════════
-            3. PREPARATION STYLES
-        ══════════════════════════════════════════════════════════ */}
-        <section id="styles" className="bg-[#F7F3EA] py-28 px-8 md:px-20">
-          <div>
-            {/* Section header */}
-            <motion.div {...fadeUp()} className="text-center mb-20">
-              <div className="flex items-center justify-center gap-4 mb-5">
-                <span className="w-14 h-[1px] bg-[#C89B4B]/50" />
-                <span className="font-cormorant italic text-[#C89B4B] text-2xl tracking-wide">
-                  {stylesSection.fields.eyebrow}
-                </span>
-                <span className="w-14 h-[1px] bg-[#C89B4B]/50" />
-              </div>
-              <StyledHeading as="h2" choice={stylesSection.fields.title_style} className="font-playfair text-[clamp(22px,4vw,50px)] font-semibold text-[#0E2A47] mb-5">
-                {stylesSection.fields.title}
-              </StyledHeading>
-              <p className="font-jost text-[14.5px] text-[#0E2A47]/55 font-light max-w-lg mx-auto leading-relaxed">
-                {stylesSection.fields.body}
-              </p>
-            </motion.div>
-
-            {/* 4 × 2 grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 mb-14">
-              {styles.map((s, i) => (
-                <motion.article
-                  key={i}
-                  {...fadeUp(i * 0.07)}
-                  className="group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-2 transition-all duration-500 cursor-default"
-                >
-                  {/* Image */}
-                  <div className="relative aspect-square overflow-hidden">
-                    <Image
-                      src={s.image}
-                      alt={s.alt || s.title}
-                      fill
-                      className="object-cover transition-transform duration-700 group-hover:scale-110"
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                    />
-                    {/* Dark veil on hover */}
-                    <div className="absolute inset-0 bg-[#0E2A47]/0 group-hover:bg-[#0E2A47]/20 transition-colors duration-500" />
-                  </div>
-                  {/* Label */}
-                  <div className="px-4 py-4">
-                    <StyledHeading as="h3" choice={stylesSection.fields.item_title_style} className="font-playfair text-[15px] font-semibold text-[#0E2A47] mb-1">
-                      {s.title}
-                    </StyledHeading>
-                    <p className="font-jost text-[11.5px] text-[#0E2A47]/50 font-light leading-relaxed">
-                      {s.description}
-                    </p>
-                  </div>
-                  {/* Gold bottom accent */}
-                  <div className="h-[2px] w-0 group-hover:w-full bg-[#C89B4B] transition-all duration-500 mx-auto" />
-                </motion.article>
-              ))}
-            </div>
-
-            {/* And much more pill */}
-            <motion.div {...fadeUp(0.2)} className="flex justify-center">
-              <a
-                href="/menu"
-                className="group inline-flex items-center gap-3 bg-[#0E2A47] text-white font-jost text-[11px] font-semibold tracking-[3px] uppercase px-10 py-4 max-md:whitespace-nowrap max-md:px-7 rounded-lg transition-all duration-300 hover:bg-[#C89B4B] hover:shadow-lg hover:shadow-[#C89B4B]/25 hover:-translate-y-0.5"
-              >
-                {stylesSection.fields.cta}
-                <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
-              </a>
-            </motion.div>
           </div>
         </section>
 
@@ -400,54 +435,6 @@ export default function YourFishClient({ dailyCatch }: { dailyCatch: DailyCatchI
               {/* Decorative gold ring */}
               <div className="absolute -bottom-6 -right-6 w-32 h-32 rounded-full border-2 border-[#C89B4B]/20 -z-10 hidden md:block" />
               <div className="absolute -top-6 -left-6 w-20 h-20 rounded-full border border-[#C89B4B]/15 -z-10 hidden md:block" />
-            </motion.div>
-          </div>
-        </section>
-
-        {/* ══════════════════════════════════════════════════════════
-            5. FINAL CTA
-        ══════════════════════════════════════════════════════════ */}
-        <section className="relative overflow-hidden bg-[#0E2A47] py-28 px-8 md:px-20">
-          {/* subtle radial glow */}
-          <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] rounded-full bg-[#C89B4B]/5 blur-3xl" />
-          </div>
-
-          <div className="relative max-w-3xl mx-auto text-center">
-            <motion.div {...fadeUp()}>
-              <span className="font-jost text-[10px] tracking-[5px] uppercase text-[#C89B4B] font-semibold block mb-6">
-                {cta.eyebrow}
-              </span>
-              <StyledHeading as="h2" choice={cta.title_style} className="font-playfair text-[clamp(22px,4.5vw,56px)] font-semibold text-white leading-[1.15] mb-6">
-                {cta.title}
-              </StyledHeading>
-              <p className="font-jost text-[15px] text-white/55 font-light leading-relaxed mb-10 max-w-xl mx-auto">
-                {cta.body}
-              </p>
-
-              <div className="flex flex-wrap justify-center gap-4 mb-8">
-                <a
-                  href={cta.cta_link}
-                  // Outside links (WhatsApp) open in a new tab; the booking page opens here
-                  {...(/^https?:/.test(cta.cta_link) && { target: "_blank", rel: "noopener noreferrer" })}
-                  className="group inline-flex items-center gap-2.5 bg-[#C89B4B] text-[#0E2A47] font-jost text-[11px] font-bold tracking-[3px] uppercase px-10 py-4 max-md:whitespace-nowrap max-md:px-7 rounded-lg transition-all duration-300 hover:bg-white hover:shadow-xl hover:shadow-[#C89B4B]/30 hover:-translate-y-0.5"
-                >
-                  {cta.cta}
-                  <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
-                </a>
-                <a
-                  href={cta.cta2_link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 border-2 border-white/20 text-white font-jost text-[11px] font-semibold tracking-[3px] uppercase px-10 py-4 max-md:whitespace-nowrap max-md:px-7 rounded-lg transition-all duration-300 hover:border-[#C89B4B]/60 hover:text-[#C89B4B] hover:-translate-y-0.5"
-                >
-                  {cta.cta2}
-                </a>
-              </div>
-
-              <p className="font-jost text-[12px] text-white/30 tracking-wide">
-                {cta.note}
-              </p>
             </motion.div>
           </div>
         </section>

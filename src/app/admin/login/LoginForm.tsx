@@ -1,0 +1,124 @@
+"use client";
+
+import { useState } from "react";
+import { login } from "./actions";
+import { useRouter } from "next/navigation";
+import { Lock, User, ArrowRight } from "lucide-react";
+import { cdn } from "@/lib/cdn";
+import type { Role } from "@/lib/session";
+
+// The staff sign-in form, on three pages: /admin/login (every account), /kitchen/login (kitchen
+// logins only) and /reception/login (reception logins only). only: the one role that page accepts.
+export default function LoginForm({ portal, only }: { portal: string; only?: "kitchen" | "reception" }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const router = useRouter();
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    const res = await login(email, password, only);
+
+    if (!res.ok) {
+      setError(res.error);
+      setLoading(false);
+    } else {
+      // Only follow same-site paths so ?next= can't redirect off the site
+      const next = new URLSearchParams(window.location.search).get("next");
+      // Follow ?next= only inside this account's own area (admin: /admin, /kitchen, /reception; SEO: /seo; kitchen: /kitchen; reception: /reception)
+      const areas: Record<Role, RegExp> = {
+        seo: /^\/seo(\/|$)/,
+        kitchen: /^\/kitchen(\/|$)/,
+        reception: /^\/reception(\/|$)/,
+        admin: /^\/(admin|kitchen|reception)(\/|$)/,
+      };
+      const target = next && /^\/(?![/\\])/.test(next) && !/\/login(\/|$)/.test(next) && areas[res.role].test(next) ? next : res.home;
+      router.push(target);
+    }
+  };
+
+  const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : null;
+
+  return (
+    <div className="min-h-screen bg-navy text-white flex flex-col items-center justify-center p-4">
+      <div className="absolute inset-0 z-0">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a decorative background, as before */}
+        <img src={cdn("/images/custom/hero_waterfront_dubai_1777327086914.webp")} className="w-full h-full object-cover opacity-20" alt="" />
+        <div className="absolute inset-0 bg-gradient-to-t from-navy via-navy/80 to-navy/40"></div>
+      </div>
+
+      <div className="relative z-10 w-full max-w-md">
+        <div className="text-center mb-10">
+          <h1 className="font-playfair text-4xl font-bold mb-2">Boat Seafood</h1>
+          <p className="text-ocean text-[10px] tracking-[4px] uppercase font-bold">{portal}</p>
+        </div>
+
+        <form onSubmit={handleLogin} className="bg-white/10 backdrop-blur-xl border border-white/20 rounded-2xl p-8 shadow-2xl">
+          <h2 className="text-xl font-semibold mb-1">Sign In</h2>
+          <p className="text-sm text-white/50 mb-6">
+            {who ? `Use the ${who} username and password from the admin.` : "Use your email or username."}
+          </p>
+
+          {error && <div className="bg-red-500/20 border border-red-500/50 text-red-200 p-3 rounded-lg text-sm mb-6">{error}</div>}
+
+          <div className="space-y-4 mb-8">
+            <div>
+              <label htmlFor="login-user" className="block text-[10px] tracking-[2px] uppercase text-white/60 mb-2">
+                {who ? "Username" : "Email or Username"}
+              </label>
+              <div className="relative">
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40">
+                  <User size={18} />
+                </div>
+                <input
+                  id="login-user"
+                  type="text"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
+                  placeholder={who ? `e.g. ${who}` : "Email or username"}
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="login-pass" className="block text-[10px] tracking-[2px] uppercase text-white/60 mb-2">Password</label>
+              <div className="relative">
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40">
+                  <Lock size={18} />
+                </div>
+                <input
+                  id="login-pass"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
+                  placeholder="••••••••"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-ocean hover:bg-white text-navy font-bold py-3.5 rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+          >
+            {loading ? "Signing in..." : "Sign In"}
+            {!loading && <ArrowRight size={18} />}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -10,6 +10,8 @@ import { giveBackFreshCode, hasFreshCode, spendFreshCode, verifiedPhone, VERIFY_
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
+import { freshCatchLine } from '@/lib/fresh-catch-data'
+import type { CatchChoice } from '@/lib/fresh-catch'
 
 // choices (spice level, ingredients left out) are checked against the dish (src/lib/dish-options.ts)
 export type OrderLine = { id: string; quantity: number } & DishChoices
@@ -84,7 +86,9 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
 export type DeliveryDetails = OrderCustomer & { location: string; map?: { lat: number; lng: number } | null }
 const DELIVERY_LOCATION_MAX = 200 // the form's maxLength matches (DishDetail.tsx)
 
-export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | undefined, details: DeliveryDetails): Promise<PlaceOrderResult> {
+// catchChoice: a fresh catch takeaway (/fresh-catch): the fish is the order (menu dishes may be
+// none), and it is tagged "Fresh Catch" in Admin -> Delivery (fresh_catch)
+export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | undefined, details: DeliveryDetails, catchChoice?: CatchChoice): Promise<PlaceOrderResult> {
   const refused = await orderRefused(guard)
   if (refused) return { ok: false, error: refused }
 
@@ -110,8 +114,14 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
   let codeUsed = false // the code was used up, but the order is not saved yet
   try {
     const db = await getDb()
-    const priced = await priceLines(db, lines)
+    const fc = catchChoice ? await freshCatchLine(db, catchChoice) : null
+    if (fc && !fc.ok) return fc
+    const priced: Priced = fc && !lines?.length ? { ok: true, items: [], total: 0 } : await priceLines(db, lines)
     if (!priced.ok) return priced
+    if (fc?.ok) {
+      priced.items = [fc.line, ...priced.items]
+      priced.total = Math.round((priced.total + fc.line.price) * 100) / 100
+    }
 
     // Every check passed: the code is used up now, so a refused cart doesn't cost a new one
     if (!(await spendFreshCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
@@ -126,6 +136,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
       location_map: map,
       items: priced.items,
       items_total: priced.total,
+      ...(fc?.ok && { fresh_catch: fc.info }),
       status: 'new',
       created_at: new Date(),
     })

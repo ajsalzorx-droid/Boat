@@ -1,7 +1,8 @@
 "use client";
 
+import { FreshCatchDetails, FreshCatchTag } from "../FreshCatchTag";
 import { useState } from "react";
-import { deleteDelivery, deliveryToKitchen, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
+import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import LocationMap, { pinOf } from "../LocationMap";
 import { RESTAURANT_PIN } from "@/lib/address-lookup";
@@ -9,11 +10,12 @@ import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { Check, ChefHat, ChevronDown, Clock, CookingPot, Flame, MapPin, MessageCircle, Phone, RefreshCw, Send, Trash2, Truck, Users, UtensilsCrossed, X } from "lucide-react";
+import { Check, ChefHat, ChevronDown, Clock, CookingPot, Flame, Heart, MapPin, MessageCircle, Phone, RefreshCw, Send, Trash2, Truck, Users, UtensilsCrossed, X } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
 import { cookingLabel, dubaiClock, dubaiDateTime, type DeliveryStatus } from "@/lib/deliveries";
 import { SkeletonCards } from "../Skeleton";
+import { useDeskArea } from "../desk-role";
 
 // Admin -> Delivery: delivery orders from the website (a dish's "Add to order" -> Delivery).
 // Confirm asks for the cooking time, sends the food to the kitchen screen (src/lib/kitchen.ts) and the customer a WhatsApp
@@ -54,6 +56,8 @@ const when = (d: string) => dubaiDateTime(d); // Dubai time, like every time her
 type Data = { deliveries: DeliveryRow[]; total: number; counts: Record<DeliveryStatusFilter, number>; whatsappApi: boolean };
 
 export default function AdminDeliveriesPage() {
+  // The reception desk (/reception/deliveries) uses this page too, without Delete
+  const isAdmin = useDeskArea().role === "admin";
   const [view, setView] = useState<View>({ status: "new", page: 0 });
   // Search on the server (name, phone, address, dish): debounced, and an older request is
   // aborted when a newer one starts (src/app/admin/use-admin-list.ts). A new search starts on page 1.
@@ -158,6 +162,25 @@ export default function AdminDeliveriesPage() {
     setTelling(null);
     if (actionFailed(res)) return;
     toast(`WhatsApp sent to ${d.name}: arriving in about ${cookingLabel(picked.minutes)}`);
+    load();
+  };
+
+  // The last step, once it has arrived: a thank-you with the Google review link and a short note
+  const tellDelivered = async (d: DeliveryRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Thank ${d.name} for their order?`,
+      text: `${d.name} (${d.phone}) gets a WhatsApp message that the order has been delivered, thanking them, with the link to leave a Google review.`,
+      confirmText: "Send WhatsApp",
+      withTime: false,
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(d.id);
+    const res = await notifyDeliveryComplete(d.id, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${d.name}: delivered`);
     load();
   };
 
@@ -268,8 +291,9 @@ export default function AdminDeliveriesPage() {
               <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider mb-1 text-emerald-700">
-                    <Truck size={13} /> Delivery
+                    <Truck size={13} /> {d.fresh_catch ? "Take Away" : "Delivery"}
                   </span>
+                  {d.fresh_catch && <span className="ml-2 align-top"><FreshCatchTag /></span>}
                   <p className="font-playfair text-xl font-bold text-navy leading-tight">AED {formatPrice(d.items_total)}</p>
                   <p className="text-xs font-semibold text-navy/60 mt-0.5">
                     {d.items.reduce((n, i) => n + i.quantity, 0)} {d.items.reduce((n, i) => n + i.quantity, 0) === 1 ? "dish" : "dishes"} · {when(d.created_at)}
@@ -288,6 +312,7 @@ export default function AdminDeliveriesPage() {
                     <Phone size={13} className="shrink-0" /> {d.phone}
                   </a>
                 </div>
+                {d.fresh_catch && <FreshCatchDetails fc={d.fresh_catch} />}
 
                 {/* Status in one line: the cooking time, and what the kitchen is doing */}
                 {d.status === "confirmed" && (
@@ -434,14 +459,34 @@ export default function AdminDeliveriesPage() {
                     </button>
                   )
                 )}
+                {/* Delivered (after the on-its-way message): thank the customer */}
+                {d.status === "confirmed" && d.kitchen?.ready_notified_at && (
+                  d.complete_notified_at ? (
+                    <span className="w-full flex items-center justify-center gap-1.5 py-2 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> Thank-you message sent · {dubaiClock(d.complete_notified_at)}
+                      <button type="button" onClick={() => tellDelivered(d)} disabled={telling === d.id} className="ml-1 underline hover:text-navy disabled:opacity-50">
+                        {telling === d.id ? "Sending..." : "Send again"}
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => tellDelivered(d)}
+                      disabled={telling === d.id}
+                      title="Tell the customer the order was delivered, and thank them"
+                      className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60"
+                    >
+                      <Heart size={14} /> {telling === d.id ? "Sending..." : "Send: delivered"}
+                    </button>
+                  )
+                )}
                 {d.status !== "cancelled" && (
                   <button onClick={() => cancel(d)} title="Cancel delivery" aria-label={`Cancel delivery for ${d.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">
                     <X size={16} />
                   </button>
                 )}
-                <button onClick={() => remove(d)} title="Delete delivery" aria-label={`Delete delivery for ${d.name}`} className="p-2.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+                {isAdmin && <button onClick={() => remove(d)} title="Delete delivery" aria-label={`Delete delivery for ${d.name}`} className="p-2.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
                   <Trash2 size={16} />
-                </button>
+                </button>}
               </div>
             </article>
           ))}

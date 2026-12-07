@@ -1,10 +1,10 @@
-import { getAvailableCatch } from "@/lib/menu-data";
+import { getCookingStyles } from "@/lib/menu-data";
 import YourFishClient from "./YourFishClient";
 
-// The Fresh Catch page (navbar "Fresh Catch"). Today's catch comes from Admin -> Daily Catch on the
-// server, so it is in the HTML; it is cached under the menu tag, which the Daily Catch admin
-// actions refresh, so an added or changed fish shows on the next visit.
+// The Fresh Catch page (navbar "Fresh Catch"). Today's catch cards are on the homepage only.
+// The cooking styles (Grilled, Tawa...) come from Admin -> Cooking Styles, loaded on the server and
+// cached until a style is saved or deleted (src/lib/menu-data.ts).
 export default async function YourFishPage() {
-  const dailyCatch = await getAvailableCatch();
-  return <YourFishClient dailyCatch={dailyCatch} />;
+  const cookingStyles = await getCookingStyles();
+  return <YourFishClient cookingStyles={cookingStyles} />;
 }
