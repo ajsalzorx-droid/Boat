@@ -259,18 +259,6 @@ export const CONTENT_SECTIONS = [
     },
   },
   {
-    id: 'daily_catch',
-    page: 'home',
-    label: "Today's Catch",
-    fields: [
-      eyebrow('Fresh From the Market'),
-      ...heading("Today's", 'Catch'),
-      body('Our selection changes every morning based on what the ocean provides. Hand-picked at the Waterfront Market at dawn.'),
-      text('cta', 'Link text', 'View Market Menu'),
-      itemHeading('Catch names', 'h3', 'catch'),
-    ],
-  },
-  {
     id: 'manifesto',
     page: 'home',
     label: 'Brand Manifesto (quote)',

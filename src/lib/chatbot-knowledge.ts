@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
-import { getActiveMenuItems, getAvailableCatch, getLiveOffers, withOffers } from '@/lib/menu-data'
+import { getActiveMenuItems, getLiveOffers, withOffers } from '@/lib/menu-data'
 import { discounted, formatPrice, toDubaiDay, type Offer } from '@/lib/offers'
 import { siteUrl } from '@/lib/seo'
 import { getBusinessInfo } from '@/lib/seo-data'
@@ -38,10 +38,9 @@ function offerLine(offer: Offer, items: MenuItem[]) {
 }
 
 export async function restaurantKnowledge() {
-  const [menu, offers, freshCatch, business] = await Promise.all([
+  const [menu, offers, business] = await Promise.all([
     getActiveMenuItems(),
     getLiveOffers(),
-    getAvailableCatch(),
     getBusinessInfo(),
   ])
   const items = withOffers(menu, offers)
@@ -68,11 +67,6 @@ export async function restaurantKnowledge() {
   for (const category of new Set(items.map((i) => i.category))) {
     const dishes = items.filter((i) => i.category === category).map(dishLine)
     lines.push(`${category}:`, ...new Set(dishes)) // a dish entered twice is only told once
-  }
-  if (freshCatch.length) {
-    lines.push('', 'FRESH CATCH (availability changes, ask staff to confirm)')
-    const catches = freshCatch.map((c) => `- ${c.name} (${c.origin}): AED ${formatPrice(Number(c.price) || 0)}`)
-    lines.push(...new Set(catches))
   }
 
   const text = lines.join('\n')

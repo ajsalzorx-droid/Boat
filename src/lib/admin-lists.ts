@@ -1,15 +1,14 @@
 import 'server-only'
-import type { Db, Filter, Document } from 'mongodb'
+import type { Collection, Db, Filter, Document } from 'mongodb'
+import { cleanSearch, containsPattern, escapeRegex, fallbackLetters, wordStartPattern } from '@/lib/search-match'
 import { toPlain } from '@/lib/mongodb'
 import { CODE_LENGTH, normalizeCode } from '@/lib/game-claims'
 import { dropNoDiscountClaims } from '@/lib/game-played'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
-import type { DailyCatchRow, GameClaimFilter, GameClaimRow, MenuItemRow } from '@/app/admin/actions'
+import type { GameClaimFilter, GameClaimRow, MenuItemRow } from '@/app/admin/actions'
 
 // Paged, searchable lists for the admin tables (Menu, Daily Catch). Used by the Server Actions
 // and by the GET routes under /api/admin, which the search box calls (those can be aborted).
-
-export const MAX_SEARCH_LENGTH = 60
 
 export type ListQuery = { page: number; pageSize: number; search?: string }
 
@@ -22,21 +21,29 @@ function paging({ page, pageSize }: ListQuery) {
 // Case-insensitive "contains" on any of the fields. The text is escaped, so it is matched
 // literally (no regex injection), and capped in length.
 export function searchFilter(search: string | undefined, fields: string[]): Filter<Document> {
-  const q = String(search ?? '').trim().slice(0, MAX_SEARCH_LENGTH)
+  const q = cleanSearch(search)
   if (!q) return {}
-  const pattern = escapeRegex(q)
+  const pattern = containsPattern(q)
   return { $or: fields.map((f) => ({ [f]: { $regex: pattern, $options: 'i' } })) }
 }
 
-function escapeRegex(s: string) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// The search filter every list uses (the rule: src/lib/search-match.ts): "contains" first; when
+// nothing in `scope` matches that at all, words starting with the first two letters typed (a typo
+// or an unfinished word: "grlld" finds "Grilled"). One extra count, only when there is a search.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any collection: the filter is plain
+export async function smartSearch(col: Collection<any>, search: string | undefined, fields: string[], scope: Filter<Document> = {}): Promise<Filter<Document>> {
+  const exact = searchFilter(search, fields)
+  const letters = fallbackLetters(search)
+  if (!letters || (await col.countDocuments({ ...scope, ...exact }, { limit: 1 }))) return exact
+  const pattern = wordStartPattern(letters)
+  return { $or: fields.map((f) => ({ [f]: { $regex: pattern, $options: 'i' } })) }
 }
 
 // Dishes, newest first. Search: name, category, tag, ingredients
 export async function queryMenuItems(db: Db, query: ListQuery) {
   const { size, skip } = paging(query)
-  const filter = searchFilter(query.search, ['name', 'category', 'tag', 'ingredients'])
   const items = db.collection('menu_items')
+  const filter = await smartSearch(items, query.search, ['name', 'category', 'tag', 'ingredients'])
   const [docs, total] = await Promise.all([
     items.find(filter).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
     items.countDocuments(filter),
@@ -98,9 +105,13 @@ export async function queryGameClaims(db: Db, query: ListQuery & { filter?: stri
     if (digits) or.push({ phone: { $regex: digits.length >= 4 && digits.startsWith('0') ? digits.slice(1) : digits } })
     find.$or = or
   }
+  const col = db.collection<ClaimDoc>('game_claims')
+  // Nothing matches at all: names starting with the first two letters (a typo; never for a code
+  // or a number, src/lib/search-match.ts)
+  const letters = fallbackLetters(q)
+  if (letters && !(await col.countDocuments(find, { limit: 1 }))) find.$or = [{ name: { $regex: wordStartPattern(letters), $options: 'i' } }]
   const ready = { status: 'open' as const, percent: { $gt: 0 }, expires_at: { $gt: now } }
   const where = { ...find, ...(filter === 'ready' ? ready : filter === 'used' ? { status: 'used' } : {}) }
-  const col = db.collection<ClaimDoc>('game_claims')
   const [docs, total, readyCount, usedCount, allCount, offersCount] = await Promise.all([
     // Ready to use: customers claiming on a bill now come first (Play & Win -> Claim)
     col.find(where).sort(filter === 'ready' ? { redeem_requested_at: -1, created_at: -1, _id: 1 } : { created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
@@ -111,16 +122,4 @@ export async function queryGameClaims(db: Db, query: ListQuery & { filter?: stri
     db.collection('bot_contacts').countDocuments({ source: 'game', opted_in: true }),
   ])
   return { claims: docs.map(claimRow), total, counts: { ready: readyCount, used: usedCount, all: allCount }, offersCount }
-}
-
-// Daily catch, last edited first. Search: name, origin
-export async function queryDailyCatch(db: Db, query: ListQuery) {
-  const { size, skip } = paging(query)
-  const filter = searchFilter(query.search, ['name', 'origin'])
-  const catches = db.collection('daily_catch')
-  const [docs, total] = await Promise.all([
-    catches.find(filter).sort({ updated_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
-    catches.countDocuments(filter),
-  ])
-  return { items: docs.map((d) => toPlain(d) as unknown as DailyCatchRow), total }
 }

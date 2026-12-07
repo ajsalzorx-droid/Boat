@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { saveMenuItem, deleteMenuItem, listMenuCategories, type MenuItemRow } from "../actions";
 import { actionFailed, confirmDialog, uploadAdminImage, saved } from "../client-helpers";
-import { Plus, Edit, Trash2, X, Upload } from "lucide-react";
+import { Edit, Trash2, X, Upload } from "lucide-react";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { toast } from "../Toaster";
 import { isPending, pendingId, PENDING_ROW, useAdminList } from "../use-admin-list";
 import { hasSpiceChoice } from "@/lib/dish-options";
 import { SkeletonRows } from "../Skeleton";
+import AddButton from "../AddButton";
 
 const PAGE_SIZE = 8;
 
@@ -155,12 +156,7 @@ export default function AdminMenuPage() {
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Menu Management</h1>
           <p className="text-sm md:text-base text-gray-500">Add, edit, or remove items from your restaurant menu.</p>
         </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Add New Item
-        </button>
+        <AddButton onClick={() => handleOpenModal()}>Add New Item</AddButton>
       </div>
 
       <div className="shrink-0 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">

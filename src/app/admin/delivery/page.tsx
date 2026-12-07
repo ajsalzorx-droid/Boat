@@ -6,6 +6,7 @@ import { listDeliveryApps, saveDeliveryApps } from "../actions";
 import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { deliveryAppProblem, DELIVERY_LIMITS, type DeliveryApp } from "@/lib/delivery";
 import { SkeletonList } from "../Skeleton";
 
@@ -56,6 +57,7 @@ export default function AdminDeliveryPage() {
     const fresh = res.data ?? apps;
     setRows(fresh.map((a, i) => ({ ...a, key: next[i]?.key ?? nextKey++ })));
     toast(done);
+    if (q) found.reload(); // a renamed or new app: search again
     return null;
   };
 
@@ -95,11 +97,15 @@ export default function AdminDeliveryPage() {
   };
 
   const shown = rows.filter((r) => r.visible);
-  // Search: the list is one short record (at most ${DELIVERY_LIMITS.apps} apps), all on screen, so it is
-  // filtered here as you type. Moving is off while searching (the order is the whole list's).
-  const [search, setSearch] = useState("");
-  const q = search.trim().toLowerCase();
-  const listed = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || r.url.toLowerCase().includes(q)) : rows;
+  // Search on the server (GET /api/admin/delivery-apps?q= gives the names of the matching apps):
+  // debounced while typing, a newer search aborts the one still on its way (../use-admin-list.ts); a
+  // typo still finds apps starting with its first two letters (src/lib/search-match.ts). The list
+  // edited here stays whole. Moving is off while searching (the order is the whole list's).
+  const s = useDebouncedSearch();
+  const found = useAbortableFetch<string[] | null>(`/api/admin/delivery-apps?${new URLSearchParams({ q: s.query })}`);
+  const q = s.query;
+  const names = q && found.data ? new Set(found.data.map((n) => n.toLowerCase())) : null;
+  const listed = names ? rows.filter((r) => names.has(r.name.trim().toLowerCase())) : rows;
 
   return (
     <div className="space-y-6">
@@ -129,7 +135,15 @@ export default function AdminDeliveryPage() {
         </p>
       </div>
 
-      <SearchBox value={search} onChange={setSearch} onEnter={() => {}} onClear={() => setSearch("")} busy={false} placeholder="Search apps by name or link" label="Search delivery apps" />
+      <SearchBox
+        value={s.search}
+        onChange={s.setSearch}
+        onEnter={s.searchNow}
+        onClear={s.clearSearch}
+        busy={s.typing || (!!q && found.pending)}
+        placeholder="Search apps by name or link"
+        label="Search delivery apps"
+      />
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 divide-y divide-gray-100">
         {loading ? (
@@ -137,7 +151,7 @@ export default function AdminDeliveryPage() {
         ) : rows.length === 0 ? (
           <p className="p-8 text-center text-gray-400">No apps: the Delivery menu is hidden on the website. Add one!</p>
         ) : listed.length === 0 ? (
-          <p className="p-8 text-center text-gray-400">No apps match “{search.trim()}”.</p>
+          <p className="p-8 text-center text-gray-400">No apps match “{q}”.</p>
         ) : (
           listed.map((row) => {
             const i = rows.indexOf(row);

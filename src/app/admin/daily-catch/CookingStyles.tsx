@@ -1,34 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { deleteCookingStyle, listCookingStyles, saveCookingStyle, type CookingStyleRow } from "../actions";
+import { useState } from "react";
+import { deleteCookingStyle, saveCookingStyle, type CookingStyleRow } from "../actions";
 import { actionFailed, confirmDialog, saved, uploadAdminImage } from "../client-helpers";
 import { toast } from "../Toaster";
-import { AlertCircle, ChefHat, Edit, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, ChefHat, Edit, Trash2, Upload, X } from "lucide-react";
 import { SkeletonRows } from "../Skeleton";
+import AddButton from "../AddButton";
+import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 
 const EMPTY = { name: "", description: "", image_url: "", charge: "" };
 
-// Admin -> Cooking Styles: the ways the chefs can cook a fish (Grilled, Tawa...), shown on the
+// Admin -> Cooking Styles (src/app/admin/daily-catch/page.tsx): the ways the chefs can cook a fish (Grilled, Tawa...), shown on the
 // Your Fish page with their photo and processing charge. Add, edit, delete.
-export default function AdminCookingStylesPage() {
-  const [items, setItems] = useState<CookingStyleRow[]>([]);
-  const [loading, setLoading] = useState(true);
+// The search runs on the server (GET /api/admin/cooking-styles?q=): debounced while typing, a newer
+// search aborts the one still on its way, and one that hangs is aborted after 15 s (../use-admin-list.ts).
+export default function CookingStylesSection() {
+  const s = useDebouncedSearch();
+  const f = useAbortableFetch<CookingStyleRow[]>(`/api/admin/cooking-styles?${new URLSearchParams({ q: s.query })}`);
+  const items = f.data ?? [];
+  const loading = f.loading;
+  const searching = !!s.query;
+  const load = f.reload;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    const res = await saved(listCookingStyles());
-    if (!actionFailed(res) && res.ok) setItems(res.data ?? []);
-    setLoading(false);
-  }, []);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading the list once on open
-    load();
-  }, [load]);
 
   const open = (item: CookingStyleRow | null) => {
     setEditingId(item?.id ?? null);
@@ -70,24 +69,20 @@ export default function AdminCookingStylesPage() {
       danger: true,
     });
     if (!ok) return;
-    setItems((rows) => rows.filter((r) => r.id !== item.id)); // gone at once; back if refused
+    f.mutate((rows) => rows.filter((r) => r.id !== item.id)); // gone at once; back if refused
     if (actionFailed(await saved(deleteCookingStyle(item.id)))) return load();
     toast("Cooking style deleted");
+    load();
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-6">
+    <section aria-labelledby="cooking-styles-heading" className="shrink-0 flex flex-col gap-4 pt-2">
       <div className="shrink-0 flex flex-col items-end md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
-          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Cooking Styles</h1>
+          <h2 id="cooking-styles-heading" className="text-xl md:text-2xl font-playfair font-bold text-navy mb-1 leading-tight">Cooking Styles</h2>
           <p className="text-sm md:text-base text-gray-500">How the chefs can cook a fish: Grilled, Tawa, Fried and more.</p>
         </div>
-        <button
-          onClick={() => open(null)}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Add Cooking Style
-        </button>
+        <AddButton onClick={() => open(null)}>Add Cooking Style</AddButton>
       </div>
 
       <div className="shrink-0 bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
@@ -95,7 +90,29 @@ export default function AdminCookingStylesPage() {
         <p className="text-sm">These appear in &ldquo;Prepared Just The Way You Love It&rdquo; on the Your Fish page, in this order. The processing charge shows on the card; leave it empty to hide it.</p>
       </div>
 
-      <div data-lenis-prevent className="flex-1 min-h-[240px] overflow-auto overscroll-contain bg-white rounded-xl shadow-sm border border-gray-100 admin-scroll">
+      <div className="shrink-0 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
+        <SearchBox
+          value={s.search}
+          onChange={s.setSearch}
+          onEnter={s.searchNow}
+          onClear={s.clearSearch}
+          busy={s.typing || (f.pending && !f.loading)}
+          placeholder="Search cooking styles"
+          label="Search cooking styles"
+        />
+        {searching && !f.pending && (
+          <p role="status" className="text-sm text-gray-500">
+            {items.length} {items.length === 1 ? "style" : "styles"} found
+          </p>
+        )}
+      </div>
+
+      {/* Dimmed while new results are on their way; the old rows stay until then */}
+      <div
+        data-lenis-prevent
+        aria-busy={f.pending}
+        className={`max-h-[420px] overflow-auto overscroll-contain bg-white rounded-xl shadow-sm border border-gray-100 admin-scroll transition-opacity duration-150 ${f.pending && !f.loading ? "opacity-60" : ""}`}
+      >
         <table className="w-full max-md:min-w-[520px] text-left border-collapse">
           <thead className="sticky top-0 z-[1] bg-gray-50 shadow-[0_1px_0_#f3f4f6]">
             <tr className="bg-gray-50 border-b border-gray-100 text-sm font-semibold text-gray-500">
@@ -110,11 +127,11 @@ export default function AdminCookingStylesPage() {
               <SkeletonRows cols={4} withImage label="Loading cooking styles" />
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={4} className="p-8 text-center text-gray-400">No cooking styles yet. Add one!</td>
+                <td colSpan={4} className="p-8 text-center text-gray-400">{searching ? `No cooking styles match "${s.query}".` : "No cooking styles yet. Add one!"}</td>
               </tr>
             ) : (
               items.map((item) => (
-                <tr key={item.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
+                <tr key={item.id} onClick={() => open(item)} className="border-b border-gray-50 cursor-pointer hover:bg-ocean/5 transition-colors">
                   <td className="p-4">
                     {item.image_url ? (
                       <img src={item.image_url} alt={item.name} className="w-10 h-10 object-cover rounded shadow-sm" />
@@ -124,7 +141,7 @@ export default function AdminCookingStylesPage() {
                   </td>
                   <td className="p-4 font-medium text-navy">{item.name}</td>
                   <td className="p-4 text-navy font-bold">{item.charge == null ? <span className="font-normal text-gray-400">—</span> : `AED ${item.charge}`}</td>
-                  <td className="p-4 text-right whitespace-nowrap">
+                  <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => open(item)} aria-label={`Edit ${item.name}`} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
                       <Edit size={16} />
                     </button>
@@ -191,6 +208,6 @@ export default function AdminCookingStylesPage() {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,5 +1,5 @@
-// Fresh catch orders: a fish from today's catch (Admin -> Daily Catch), ordered from its details
-// (src/components/CatchDetail.tsx -> /fresh-catch). The customer chooses a table booking (saved in
+// Fresh catch orders: a fish from Admin -> Fish, ordered on /fresh-catch (from a cooking style's
+// "Book", src/components/StyleDetail.tsx). The customer chooses a table booking (saved in
 // Admin -> Table Booking) or takeaway (saved in Admin -> Delivery), the cooking style, how spicy,
 // which ingredients to leave out, and can add a short note. Both are tagged "Fresh Catch" there.
 // Safe in client components (no database here); the server check is src/lib/fresh-catch-data.ts.
@@ -19,7 +19,7 @@ export const CATCH_NOTE_MAX = 300
 
 // What the customer chose for the fish (sent from the form; checked again on the server)
 export type CatchChoice = {
-  id: string // the daily_catch id
+  id: string // the fish's id (Admin -> Fish)
   style: string
   spice: SpiceLevel | '' // '' = as the chef makes it
   without: string[] // ingredients to leave out

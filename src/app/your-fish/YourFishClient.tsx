@@ -65,7 +65,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
   const how = useSection("fish_steps");
   const story = useSection("fish_story");
   const stylesSection = useSection("fish_styles");
-  // Admin -> Cooking Styles; the older Preparation Styles list (SEO Studio) only while none are added
+  // Admin -> Fresh Catch -> Cooking Styles; the older Preparation Styles list (SEO Studio) only while none are added
   const styles: Record<string, string>[] = cookingStyles.length
     ? cookingStyles.map((c) => ({ title: c.name, description: c.description ?? "", image: c.image_url, alt: `${c.name} fish prepared at Boat Seafood Restaurant, Dubai`, charge: c.charge == null ? "" : String(c.charge) }))
     : stylesSection.items;

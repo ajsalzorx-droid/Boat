@@ -8,8 +8,8 @@ import FreshCatchForm from "./FreshCatchForm";
 
 export const metadata: Metadata = { title: "Order Fresh Catch | Boat Seafood Dubai", robots: { index: false } };
 
-// Order a fish (Admin -> Fish), opened from a homepage catch's details ("Book" in
-// src/components/CatchDetail.tsx). ?fish=<id or name> starts with that fish chosen.
+// Order a fish (Admin -> Fish), opened from a cooking style's "Book" on the Your Fish page
+// (src/components/StyleDetail.tsx). ?fish=<id or name> starts with that fish chosen.
 // Table Booking -> Admin -> Table Booking; Take Away -> Admin -> Delivery (both tagged "Fresh Catch").
 export default async function FreshCatchPage({ searchParams }: { searchParams: Promise<{ fish?: string | string[] }> }) {
   const [{ fish }, business, catches, tables, menuItems, offers] = await Promise.all([

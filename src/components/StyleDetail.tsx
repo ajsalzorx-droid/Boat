@@ -11,7 +11,7 @@ export type CookingStyle = { title: string; description: string; image: string; 
 
 // A preparation style (Fried, Grilled, Tawa...) from the Your Fish page, over the page: photo,
 // name, caption, then "Book" (the fresh catch order form) or "Ask on WhatsApp". Esc, the X or a
-// click outside closes it. Same look as a fish's details (src/components/CatchDetail.tsx).
+// click outside closes it.
 export default function StyleDetail({ style, onClose }: { style: CookingStyle | null; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const isOpen = style !== null;

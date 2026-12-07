@@ -6,6 +6,8 @@ import { formatPrice } from "@/lib/offers";
 import { MAX_PREORDER_QTY, type PreorderLine } from "@/lib/bookings";
 import { choiceKey, choiceText, hasChoices, savedChoices, type DishChoices } from "@/lib/dish-options";
 import DishChoicePicker, { canChoose } from "@/components/DishChoicePicker";
+import { useServerSearch } from "@/lib/use-server-search";
+import { searchList } from "@/lib/search-match";
 
 export type PreorderDish = {
   id: string;
@@ -21,6 +23,9 @@ export type PreorderDish = {
 
 // "Pre-order dishes" in the booking form: search the menu and pick quantities. Optional; the
 // list opens on demand so the form stays short. The server prices the dishes again on sending.
+// The search runs on the server (GET /api/menu/search, debounced and abortable: src/lib/use-server-search.ts);
+// a typo still finds dishes starting with its first two letters. If the server can't be reached,
+// the same rule runs on the dishes already here.
 export default function PreorderPicker({
   dishes,
   value,
@@ -41,7 +46,7 @@ export default function PreorderPicker({
     latest.current = next;
     onChange(next);
   };
-  const [query, setQuery] = useState("");
+  const search = useServerSearch<string[]>((q) => `/api/menu/search?${new URLSearchParams({ q })}`);
 
   // A dish can have several lines (e.g. from the cart: one "Mild", one "Extra Spicy"). The count is
   // all of them. The first line is the one edited here: + adds to it, "Spice & ingredients" changes
@@ -88,8 +93,14 @@ export default function PreorderPicker({
 
   const count = value.reduce((sum, l) => sum + l.quantity, 0);
   const total = value.reduce((sum, l) => sum + (dishes.find((d) => d.id === l.id)?.offerPrice ?? 0) * l.quantity, 0);
-  const q = query.trim().toLowerCase();
-  const shown = dishes.filter((d) => !q || d.name.toLowerCase().includes(q) || d.category.toLowerCase().includes(q));
+  const found = search.data ? new Set(search.data) : null;
+  const shown = !search.query
+    ? dishes
+    : search.failed
+      ? searchList(dishes, search.query, (d) => [d.name, d.category]).items
+      : found
+        ? dishes.filter((d) => found.has(d.id))
+        : dishes; // the first answer is on its way
 
   if (!dishes.length) return null;
 
@@ -118,15 +129,25 @@ export default function PreorderPicker({
           <div className="flex items-center gap-2 px-4 py-2.5 border-b border-navy/10">
             <Search size={15} className="text-navy/40 shrink-0" />
             <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              type="search"
+              value={search.input}
+              onChange={(e) => search.setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault(); // not the booking form's submit
+                  search.searchNow();
+                }
+                if (e.key === "Escape" && search.input) search.clear();
+              }}
+              maxLength={60}
+              autoComplete="off"
               placeholder="Search for a dish"
               aria-label="Search dishes"
-              className="w-full bg-transparent text-[14px] text-navy placeholder:text-navy/30 outline-none"
+              className="w-full bg-transparent text-[14px] text-navy placeholder:text-navy/30 outline-none [&::-webkit-search-cancel-button]:hidden"
             />
+            {search.busy && <span aria-hidden className="w-4 h-4 shrink-0 border-2 border-ocean border-t-transparent rounded-full animate-spin" />}
           </div>
-          <ul className="divide-y divide-navy/5">
+          <ul aria-busy={search.busy} className={`divide-y divide-navy/5 transition-opacity duration-150 ${search.busy && search.query ? "opacity-60" : ""}`}>
             {shown.length === 0 ? (
               <li className="px-4 py-4 text-[13px] text-navy/40 text-center">No dishes found.</li>
             ) : (

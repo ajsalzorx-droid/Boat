@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Menu as MenuIcon, Fish, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, type LucideIcon } from "lucide-react";
 import { logout } from "./login/actions";
 import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
@@ -25,9 +25,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { name: "Menu", href: "/admin/menu", icon: MenuIcon },
       { name: "Categories", href: "/admin/menu-categories", icon: Tags },
-      { name: "Fresh Catch", href: "/admin/daily-catch", icon: Fish },
+      { name: "Cooking Styles", href: "/admin/daily-catch", icon: CookingPot },
       { name: "Fish", href: "/admin/fish", icon: Waves },
-      { name: "Cooking Styles", href: "/admin/cooking-styles", icon: ChefHat },
       { name: "Offers", href: "/admin/offers", icon: Percent },
       { name: "Events", href: "/admin/events", icon: PartyPopper },
     ],

@@ -3,7 +3,6 @@ import Hero from "@/components/Hero";
 import Origin from "@/components/Origin";
 import Stats from "@/components/Stats";
 import MenuShowcase from "@/components/MenuShowcase";
-import DailyCatch from "@/components/DailyCatch";
 import Experience from "@/components/Experience";
 import Testimonials from "@/components/Testimonials";
 import Gallery from "@/components/Gallery";
@@ -14,7 +13,7 @@ import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { restaurantJsonLd } from "@/lib/seo";
 import { getSiteContent } from "@/lib/content-data";
 import { getGoogleReviews, googleWriteReviewUrl } from "@/lib/google-reviews";
-import { getActiveMenuItems, getAvailableCatch, getLiveOffers, offerBanners, withOffers } from "@/lib/menu-data";
+import { getActiveMenuItems, getLiveOffers, offerBanners, withOffers } from "@/lib/menu-data";
 import OfferBanners from "@/components/OfferBanners";
 import { Heading, StyledHeading } from "@/components/ContentText";
 
@@ -24,11 +23,10 @@ export const generateMetadata = () => pageMetadata("/");
 // src/app/layout.tsx) and getLiveOffers() checks the date window, so the offers section follows them.
 
 export default async function Home() {
-  const [business, content, dishes, dailyCatch, offers, google] = await Promise.all([
+  const [business, content, dishes, offers, google] = await Promise.all([
     getBusinessInfo(),
     getSiteContent(),
     getActiveMenuItems(),
-    getAvailableCatch(),
     getLiveOffers(),
     getGoogleReviews(), // null until the Google Places API is set up (src/lib/google-reviews.ts)
   ]);
@@ -51,7 +49,6 @@ export default async function Home() {
         <Hero />
         <Origin />
         <Stats />
-        <DailyCatch items={dailyCatch} />
       
         {/* Manifesto Section — editorial split layout */}
         <section aria-label="Brand manifesto" className="grid grid-cols-1 md:grid-cols-2 min-h-[80vh]">

@@ -51,16 +51,6 @@ export const getMenuCategories = safeCache(
   'menu categories'
 )
 
-export type DailyCatchItem = {
-  id: string
-  name: string
-  origin: string
-  price: number
-  description: string
-  image_url: string
-  ingredients?: string[] // Admin -> Daily Catch; the customer can take any out on the order form
-}
-
 export const getActiveMenuItems = safeCache(
   async (): Promise<MenuItem[]> => {
     const db = await getDb()
@@ -146,7 +136,7 @@ export const getFishList = safeCache(
   'fish list'
 )
 
-// Cooking styles on the Your Fish page (Admin -> Cooking Styles), in the order they were added.
+// Cooking styles on the Your Fish page (Admin -> Fresh Catch -> Cooking Styles), in the order they were added.
 // Cached until a style is saved or deleted (refreshSite(STYLES_TAG)).
 export const STYLES_TAG = 'cooking-styles'
 export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null }
@@ -160,16 +150,4 @@ export const getCookingStyles = safeCache(
   ['cooking-styles', 'v2'], // v2: a copy cached before the styles were added is not used
   { tags: [STYLES_TAG] },
   'cooking styles'
-)
-
-export const getAvailableCatch = safeCache(
-  async (): Promise<DailyCatchItem[]> => {
-    const db = await getDb()
-    const docs = await db.collection('daily_catch').find({ is_available: true }).sort({ updated_at: -1 }).toArray()
-    return docs.map((d) => toPlain(d) as unknown as DailyCatchItem)
-  },
-  () => [],
-  ['daily-catch'],
-  { tags: [MENU_TAG] },
-  'daily catch'
 )

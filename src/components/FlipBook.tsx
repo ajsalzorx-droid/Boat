@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 import { loadFlipSounds, playFlipSound } from "@/lib/flip-sound";
 import { wheelTurner } from "@/lib/wheel-turn";
+import { useServerSearch } from "@/lib/use-server-search";
+import { searchPages, type PageHit } from "@/lib/search-match";
 
 /**
  * Magazine-style flip book (3D page curl, shadows, swipe), like a Heyzine flipbook, but the
@@ -42,6 +44,7 @@ export default function FlipBook({
   pageRatio = 1,
   theme = "dark",
   pdfUrl,
+  searchUrl,
 }: {
   children: ReactNode;
   // One title per page, for the contents menu and the page counter
@@ -54,6 +57,9 @@ export default function FlipBook({
   theme?: "dark" | "light";
   // PDF for the Download button; without one, Download opens the print dialog ("Save as PDF")
   pdfUrl?: string;
+  // The server's search of these pages (GET ?q= -> the pages found, e.g. /api/profile-book/search).
+  // Without one (or when it can't be reached) the words read from the pages here are searched.
+  searchUrl?: string;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
@@ -84,7 +90,7 @@ export default function FlipBook({
   const zoomLayerRef = useRef<HTMLDivElement>(null);
   // Search text: the words of every page, read from the hidden source copy when the panel opens
   const [showSearch, setShowSearch] = useState(false);
-  const [query, setQuery] = useState("");
+  const search = useServerSearch<PageHit[]>((q) => (searchUrl ? `${searchUrl}?${new URLSearchParams({ q })}` : null));
   const [pageTexts, setPageTexts] = useState<string[]>([]);
   // Controls panel: which toolbar buttons show, toolbar style and navigation (saved in this browser)
   const controls = useSyncExternalStore(subscribeControls, getControls, () => DEFAULT_CONTROLS);
@@ -311,23 +317,11 @@ export default function FlipBook({
   };
 
   // Pages containing the search words, with a short piece of text around the first match
-  const needle = query.trim().toLowerCase();
-  const results =
-    needle.length < 2
-      ? []
-      : pageTexts.flatMap((text, i) => {
-          const at = text.toLowerCase().indexOf(needle);
-          if (at < 0) return [];
-          const start = Math.max(0, at - 40);
-          return [
-            {
-              page: i,
-              before: (start > 0 ? "…" : "") + text.slice(start, at),
-              match: text.slice(at, at + needle.length),
-              after: text.slice(at + needle.length, at + needle.length + 60) + "…",
-            },
-          ];
-        });
+  // Asked on the server (debounced, abortable: src/lib/use-server-search.ts); a typo still finds words
+  // starting with its first two letters (src/lib/search-match.ts)
+  const needle = search.query.length >= 2 ? search.query : "";
+  const results = !needle ? [] : search.failed ? searchPages(pageTexts, needle).hits : (search.data ?? []);
+  const waiting = !!needle && !search.failed && search.data === null; // the first answer is on its way
 
   // Print every page, one per sheet, from a hidden frame holding copies of the pages and the
   // site's stylesheets (the pages are sized in cqw, so they scale to the paper)
@@ -703,25 +697,38 @@ export default function FlipBook({
             }`}
           >
             <div className={`flex items-center gap-2 px-4 py-3 border-b ${light ? "border-navy/10" : "border-white/10"}`}>
-              <Search size={16} className="shrink-0 opacity-50" aria-hidden="true" />
+              {search.busy ? (
+                <span aria-hidden className="w-4 h-4 shrink-0 rounded-full border-2 border-current border-t-transparent opacity-50 animate-spin" />
+              ) : (
+                <Search size={16} className="shrink-0 opacity-50" aria-hidden="true" />
+              )}
               <input
                 type="search"
                 autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                value={search.input}
+                onChange={(e) => search.setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setShowSearch(false);
-                  if (e.key === "Enter" && results.length) goTo(results[0].page);
+                  if (e.key === "Enter") {
+                    if (search.busy) search.searchNow();
+                    else if (results.length) goTo(results[0].page);
+                  }
                 }}
+                maxLength={60}
                 placeholder="Search in the book"
                 aria-label="Search in the book"
                 className="w-full bg-transparent text-sm outline-none placeholder:opacity-50"
               />
             </div>
-            {needle.length >= 2 && (
-              <div data-own-scroll data-lenis-prevent className="contents-scroll max-h-72 overflow-y-auto overscroll-contain py-2">
+            {needle && (
+              <div
+                data-own-scroll
+                data-lenis-prevent
+                aria-busy={search.busy}
+                className={`contents-scroll max-h-72 overflow-y-auto overscroll-contain py-2 transition-opacity duration-150 ${search.busy ? "opacity-60" : ""}`}
+              >
                 <p className="px-4 pb-1 text-[11px] tracking-[1px] uppercase opacity-50" aria-live="polite">
-                  {results.length === 0 ? "No results" : `${results.length} ${results.length === 1 ? "page" : "pages"}`}
+                  {waiting ? "Searching..." : results.length === 0 ? "No results" : `${results.length} ${results.length === 1 ? "page" : "pages"}`}
                 </p>
                 <ul>
                   {results.map((r) => (

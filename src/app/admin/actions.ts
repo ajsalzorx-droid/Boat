@@ -20,7 +20,7 @@ import { FISH_TAG, MENU_TAG, STYLES_TAG, readMenuCategories } from '@/lib/menu-d
 import { dubaiDay, MAX_OFFER_PERCENT, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
@@ -32,7 +32,8 @@ import { formatPercent, type ClaimStatus, type RaceScore } from '@/lib/game-clai
 import { formatPrice } from '@/lib/offers'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
 import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
-import { claimRow, queryDailyCatch, queryGameClaims, queryMenuItems, searchFilter } from '@/lib/admin-lists'
+import { claimRow, queryGameClaims, queryMenuItems, smartSearch } from '@/lib/admin-lists'
+import { cleanSearch, searchList } from '@/lib/search-match'
 
 // Every admin write goes through here: verify the token first, then touch the database.
 // Server Actions are reachable by direct POST, so the check must live inside each action.
@@ -169,7 +170,7 @@ const CATEGORY_NAME_MAX = 60
 export async function listMenuCategories(search = '') {
   return withAdmin(async (db): Promise<MenuCategoryRow[]> => {
     const all = await readMenuCategories(db) // also fills an empty list with the starting categories
-    const filter = searchFilter(search, ['name'])
+    const filter = await smartSearch(db.collection('menu_categories'), search, ['name'])
     const [matched, counts] = await Promise.all([
       Object.keys(filter).length
         ? db.collection('menu_categories').find(filter, { projection: { _id: 1 } }).toArray().then((d) => new Set(d.map((x) => String(x._id))))
@@ -241,60 +242,6 @@ export async function moveMenuCategory(id: string, direction: 'up' | 'down') {
   })
 }
 
-// ---------- Daily catch ----------
-
-export type DailyCatchInput = {
-  name: string
-  origin: string
-  price: number
-  description: string
-  ingredients?: string[]
-  image_url: string
-  is_available: boolean
-}
-
-export async function saveDailyCatch(id: string | null, input: DailyCatchInput) {
-  return withAdmin(async (db) => {
-    const row = {
-      name: text(input?.name, 'Name', 120, true),
-      origin: text(input?.origin, 'Origin', 80),
-      price: price(input?.price),
-      description: text(input?.description, 'Description', 1000),
-      // Shown on the fresh catch order form, where the customer can take any of them out
-      ingredients: (Array.isArray(input?.ingredients) ? input.ingredients : [])
-        .map((d) => text(d, 'Ingredient', 60))
-        .filter(Boolean)
-        .slice(0, 30),
-      image_url: imageUrl(input?.image_url),
-      is_available: !!input?.is_available,
-      updated_at: new Date(),
-    }
-
-    const catches = db.collection<IdDoc>('daily_catch')
-    if (id) found(await catches.updateOne({ _id: String(id) }, { $set: row }))
-    else await catches.insertOne({ _id: newId(), ...row })
-    refreshSite(MENU_TAG)
-  })
-}
-
-export async function deleteDailyCatch(id: string) {
-  return withAdmin(async (db) => {
-    found(await db.collection<IdDoc>('daily_catch').deleteOne({ _id: String(id) }))
-    refreshSite(MENU_TAG)
-  })
-}
-
-export async function setDailyCatchAvailability(id: string, isAvailable: boolean) {
-  return withAdmin(async (db) => {
-    found(
-      await db
-        .collection<IdDoc>('daily_catch')
-        .updateOne({ _id: String(id) }, { $set: { is_available: !!isAvailable, updated_at: new Date() } })
-    )
-    refreshSite(MENU_TAG)
-  })
-}
-
 // ---------- Fish (Admin -> Fish): the fish on the fresh catch order form (/fresh-catch) ----------
 
 export type FishInput = { name: string; price: number; image_url: string }
@@ -329,14 +276,16 @@ export async function deleteFish(id: string) {
   })
 }
 
-// ---------- Cooking styles (Admin -> Cooking Styles): Grilled, Tawa... on the Your Fish page ----------
+// ---------- Cooking styles (Admin -> Fresh Catch -> Cooking Styles): Grilled, Tawa... on the Your Fish page ----------
 
 export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null }
 export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; created_at: string }>
 
-export async function listCookingStyles() {
+// Search ?q= (part of the name or the description): GET /api/admin/cooking-styles
+export async function listCookingStyles(search = '') {
   return withAdmin(async (db) => {
-    const docs = await db.collection('cooking_styles').find({}).sort({ created_at: 1, _id: 1 }).toArray()
+    const styles = db.collection('cooking_styles')
+    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description'])).sort({ created_at: 1, _id: 1 }).toArray()
     return docs.map((d) => toPlain(d) as unknown as CookingStyleRow)
   })
 }
@@ -502,7 +451,10 @@ function eventVideos(value: unknown): EventVideo[] {
 
 // All events (hidden ones too), newest first. search: title, badge, web address, summary
 export async function listEvents(search = '') {
-  return withAdmin(async (db) => (await db.collection('events').find(searchFilter(search, ['title', 'tag', 'slug', 'description'])).toArray()).map(toEvent).sort(newestFirst))
+  return withAdmin(async (db) => {
+    const events = db.collection('events')
+    return (await events.find(await smartSearch(events, search, ['title', 'tag', 'slug', 'description'])).toArray()).map(toEvent).sort(newestFirst)
+  })
 }
 
 export async function saveEvent(id: string | null, input: SiteEventInput) {
@@ -587,6 +539,16 @@ export async function deleteEvent(id: string) {
 // Every app, hidden ones too, in the menu's order (the defaults until the list is first saved)
 export async function listDeliveryApps() {
   return withAdmin(async (db) => savedApps(await db.collection<DeliverySettings>('site_settings').findOne({ _id: DELIVERY_DOC })))
+}
+
+// Search (GET /api/admin/delivery-apps?q=): the names of the apps whose name or link matches
+// (src/lib/search-match.ts), null for no search. The page keeps the list it edits and shows these.
+export async function searchDeliveryApps(search = '') {
+  return withAdmin(async (db) => {
+    if (!cleanSearch(search)) return null
+    const apps = savedApps(await db.collection<DeliverySettings>('site_settings').findOne({ _id: DELIVERY_DOC }))
+    return searchList(apps, search, (a) => [a.name, a.url]).items.map((a) => a.name)
+  })
 }
 
 // The whole list, in this order
@@ -885,9 +847,10 @@ Team Boat Seafood Restaurant`
 // searched in the database (Admin -> Chefs reads it through GET /api/admin/chefs, debounced and
 // abortable); empty = all.
 export async function listChefs(search = '') {
-  return withAdmin(async (db) =>
-    (await kitchenChefs(db).find(searchFilter(search, ['name']) as Record<string, unknown>).sort({ name: 1 }).toArray()).map((c): Chef => ({ id: c._id, name: c.name }))
-  )
+  return withAdmin(async (db) => {
+    const chefs = kitchenChefs(db)
+    return (await chefs.find((await smartSearch(chefs, search, ['name'])) as Record<string, unknown>).sort({ name: 1 }).toArray()).map((c): Chef => ({ id: c._id, name: c.name }))
+  })
 }
 
 export async function addChef(name: string) {
@@ -1264,31 +1227,15 @@ export async function listMenuItems(page: number, pageSize: number, search = '')
   return withAdmin((db) => queryMenuItems(db, { page, pageSize, search }))
 }
 
-export type DailyCatchRow = Plain<{
-  name: string
-  origin: string
-  description: string
-  ingredients?: string[]
-  price: number
-  image_url: string
-  is_available: boolean
-  updated_at: string
-}>
-
-// One page of the daily catch, last edited first (skip/limit pagination, optional search).
-// The admin page reads it through GET /api/admin/daily-catch (abortable); same query.
-export async function listDailyCatch(page: number, pageSize: number, search = '') {
-  return withAdmin((db) => queryDailyCatch(db, { page, pageSize, search }))
-}
-
 // All offers, newest first, plus every dish (name and category) for the "applies to" picker.
 // search: the offer's title or description
 export async function listOffers(search = '') {
   return withAdmin(async (db) => {
     const broadcastReady = offerBroadcastReady()
+    const offerFind = await smartSearch(db.collection('offers'), search, ['title', 'description'])
     const [subscribers, offers, dishes, categories] = await Promise.all([
       broadcastReady ? subscriberCount(db) : 0,
-      db.collection('offers').find(searchFilter(search, ['title', 'description'])).sort({ created_at: -1, _id: 1 }).toArray(),
+      db.collection('offers').find(offerFind).sort({ created_at: -1, _id: 1 }).toArray(),
       db
         .collection('menu_items')
         .find({}, { projection: { name: 1, category: 1, price: 1 } })
@@ -1365,9 +1312,9 @@ export async function listBookings(page: number, pageSize: number, type: Booking
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
-    const find = searchFilter(search, BOOKING_SEARCH)
-    const query = { ...find, ...(type !== 'all' && { type }), ...(status !== 'all' && { status }) }
     const bookings = db.collection('bookings')
+    const find = await smartSearch(bookings, search, BOOKING_SEARCH)
+    const query = { ...find, ...(type !== 'all' && { type }), ...(status !== 'all' && { status }) }
     const [docs, total, byStatus] = await Promise.all([
       bookings.find(query).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
       bookings.countDocuments(query),
@@ -1601,9 +1548,9 @@ export async function listDeliveries(page: number, pageSize: number, status: Del
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 9, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
-    const find = searchFilter(search, ['name', 'phone', 'location', 'items.name'])
-    const query = status === 'all' ? find : { ...find, status }
     const deliveries = db.collection('deliveries')
+    const find = await smartSearch(deliveries, search, ['name', 'phone', 'location', 'items.name'])
+    const query = status === 'all' ? find : { ...find, status }
     const [docs, total, byStatus] = await Promise.all([
       deliveries.find(query).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
       deliveries.countDocuments(query),
@@ -1781,7 +1728,7 @@ export async function listUpcomingBookings(page: number, pageSize: number, searc
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const bookings = db.collection('bookings')
-    const where = { ...upcomingBookings(), ...searchFilter(search, BOOKING_SEARCH) }
+    const where = { ...upcomingBookings(), ...(await smartSearch(bookings, search, BOOKING_SEARCH, upcomingBookings())) }
     const [docs, total] = await Promise.all([
       bookings.find(where).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
       bookings.countDocuments(where),
@@ -1809,7 +1756,7 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
     const orders = db.collection('orders')
     // "delivery": every delivery order (any status), newest first
     const base = filter === 'all' ? {} : filter === 'delivery' ? { source: 'delivery' } : { status: filter }
-    const find = searchFilter(search, ['name', 'phone', 'table', 'location', 'items.name', '_id'])
+    const find = await smartSearch(orders, search, ['name', 'phone', 'table', 'location', 'items.name', '_id'])
     const query = { ...base, ...find }
     let cursor = orders.find(query).sort({ timestamp: -1, _id: 1 })
     if (pageSize !== undefined) {
@@ -2007,6 +1954,19 @@ export async function deleteGameClaim(id: string) {
 const TABLE_STATUS_VALUES: TableStatus[] = ['available', 'reserved', 'occupied', 'unavailable']
 
 // Every table; one reserved by a booking also says whose (name, date, time)
+// Search (GET /api/admin/tables?q=): the ids of the tables whose name ("Inside 3"), area or status
+// matches (src/lib/search-match.ts), or whose number is the text typed; null for no search.
+export async function searchTables(search = '') {
+  return withAdmin(async (db) => {
+    const q = cleanSearch(search)
+    if (!q) return null
+    const tables = await getTables(db)
+    const found = new Set(searchList(tables, q, (t) => [tableLabel(t.id), tableStatusLabel(t.status), TABLE_AREAS.find((a) => a.area === t.area)?.label]).items.map((t) => t.id))
+    for (const t of tables) if (String(t.number) === q) found.add(t.id)
+    return tables.filter((t) => found.has(t.id)).map((t) => t.id)
+  })
+}
+
 export async function listTables() {
   return withAdmin(async (db) => {
     const tables = await getTables(db)

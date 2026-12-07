@@ -6,10 +6,11 @@ import SearchBox from "../SearchBox";
 import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { actionFailed, confirmDialog, uploadAdminImage, uploadAdminVideo, saved } from "../client-helpers";
 import { toast } from "../Toaster";
-import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, Film, ImagePlus, Link2, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, Film, ImagePlus, Link2, Trash2, Upload, X } from "lucide-react";
 import { slugify } from "@/lib/blog";
 import { EVENT_LIMITS, eventDateText, eventPath, videoPoster, youtubeId, type EventPhoto, type EventVideo, type SiteEvent, type SiteEventInput } from "@/lib/events";
 import { SkeletonRows } from "../Skeleton";
+import AddButton from "../AddButton";
 
 const EMPTY_FORM: SiteEventInput = {
   title: "",
@@ -200,12 +201,7 @@ export default function AdminEventsPage() {
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Events</h1>
           <p className="text-sm md:text-base text-gray-500">Add events with their story and photos.</p>
         </div>
-        <button
-          onClick={() => openModal()}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Add Event
-        </button>
+        <AddButton onClick={() => openModal()}>Add Event</AddButton>
       </div>
 
       <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
