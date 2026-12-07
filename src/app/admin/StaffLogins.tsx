@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChefHat, ConciergeBell, Eye, EyeOff, KeyRound, Plus, Trash2, X } from "lucide-react";
-import { listStaffAccounts, removeStaffAccount, saveStaffAccount, type StaffAccount, type StaffRole } from "./actions";
+import { ChefHat, ConciergeBell, Edit, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { editStaffAccount, listStaffAccounts, removeStaffAccount, saveStaffAccount, type StaffAccount, type StaffRole } from "./actions";
 import { actionFailed, confirmDialog, saved } from "./client-helpers";
 import { toast } from "./Toaster";
 import { dubaiDateTime } from "@/lib/deliveries";
@@ -21,7 +21,8 @@ const ROLES: { role: StaffRole; label: string; sees: string; home: string; icon:
   { role: "reception", label: "Reception", sees: "table orders, table bookings and deliveries, and sends their WhatsApp messages", home: "/reception", icon: ConciergeBell, tone: "bg-sky-100 text-sky-700" },
 ];
 
-type Form = { role: StaffRole; email: string; password: string; existing: boolean };
+// existing: the username being edited (null = a new login)
+type Form = { role: StaffRole; email: string; password: string; existing: string | null };
 
 export default function StaffLogins({ only }: { only: StaffRole }) {
   const shown = ROLES.find((r) => r.role === only)!;
@@ -43,11 +44,12 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
     e.preventDefault();
     if (!form) return;
     setSaving(true);
-    const res = await saveStaffAccount(form.role, form.email, form.password);
+    const res = form.existing ? await saved(editStaffAccount(form.existing, form.email, form.password)) : await saveStaffAccount(form.role, form.email, form.password);
     setSaving(false);
     if (actionFailed(res)) return;
     const label = ROLES.find((r) => r.role === form.role)!.label;
-    toast(form.existing ? `New password saved for ${form.email}. They must sign in again.` : `${label} login "${form.email.trim().toLowerCase()}" added`);
+    const username = form.email.trim().toLowerCase();
+    toast(form.existing ? (username === form.existing && !form.password ? "Nothing changed" : `Login "${username}" saved. It must sign in again.`) : `${label} login "${username}" added`);
     setForm(null);
     setShow(false);
     load();
@@ -95,7 +97,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   Open {label}
                 </Link>
                 <button
-                  onClick={() => setForm({ role, email: "", password: "", existing: false })}
+                  onClick={() => setForm({ role, email: "", password: "", existing: null })}
                   className="bg-ocean text-navy px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-1.5 whitespace-nowrap hover:bg-ocean-light transition-colors"
                 >
                   <Plus size={16} /> Add {label} Login
@@ -115,8 +117,8 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                       <p className="text-xs text-gray-400">{a.last_login_at ? `Last signed in ${dubaiDateTime(a.last_login_at)}` : "Not signed in yet"}</p>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={() => setForm({ role, email: a.email, password: "", existing: true })} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
-                        <KeyRound size={14} /> New password
+                      <button onClick={() => setForm({ role, email: a.email, password: "", existing: a.email })} className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                        <Edit size={14} /> Edit
                       </button>
                       <button onClick={() => remove(a)} aria-label={`Remove ${a.email}`} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
                         <Trash2 size={16} />
@@ -132,10 +134,10 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
 
       {form && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <form onSubmit={save} role="dialog" aria-modal="true" aria-label={form.existing ? "New password" : "Add login"} className="bg-white rounded-xl shadow-xl w-full max-w-md">
+          <form onSubmit={save} role="dialog" aria-modal="true" aria-label={form.existing ? "Edit login" : "Add login"} className="bg-white rounded-xl shadow-xl w-full max-w-md">
             <div className="flex justify-between items-center p-5 border-b border-gray-100">
               <h2 className="text-xl font-bold text-navy">
-                {form.existing ? "New password" : `Add ${ROLES.find((r) => r.role === form.role)!.label} Login`}
+                {form.existing ? `Edit ${ROLES.find((r) => r.role === form.role)!.label} Login` : `Add ${ROLES.find((r) => r.role === form.role)!.label} Login`}
               </h2>
               <button type="button" onClick={() => setForm(null)} aria-label="Close" className="text-gray-400 hover:text-gray-600">
                 <X size={22} />
@@ -150,25 +152,24 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  readOnly={form.existing}
                   maxLength={200}
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder={form.role === "kitchen" ? "e.g. kitchen" : "e.g. reception"}
-                  className={`${INPUT} mt-1 ${form.existing ? "bg-gray-50 text-gray-500" : ""}`}
+                  className={`${INPUT} mt-1`}
                 />
-                {!form.existing && <span className="mt-1 block text-xs text-gray-400">3 to 40 letters or numbers (. _ - allowed, no spaces), or an email.</span>}
+                <span className="mt-1 block text-xs text-gray-400">3 to 40 letters or numbers (. _ - allowed, no spaces), or an email.</span>
               </label>
               <label className="block text-sm font-medium text-gray-700">
                 Password
                 <span className="relative mt-1 block">
                   <input
                     type={show ? "text" : "password"}
-                    required
+                    required={!form.existing}
                     minLength={4}
                     maxLength={200}
                     autoComplete="new-password"
-                    autoFocus={form.existing}
+                    placeholder={form.existing ? "Leave empty to keep the password" : undefined}
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
                     className={`${INPUT} pr-10`}
@@ -177,13 +178,13 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                     {show ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </span>
-                <span className="mt-1 block text-xs text-gray-400">At least 4 characters.{form.existing && " They are signed out and sign in with the new one."}</span>
+                <span className="mt-1 block text-xs text-gray-400">{form.existing ? "Leave empty to keep it, or at least 4 characters. After a change, it is signed out and signs in again." : "At least 4 characters."}</span>
               </label>
             </div>
             <div className="flex justify-end gap-3 p-5 border-t border-gray-100">
               <button type="button" onClick={() => setForm(null)} className="px-5 py-2 text-gray-600 hover:bg-gray-100 rounded-lg font-medium">Cancel</button>
               <button type="submit" disabled={saving} className="px-5 py-2 bg-navy text-white rounded-lg font-medium hover:bg-navy-light disabled:opacity-50">
-                {saving ? "Saving..." : form.existing ? "Save password" : "Add login"}
+                {saving ? "Saving..." : form.existing ? "Save changes" : "Add login"}
               </button>
             </div>
           </form>
