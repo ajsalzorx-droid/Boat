@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { saveOffer, deleteOffer, setOfferActive, type OfferInput } from "../actions";
 import SearchBox from "../SearchBox";
-import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-list";
+import Pagination from "../Pagination";
 import { actionFailed, confirmDialog, messageDialog, uploadAdminImage, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { Edit, Trash2, X, AlertCircle, Search, Upload, Monitor, Smartphone } from "lucide-react";
@@ -12,6 +13,8 @@ import { SkeletonRows } from "../Skeleton";
 import AddButton from "../AddButton";
 
 type Dish = { id: string; name: string; category: string; price: number };
+
+const PAGE_SIZE = 8;
 
 // Width and height of a picked image file (null if the browser can't read it)
 function imageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -64,6 +67,7 @@ export default function AdminOffersPage() {
   const menuCategories = f.data?.categories ?? [];
   const broadcast = { ready: f.data?.broadcastReady ?? false, subscribers: f.data?.subscribers ?? 0 };
   const loading = f.loading;
+  const p = usePaged(offers, PAGE_SIZE, s.query); // newest added first, 8 a page
   const [uploading, setUploading] = useState<"banner_url" | "banner_mobile_url" | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -142,7 +146,10 @@ export default function AdminOffersPage() {
     const id = editingId;
     setIsModalOpen(false);
     if (id) changeOffers((list) => list.map((o) => (o.id === id ? ({ ...o, ...payload } as Offer) : o)));
-    else changeOffers((list) => [{ ...payload, id: pendingId(), is_active: true } as unknown as Offer, ...list]);
+    else {
+      changeOffers((list) => [{ ...payload, id: pendingId(), is_active: true } as unknown as Offer, ...list]);
+      p.goToPage(0); // a new offer is first on page 1
+    }
 
     // Token is verified on the server before the offer is saved
     const res = await saved(saveOffer(id, payload));
@@ -263,7 +270,7 @@ export default function AdminOffersPage() {
             ) : offers.length === 0 ? (
               <tr><td colSpan={6} className="p-8 text-center text-gray-400">{s.query ? `No offers match “${s.query}”.` : "No offers yet. Add one!"}</td></tr>
             ) : (
-              offers.map((offer) => {
+              p.rows.map((offer) => {
                 const status = STATUS_STYLE[offerStatus(offer)];
                 return (
                   <tr key={offer.id} className={`border-b border-gray-50 transition-colors ${!offer.is_active ? 'bg-gray-50/50 opacity-60' : 'hover:bg-gray-50/50'} ${isPending(offer.id) ? PENDING_ROW : ""}`}>
@@ -304,6 +311,8 @@ export default function AdminOffersPage() {
           </tbody>
         </table>
       </div>
+
+      <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={loading} noun={p.total === 1 ? "offer" : "offers"} label="Offers pages" />
 
       {/* Add/Edit Modal */}
       {isModalOpen && (

@@ -7,10 +7,12 @@ import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { SkeletonRows } from "../Skeleton";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch, isPending, pendingId, PENDING_ROW } from "../use-admin-list";
+import { useAbortableFetch, useDebouncedSearch, isPending, pendingId, PENDING_ROW, usePaged } from "../use-admin-list";
+import Pagination from "../Pagination";
 import AddButton from "../AddButton";
 
 const NAME_MAX = 60;
+const PAGE_SIZE = 8;
 
 // The list with rows i and j changed places (a category moved up or down)
 const swap = <T,>(list: T[], i: number, j: number) => {
@@ -29,6 +31,8 @@ export default function AdminMenuCategoriesPage() {
   const f = useAbortableFetch<MenuCategoryRow[]>(`/api/admin/menu-categories?${new URLSearchParams({ q: s.query })}`);
   const rows = f.data ?? [];
   const searching = !!s.query;
+  // In menu order (the order the arrows set, not newest first: it is the order of the menu tabs)
+  const p = usePaged(rows, PAGE_SIZE, s.query);
   const [busy, setBusy] = useState(false);
   // The form: a new category (id null) or renaming one
   const [form, setForm] = useState<{ id: string | null; name: string } | null>(null);
@@ -64,6 +68,7 @@ export default function AdminMenuCategoriesPage() {
     const ok = typed.id
       ? await run(() => renameMenuCategory(typed.id!, name), `Renamed to "${name}"`, (list) => list.map((r) => (r.id === typed.id ? { ...r, name } : r)))
       : await run(() => addMenuCategory(name), `"${name}" added`, (list) => [...list, { id: pendingId(), name, sort: list.length, dishes: 0 }]);
+    if (ok && !typed.id) p.goToPage(Math.floor(rows.length / PAGE_SIZE)); // a new category goes last: show its page
     if (!ok) setForm(typed);
   };
 
@@ -129,7 +134,9 @@ export default function AdminMenuCategoriesPage() {
                 </td>
               </tr>
             ) : (
-              rows.map((row, i) => (
+              p.rows.map((row, n) => {
+                const i = p.offset + n; // its place in the whole list
+                return (
                 <tr key={row.id} className={`border-b border-gray-50 hover:bg-gray-50/50 transition-colors ${isPending(row.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     {/* The order is the whole list's: off while the list is filtered by a search */}
@@ -160,13 +167,18 @@ export default function AdminMenuCategoriesPage() {
                     </button>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
 
-      {form && <CategoryForm form={form} busy={busy} onChange={(name) => setForm({ ...form, name })} onSave={save} onClose={() => setForm(null)} />}
+      <div className="shrink-0">
+        <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={f.loading} noun={p.total === 1 ? "category" : "categories"} label="Categories pages" />
+      </div>
+
+      {form &&<CategoryForm form={form} busy={busy} onChange={(name) => setForm({ ...form, name })} onSave={save} onClose={() => setForm(null)} />}
     </div>
   );
 }

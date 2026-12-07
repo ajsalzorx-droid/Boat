@@ -249,7 +249,8 @@ export type FishRow = Plain<{ name: string; price: number; image_url: string; up
 
 export async function listFish() {
   return withAdmin(async (db) => {
-    const docs = await db.collection('fish_list').find({}).sort({ name: 1 }).toArray()
+    // Newest added first (the order form on /fresh-catch keeps its own A-Z order)
+    const docs = await db.collection('fish_list').find({}).sort({ created_at: -1, _id: 1 }).toArray()
     return docs.map((d) => toPlain(d) as unknown as FishRow)
   })
 }
@@ -285,7 +286,7 @@ export type CookingStyleRow = Plain<{ name: string; description?: string; image_
 export async function listCookingStyles(search = '') {
   return withAdmin(async (db) => {
     const styles = db.collection('cooking_styles')
-    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description'])).sort({ created_at: 1, _id: 1 }).toArray()
+    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description'])).sort({ created_at: -1, _id: 1 }).toArray() // newest added first (the Your Fish page keeps oldest first)
     return docs.map((d) => toPlain(d) as unknown as CookingStyleRow)
   })
 }
@@ -449,11 +450,15 @@ function eventVideos(value: unknown): EventVideo[] {
   })
 }
 
-// All events (hidden ones too), newest first. search: title, badge, web address, summary
+// All events (hidden ones too), newest added first (the site orders them by event date).
+// search: title, badge, web address, summary
 export async function listEvents(search = '') {
   return withAdmin(async (db) => {
     const events = db.collection('events')
-    return (await events.find(await smartSearch(events, search, ['title', 'tag', 'slug', 'description'])).toArray()).map(toEvent).sort(newestFirst)
+    const added = (e: { created_at: unknown }) => new Date(e.created_at as string).getTime() || 0
+    return (await events.find(await smartSearch(events, search, ['title', 'tag', 'slug', 'description'])).toArray())
+      .map(toEvent)
+      .sort((a, b) => added(b) - added(a) || newestFirst(a, b))
   })
 }
 

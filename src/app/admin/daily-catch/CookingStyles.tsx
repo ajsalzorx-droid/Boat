@@ -8,9 +8,11 @@ import { AlertCircle, ChefHat, Edit, Trash2, Upload, X } from "lucide-react";
 import { SkeletonRows } from "../Skeleton";
 import AddButton from "../AddButton";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-list";
+import Pagination from "../Pagination";
 
 const EMPTY = { name: "", description: "", image_url: "", charge: "" };
+const PAGE_SIZE = 8;
 
 // Admin -> Cooking Styles (src/app/admin/daily-catch/page.tsx): the ways the chefs can cook a fish (Grilled, Tawa...), shown on the
 // Your Fish page with their photo and processing charge. Add, edit, delete.
@@ -23,6 +25,7 @@ export default function CookingStylesSection() {
   const loading = f.loading;
   const searching = !!s.query;
   const load = f.reload;
+  const p = usePaged(items, PAGE_SIZE, s.query); // newest added first, 8 a page
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
@@ -57,6 +60,7 @@ export default function CookingStylesSection() {
     setSaving(false);
     if (actionFailed(res)) return;
     toast(editingId ? `"${payload.name}" updated` : `"${payload.name}" added`);
+    if (!editingId) p.goToPage(0); // a new style is first on page 1
     setIsModalOpen(false);
     load();
   };
@@ -76,7 +80,7 @@ export default function CookingStylesSection() {
   };
 
   return (
-    <section aria-labelledby="cooking-styles-heading" className="shrink-0 flex flex-col gap-4 pt-2">
+    <section aria-labelledby="cooking-styles-heading" className="flex-1 min-h-0 flex flex-col gap-4">
       <div className="shrink-0 flex flex-col items-end md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
           <h2 id="cooking-styles-heading" className="text-xl md:text-2xl font-playfair font-bold text-navy mb-1 leading-tight">Cooking Styles</h2>
@@ -87,7 +91,7 @@ export default function CookingStylesSection() {
 
       <div className="shrink-0 bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
         <AlertCircle size={20} className="shrink-0 mt-0.5" />
-        <p className="text-sm">These appear in &ldquo;Prepared Just The Way You Love It&rdquo; on the Your Fish page, in this order. The processing charge shows on the card; leave it empty to hide it.</p>
+        <p className="text-sm">These appear in &ldquo;Prepared Just The Way You Love It&rdquo; on the Your Fish page, oldest added first (this list shows the newest first). The processing charge shows on the card; leave it empty to hide it.</p>
       </div>
 
       <div className="shrink-0 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
@@ -111,7 +115,7 @@ export default function CookingStylesSection() {
       <div
         data-lenis-prevent
         aria-busy={f.pending}
-        className={`max-h-[420px] overflow-auto overscroll-contain bg-white rounded-xl shadow-sm border border-gray-100 admin-scroll transition-opacity duration-150 ${f.pending && !f.loading ? "opacity-60" : ""}`}
+        className={`flex-1 min-h-[240px] overflow-auto overscroll-contain bg-white rounded-xl shadow-sm border border-gray-100 admin-scroll transition-opacity duration-150 ${f.pending && !f.loading ? "opacity-60" : ""}`}
       >
         <table className="w-full max-md:min-w-[520px] text-left border-collapse">
           <thead className="sticky top-0 z-[1] bg-gray-50 shadow-[0_1px_0_#f3f4f6]">
@@ -130,7 +134,7 @@ export default function CookingStylesSection() {
                 <td colSpan={4} className="p-8 text-center text-gray-400">{searching ? `No cooking styles match "${s.query}".` : "No cooking styles yet. Add one!"}</td>
               </tr>
             ) : (
-              items.map((item) => (
+              p.rows.map((item) => (
                 <tr key={item.id} onClick={() => open(item)} className="border-b border-gray-50 cursor-pointer hover:bg-ocean/5 transition-colors">
                   <td className="p-4">
                     {item.image_url ? (
@@ -154,6 +158,10 @@ export default function CookingStylesSection() {
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="shrink-0">
+        <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={loading} noun={p.total === 1 ? "style" : "styles"} label="Cooking styles pages" />
       </div>
 
       {isModalOpen && (

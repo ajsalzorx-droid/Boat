@@ -6,7 +6,7 @@ import CookingStylesSection from "./CookingStyles";
 // "Today's Catch" list used to be managed; that list was taken off the site).
 export default function AdminCookingStylesPage() {
   return (
-    <div data-lenis-prevent className="h-full min-h-0 overflow-y-auto overscroll-contain admin-scroll flex flex-col gap-6 pb-6">
+    <div className="h-full min-h-0 flex flex-col">
       <CookingStylesSection />
     </div>
   );
