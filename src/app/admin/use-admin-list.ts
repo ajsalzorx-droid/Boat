@@ -186,6 +186,30 @@ export function useAdminList<T>(endpoint: string, pageSize: number) {
   };
 }
 
+// Page numbers for a list that already came whole from the server (Fish, Cooking Styles, Events,
+// Offers, Menu Categories): shows `size` rows at a time. A new search (resetKey) goes back to
+// page 1; when rows are deleted and the page is empty, it steps back to the last page that has rows.
+export function usePaged<T>(rows: T[], size: number, resetKey = "") {
+  const [page, setPage] = useState(0);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    setKey(resetKey);
+    setPage(0);
+  }
+  const last = Math.max(Math.ceil(rows.length / size) - 1, 0);
+  const shown = Math.min(page, last);
+  return {
+    page: shown,
+    size,
+    total: rows.length,
+    /** The rows on this page */
+    rows: rows.slice(shown * size, shown * size + size),
+    /** Where this page starts in the whole list (for a row's place in the full order) */
+    offset: shown * size,
+    goToPage: setPage,
+  };
+}
+
 // The id of a row shown before the server has saved it (its controls wait for the real one)
 export const PENDING_ID = "pending-";
 export const pendingId = () => `${PENDING_ID}${Date.now()}`;

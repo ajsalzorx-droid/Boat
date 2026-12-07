@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { deleteEvent, saveEvent, setEventActive } from "../actions";
 import SearchBox from "../SearchBox";
-import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-list";
+import Pagination from "../Pagination";
 import { actionFailed, confirmDialog, uploadAdminImage, uploadAdminVideo, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { AlertCircle, ChevronLeft, ChevronRight, Edit, ExternalLink, Film, ImagePlus, Link2, Trash2, Upload, X } from "lucide-react";
@@ -29,6 +30,7 @@ const EMPTY_FORM: SiteEventInput = {
 
 const INPUT = "w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none";
 const LABEL = "block text-sm font-medium text-gray-700 mb-1";
+const PAGE_SIZE = 8;
 
 export default function AdminEventsPage() {
   // The events, searched on the server (name, badge, web address, summary): debounced, and an older
@@ -37,6 +39,7 @@ export default function AdminEventsPage() {
   const f = useAbortableFetch<SiteEvent[]>(`/api/admin/events?${new URLSearchParams({ q: s.query })}`);
   const events = f.data ?? [];
   const loading = f.loading;
+  const p = usePaged(events, PAGE_SIZE, s.query); // newest added first, 8 a page
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SiteEventInput>(EMPTY_FORM);
@@ -161,7 +164,11 @@ export default function AdminEventsPage() {
     setSaving(true);
     setIsModalOpen(false);
     if (id) changeEvents((list) => list.map((ev) => (ev.id === id ? ({ ...ev, ...input } as SiteEvent) : ev)));
-    else changeEvents((list) => [{ ...input, id: pendingId(), is_active: true } as unknown as SiteEvent, ...list]);
+    else {
+      // On top of page 1, where it will be once saved (the newest added first)
+      changeEvents((list) => [{ ...input, id: pendingId(), is_active: true, created_at: new Date().toISOString() } as unknown as SiteEvent, ...list]);
+      p.goToPage(0);
+    }
     const res = await saved(saveEvent(id, input));
     setSaving(false);
     if (actionFailed(res)) {
@@ -207,7 +214,7 @@ export default function AdminEventsPage() {
       <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
         <AlertCircle size={20} className="shrink-0 mt-0.5" />
         <p className="text-sm">
-          Events show on the Events page, newest first. A click on an event opens its own page with the story, its videos and all its photos. Changes are live as soon as you save.
+          Events show on the Events page by event date, newest first (this list shows the newest added first). A click on an event opens its own page with the story, its videos and all its photos. Changes are live as soon as you save.
         </p>
       </div>
 
@@ -238,7 +245,7 @@ export default function AdminEventsPage() {
             ) : events.length === 0 ? (
               <tr><td colSpan={5} className="p-8 text-center text-gray-400">{s.query ? `No events match “${s.query}”.` : "No events yet. Add one!"}</td></tr>
             ) : (
-              events.map((event) => (
+              p.rows.map((event) => (
                 <tr key={event.id} className={`border-b border-gray-50 transition-colors ${!event.is_active ? "bg-gray-50/50 opacity-60" : "hover:bg-gray-50/50"} ${isPending(event.id) ? PENDING_ROW : ""}`}>
                   <td className="p-4">
                     <div className="flex items-center gap-3">
@@ -283,6 +290,8 @@ export default function AdminEventsPage() {
           </tbody>
         </table>
       </div>
+
+      <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={loading} noun={p.total === 1 ? "event" : "events"} label="Events pages" />
 
       {/* Add/Edit Modal */}
       {isModalOpen && (

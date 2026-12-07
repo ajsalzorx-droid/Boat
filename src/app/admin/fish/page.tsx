@@ -7,8 +7,11 @@ import { toast } from "../Toaster";
 import { AlertCircle, Edit, Fish, Trash2, Upload, X } from "lucide-react";
 import { SkeletonRows } from "../Skeleton";
 import AddButton from "../AddButton";
+import Pagination from "../Pagination";
+import { usePaged } from "../use-admin-list";
 
 const EMPTY = { name: "", price: "", image_url: "" };
+const PAGE_SIZE = 8;
 
 // Admin -> Fish: the fish customers choose from on the fresh catch order form (/fresh-catch).
 // Name, photo and price; add, edit, delete.
@@ -20,6 +23,7 @@ export default function AdminFishPage() {
   const [form, setForm] = useState(EMPTY);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const p = usePaged(items, PAGE_SIZE); // newest added first, 8 a page
 
   const load = useCallback(async () => {
     const res = await saved(listFish());
@@ -59,6 +63,7 @@ export default function AdminFishPage() {
     setSaving(false);
     if (actionFailed(res)) return;
     toast(editingId ? `"${payload.name}" updated` : `"${payload.name}" added`);
+    if (!editingId) p.goToPage(0); // a new fish is first on page 1
     setIsModalOpen(false);
     load();
   };
@@ -109,7 +114,7 @@ export default function AdminFishPage() {
                 <td colSpan={4} className="p-8 text-center text-gray-400">No fish yet. Add one!</td>
               </tr>
             ) : (
-              items.map((item) => (
+              p.rows.map((item) => (
                 <tr key={item.id} onClick={() => open(item)} className="border-b border-gray-50 cursor-pointer hover:bg-ocean/5 transition-colors">
                   <td className="p-4">
                     {item.image_url ? (
@@ -133,6 +138,10 @@ export default function AdminFishPage() {
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="shrink-0">
+        <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={loading} noun="fish" label="Fish pages" />
       </div>
 
       {isModalOpen && (
