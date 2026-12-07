@@ -2210,6 +2210,32 @@ export async function saveStaffAccount(roleTyped: string, usernameTyped: string,
   })
 }
 
+// Edit a kitchen or reception login: a new username, and/or a new password (password "" = keep
+// it). The role never changes. Any change signs the login out everywhere, so it signs in again.
+export async function editStaffAccount(currentTyped: string, usernameTyped: string, password: string) {
+  return withAdmin<StaffAccount>(async (db) => {
+    const current = String(currentTyped ?? '').trim().toLowerCase()
+    const email = String(usernameTyped ?? '').trim().toLowerCase()
+    const pass = String(password ?? '')
+    if (email.length > 200 || !(STAFF_EMAIL_RE.test(email) || STAFF_USERNAME_RE.test(email)))
+      fail('Enter a username (3 to 40 letters or numbers; . _ - allowed, no spaces) or an email.')
+    if (pass && pass.length < MIN_PASSWORD) fail(`The password needs at least ${MIN_PASSWORD} characters.`)
+    if (pass.length > 200) fail('The password is too long.')
+    const users = db.collection<{ email: string; role: string; password_hash: string; created_at?: Date; last_login_at?: Date; updated_at?: Date }>('admin_users')
+    const account = await users.findOne({ email: current, role: { $in: STAFF_ROLES } })
+    if (!account) fail('This login no longer exists. Please refresh.')
+    if (email === current && !pass) return { email, role: account.role as StaffRole, created_at: account.created_at?.toISOString() ?? null, last_login_at: account.last_login_at?.toISOString() ?? null }
+    if (email !== current && (await users.findOne({ email }, { projection: { _id: 1 } }))) fail('This username is already used. Choose another one.')
+
+    await users.updateOne(
+      { email: current, role: account.role },
+      { $set: { email, updated_at: new Date(), ...(pass && { password_hash: await hashPassword(pass) }) } }
+    )
+    await deleteSessionsFor(current) // signed out: it signs in again with the new username or password
+    return { email, role: account.role as StaffRole, created_at: account.created_at?.toISOString() ?? null, last_login_at: account.last_login_at?.toISOString() ?? null }
+  })
+}
+
 export async function removeStaffAccount(usernameTyped: string) {
   return withAdmin(async (db) => {
     const email = String(usernameTyped ?? '').trim().toLowerCase()
