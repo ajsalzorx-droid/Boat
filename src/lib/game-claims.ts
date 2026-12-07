@@ -10,6 +10,8 @@
 
 // The game is still being finished: a notice says discounts aren't given yet (the game, Play & Win).
 // Set to false when the game is ready
+import { countryNumberProblem } from '@/lib/phone-countries'
+
 export const GAME_IN_TESTING: boolean = true
 export const GAME_TESTING_TITLE = 'Catbo Racing is still in the making'
 export const GAME_TESTING_TEXT =
@@ -149,6 +151,8 @@ export function checkPlayer(p: ClaimPlayerInput): string | null {
   if (!phone) return 'Please enter your phone number.'
   if (!/^\+?[\d\s()-]+$/.test(phone) || digits.length < 7 || digits.length > 15)
     return 'Please enter a valid phone number, e.g. 050 123 4567.'
+  const wrongCountry = countryNumberProblem(phone) // e.g. an Indian number typed while UAE was chosen
+  if (wrongCountry) return wrongCountry
   return null
 }
 

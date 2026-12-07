@@ -2,6 +2,7 @@
 // brings fish from the market, the chefs cook it). Shared by the form in the browser (mistakes
 // show right away) and createBooking on the server (the check that counts).
 
+import { countryNumberProblem } from '@/lib/phone-countries'
 import { formatPrice } from '@/lib/offers'
 import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
 
@@ -197,6 +198,8 @@ export function checkBooking(b: BookingInput, hours: { opens: string; closes: st
   if (!phone) return 'Please enter your phone number.'
   if (!/^\+?[\d\s()-]+$/.test(phone) || digits.length < 7 || digits.length > 15)
     return 'Please enter a valid phone number, e.g. 050 123 4567.'
+  const wrongCountry = countryNumberProblem(phone) // e.g. an Indian number typed while UAE was chosen
+  if (wrongCountry) return wrongCountry
 
   const email = s(b.email)
   if (email && (email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return 'Please enter a valid email address, or leave it empty.'

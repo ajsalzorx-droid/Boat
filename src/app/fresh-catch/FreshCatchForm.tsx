@@ -10,7 +10,7 @@ import PhoneVerify from "@/components/PhoneVerify";
 import SelectMenu from "@/components/SelectMenu";
 import MapPicker, { type PickedLocation } from "@/components/MapPicker";
 import Toaster, { toast } from "@/app/admin/Toaster";
-import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
+import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
 import { useLiveTables } from "@/lib/use-live-tables";
 import { whatsapp } from "@/lib/whatsapp";
 import { formatPrice } from "@/lib/offers";
@@ -186,6 +186,7 @@ export default function FreshCatchForm({
     };
     if (name.trim().length < 2) return fail("Please enter your name.");
     if (phone.replace(/\D/g, "").length < 7) return fail("Please enter your phone number.");
+    if (countryNumberProblem(fullPhone)) return fail(countryNumberProblem(fullPhone)!);
     const catchProblem = catchChoiceProblem(choice);
     if (catchProblem) return fail(catchProblem);
 
