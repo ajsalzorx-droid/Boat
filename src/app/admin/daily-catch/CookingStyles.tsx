@@ -43,7 +43,8 @@ export default function CookingStylesSection() {
     if (!file) return;
     setUploading(true);
     try {
-      const url = await uploadAdminImage("content", file);
+      // An admin folder: "content" is signed only for SEO Studio logins, so an admin got "please log in"
+      const url = await uploadAdminImage("daily-catch", file);
       if (url) setForm((f) => ({ ...f, image_url: url }));
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not upload the image.", "error");
