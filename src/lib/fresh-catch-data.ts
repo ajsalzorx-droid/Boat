@@ -2,6 +2,8 @@ import 'server-only'
 import type { Db } from 'mongodb'
 import { catchChoiceProblem, catchLineName, COOKING_NAME_MAX, type CatchChoice, type FreshCatchInfo } from '@/lib/fresh-catch'
 import type { DishChoices } from '@/lib/dish-options'
+import { toPlain } from '@/lib/mongodb'
+import { discounted, fishOffer, offerStatus, type Offer } from '@/lib/offers'
 
 type CatchDoc = { _id: string; name: string; price: number; ingredients?: string[]; is_available?: boolean }
 
@@ -29,15 +31,23 @@ export async function freshCatchLine(
   if (without.length) choices.without = without
   // The cooking style booked from (Admin -> Cooking Styles): its processing charge is added to the
   // fish. Name and charge from the database; a style that no longer exists adds nothing.
-  const cookingStyle = await cookingStyleCharge(db, choice.cooking)
+  const [cookingStyle, offerDocs] = await Promise.all([
+    cookingStyleCharge(db, choice.cooking),
+    db.collection('offers').find({ is_active: true, scope: 'fish' }).toArray(),
+  ])
   const charge = cookingStyle?.charge ?? 0
-  const price = Math.round(((Number(fish.price) || 0) + charge) * 100) / 100
+  // A live "Fresh catch fish" offer (Admin -> Offers): its % off the fish price, never the charge
+  const now = Date.now()
+  const live = offerDocs.map((d) => toPlain(d) as unknown as Offer).filter((o) => offerStatus(o, now) === 'live')
+  const offer = fishOffer(live, String(fish._id))
+  const fishPrice = Number(fish.price) || 0
+  const price = Math.round(((offer ? discounted(fishPrice, offer.percent) : fishPrice) + charge) * 100) / 100
   const note = choice.note.trim().replace(/\s+/g, ' ')
 
   return {
     ok: true,
     line: { name: catchLineName(fish.name, choice.style, cookingStyle?.name), quantity: 1, price, ...choices },
-    info: { name: fish.name, style: choice.style, price, cooking: cookingStyle?.name ?? null, charge: cookingStyle?.charge ?? null, ...choices, note: note || null },
+    info: { name: fish.name, style: choice.style, price, cooking: cookingStyle?.name ?? null, charge: cookingStyle?.charge ?? null, discount: offer?.percent ?? null, ...choices, note: note || null },
   }
 }
 

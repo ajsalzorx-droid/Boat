@@ -27,7 +27,9 @@ function dishLine(item: MenuItem) {
 function offerLine(offer: Offer, items: MenuItem[]) {
   const covered = items.filter((i) => i.offer_title === offer.title).length
   const reach =
-    offer.scope === 'all' || covered === items.length
+    offer.scope === 'fish'
+      ? 'fresh catch fish (the fish price, not the processing charge)'
+      : offer.scope === 'all' || covered === items.length
       ? 'the whole menu'
       : offer.scope === 'categories'
         ? offer.categories.join(', ')

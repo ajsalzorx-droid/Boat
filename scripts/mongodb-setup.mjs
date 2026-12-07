@@ -213,7 +213,8 @@ const SCHEMAS = {
       email: str,
       name: optStr,
       password_hash: str,
-      role: { enum: ["admin", "seo"] }, // admin = products and orders; seo = SEO Studio only
+      // admin = products and orders; seo = SEO Studio only; kitchen = the kitchen screen; reception = the reception desk
+      role: { enum: ["admin", "seo", "kitchen", "reception"] },
       created_at: date,
       last_login_at: optDate,
     },
@@ -277,7 +278,7 @@ const SCHEMAS = {
     properties: {
       _id: { bsonType: "string", pattern: "^[0-9a-f]{64}$" },
       email: str,
-      role: { enum: ["admin", "seo"] },
+      role: { enum: ["admin", "seo", "kitchen", "reception"] },
       created_at: date,
       expires_at: date,
       last_seen_at: date,

@@ -42,6 +42,7 @@ export type FreshCatchInfo = {
   price: number // the fish with the processing charge
   cooking?: string | null // the cooking style (Admin -> Cooking Styles)
   charge?: number | null // its processing charge, included in price
+  discount?: number | null // a "Fresh catch fish" offer's % off the fish (not the charge), included in price
   note?: string | null
 } & DishChoices
 

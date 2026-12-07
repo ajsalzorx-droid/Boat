@@ -165,7 +165,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   <input
                     type={show ? "text" : "password"}
                     required
-                    minLength={8}
+                    minLength={4}
                     maxLength={200}
                     autoComplete="new-password"
                     autoFocus={form.existing}
@@ -177,7 +177,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                     {show ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </span>
-                <span className="mt-1 block text-xs text-gray-400">At least 8 characters.{form.existing && " They are signed out and sign in with the new one."}</span>
+                <span className="mt-1 block text-xs text-gray-400">At least 4 characters.{form.existing && " They are signed out and sign in with the new one."}</span>
               </label>
             </div>
             <div className="flex justify-end gap-3 p-5 border-t border-gray-100">
