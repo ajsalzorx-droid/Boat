@@ -5,13 +5,14 @@ import { deleteCookingStyle, saveCookingStyle, type CookingStyleRow } from "../a
 import { actionFailed, confirmDialog, saved, uploadAdminImage } from "../client-helpers";
 import { toast } from "../Toaster";
 import { AlertCircle, ChefHat, Edit, Trash2, Upload, X } from "lucide-react";
+import { CATCH_STYLES, STYLE_INGREDIENTS_MAX } from "@/lib/fresh-catch";
 import { SkeletonRows } from "../Skeleton";
 import AddButton from "../AddButton";
 import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-list";
 import Pagination from "../Pagination";
 
-const EMPTY = { name: "", description: "", image_url: "", charge: "" };
+const EMPTY = { name: "", description: "", image_url: "", charge: "", cuisine: "", ingredients: "" };
 const PAGE_SIZE = 8;
 
 // Admin -> Cooking Styles (src/app/admin/daily-catch/page.tsx): the ways the chefs can cook a fish (Grilled, Tawa...), shown on the
@@ -34,7 +35,7 @@ export default function CookingStylesSection() {
 
   const open = (item: CookingStyleRow | null) => {
     setEditingId(item?.id ?? null);
-    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: item.charge == null ? "" : String(item.charge) } : EMPTY);
+    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: item.charge == null ? "" : String(item.charge), cuisine: item.cuisine || "", ingredients: item.ingredients || "" } : EMPTY);
     setIsModalOpen(true);
   };
 
@@ -55,7 +56,7 @@ export default function CookingStylesSection() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: form.charge.trim() === "" ? null : Number(form.charge) };
+    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: form.charge.trim() === "" ? null : Number(form.charge), cuisine: form.cuisine, ingredients: form.ingredients.trim() };
     setSaving(true);
     const res = await saved(saveCookingStyle(editingId, payload));
     setSaving(false);
@@ -84,8 +85,8 @@ export default function CookingStylesSection() {
     <section aria-labelledby="cooking-styles-heading" className="flex-1 min-h-0 flex flex-col gap-4">
       <div className="shrink-0 flex flex-col items-end md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
-          <h2 id="cooking-styles-heading" className="text-xl md:text-2xl font-playfair font-bold text-navy mb-1 leading-tight">Cooking Styles</h2>
-          <p className="text-sm md:text-base text-gray-500">How the chefs can cook a fish: Grilled, Tawa, Fried and more.</p>
+          <h2 id="cooking-styles-heading" className="text-xl md:text-2xl font-playfair font-bold text-navy mb-1 leading-tight">Fresh Catch</h2>
+          <p className="text-sm md:text-base text-gray-500">The cooking styles for a fresh catch: Grilled, Tawa, Fried and more.</p>
         </div>
         <AddButton onClick={() => open(null)}>Add Cooking Style</AddButton>
       </div>
@@ -144,7 +145,11 @@ export default function CookingStylesSection() {
                       <div className="w-10 h-10 bg-gray-100 rounded flex items-center justify-center text-gray-400"><ChefHat size={16} /></div>
                     )}
                   </td>
-                  <td className="p-4 font-medium text-navy">{item.name}</td>
+                  <td className="p-4 font-medium text-navy">
+                    {item.name}
+                    {item.cuisine && <span className="ml-2 rounded-full bg-ocean/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy">{item.cuisine}</span>}
+                    {item.ingredients && <span className="block text-xs font-normal text-gray-400">{item.ingredients}</span>}
+                  </td>
                   <td className="p-4 text-navy font-bold">{item.charge == null ? <span className="font-normal text-gray-400">—</span> : `AED ${item.charge}`}</td>
                   <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => open(item)} aria-label={`Edit ${item.name}`} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
@@ -183,6 +188,20 @@ export default function CookingStylesSection() {
               <div>
                 <label htmlFor="cs-description" className="block text-sm font-medium text-gray-700 mb-1">Description <span className="font-normal text-gray-400">· optional</span></label>
                 <textarea id="cs-description" rows={3} maxLength={300} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="e.g. Crispy golden fry with our house spice mix" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none resize-y" />
+              </div>
+              <div>
+                {/* Indian or Arabic: shown on the Your Fish page, and chosen already on the order form */}
+                <label htmlFor="cs-cuisine" className="block text-sm font-medium text-gray-700 mb-1">Cooking Style *</label>
+                <select id="cs-cuisine" required value={form.cuisine} onChange={(e) => setForm({ ...form, cuisine: e.target.value })} className="w-full border border-gray-200 rounded-lg px-4 py-2 bg-white focus:ring-2 focus:ring-ocean outline-none">
+                  <option value="">Choose</option>
+                  {[...CATCH_STYLES].reverse().map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="cs-ingredients" className="block text-sm font-medium text-gray-700 mb-1">Ingredients <span className="font-normal text-gray-400">· optional, a short note</span></label>
+                <input id="cs-ingredients" maxLength={STYLE_INGREDIENTS_MAX} type="text" value={form.ingredients} onChange={(e) => setForm({ ...form, ingredients: e.target.value })} placeholder="e.g. Garlic, lemon, chilli, coriander" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
               </div>
               <div>
                 <span className="block text-sm font-medium text-gray-700 mb-1">Image</span>

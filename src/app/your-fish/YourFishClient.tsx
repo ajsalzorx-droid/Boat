@@ -67,7 +67,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
   const stylesSection = useSection("fish_styles");
   // Admin -> Fresh Catch -> Cooking Styles; the older Preparation Styles list (SEO Studio) only while none are added
   const styles: Record<string, string>[] = cookingStyles.length
-    ? cookingStyles.map((c) => ({ title: c.name, description: c.description ?? "", image: c.image_url, alt: `${c.name} fish prepared at Boat Seafood Restaurant, Dubai`, charge: c.charge == null ? "" : String(c.charge) }))
+    ? cookingStyles.map((c) => ({ title: c.name, description: c.description ?? "", image: c.image_url, alt: `${c.name} fish prepared at Boat Seafood Restaurant, Dubai`, charge: c.charge == null ? "" : String(c.charge), cuisine: c.cuisine ?? "", ingredients: c.ingredients ?? "" }))
     : stylesSection.items;
   const [showAllStyles, setShowAllStyles] = useState(false);
   const [viewingStyle, setViewingStyle] = useState<CookingStyle | null>(null);
@@ -243,7 +243,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
                 <motion.article
                   key={i}
                   {...fadeUp((i % STYLES_FIRST) * 0.07)}
-                  onClick={() => setViewingStyle({ title: s.title ?? "", description: s.description ?? "", image: s.image ?? "", alt: s.alt, charge: chargeOf(s.charge) })}
+                  onClick={() => setViewingStyle({ title: s.title ?? "", description: s.description ?? "", image: s.image ?? "", alt: s.alt, charge: chargeOf(s.charge), cuisine: s.cuisine ?? "", ingredients: s.ingredients ?? "" })}
                   className={`group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-2 transition-all duration-500 cursor-pointer ${!showAllStyles && i >= STYLES_FIRST ? "hidden" : ""}`}
                 >
                   <div className="relative aspect-square overflow-hidden bg-[#0E2A47]/5">

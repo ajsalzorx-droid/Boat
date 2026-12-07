@@ -9,6 +9,7 @@ import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
 import NotificationBell, { eventText } from "./NotificationBell";
 import { ADMIN_UPDATE_EVENT } from "./use-admin-list";
+import { reloadIfStale } from "./client-helpers";
 import DubaiNow from "@/components/DubaiNow";
 import { useLive } from "@/lib/use-live";
 
@@ -25,7 +26,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { name: "Menu", href: "/admin/menu", icon: MenuIcon },
       { name: "Categories", href: "/admin/menu-categories", icon: Tags },
-      { name: "Cooking Styles", href: "/admin/daily-catch", icon: CookingPot },
+      { name: "Fresh Catch", href: "/admin/daily-catch", icon: CookingPot }, // the cooking styles
       { name: "Fish", href: "/admin/fish", icon: Waves },
       { name: "Offers", href: "/admin/offers", icon: Percent },
       { name: "Events", href: "/admin/events", icon: PartyPopper },
@@ -110,6 +111,16 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   // Mobile only: the sidebar is a slide-in drawer; on desktop it is always visible
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // Opened before a new deploy: any admin action called with the old build's id fails with
+  // "Server Action ... was not found". Whichever page it came from, reload once to get the new build.
+  useEffect(() => {
+    const onRejection = (e: PromiseRejectionEvent) => {
+      if (reloadIfStale(e.reason)) e.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => window.removeEventListener("unhandledrejection", onRejection);
+  }, []);
 
   // Sidebar categories that are open. The one holding the current page opens by itself.
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(groupOf(pathname) ? [groupOf(pathname)!] : []));

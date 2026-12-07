@@ -139,7 +139,7 @@ export const getFishList = safeCache(
 // Cooking styles on the Your Fish page (Admin -> Fresh Catch -> Cooking Styles), in the order they were added.
 // Cached until a style is saved or deleted (refreshSite(STYLES_TAG)).
 export const STYLES_TAG = 'cooking-styles'
-export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null }
+export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null; cuisine?: string; ingredients?: string }
 export const getCookingStyles = safeCache(
   async (): Promise<CookingStyleItem[]> => {
     const db = await getDb()

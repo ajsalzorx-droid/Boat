@@ -24,7 +24,7 @@ import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type 
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
-import type { FreshCatchInfo } from '@/lib/fresh-catch'
+import { CATCH_STYLES, isCatchStyle, STYLE_INGREDIENTS_MAX, type FreshCatchInfo } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
 import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
@@ -279,14 +279,15 @@ export async function deleteFish(id: string) {
 
 // ---------- Cooking styles (Admin -> Fresh Catch -> Cooking Styles): Grilled, Tawa... on the Your Fish page ----------
 
-export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null }
-export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; created_at: string }>
+// cuisine: Indian or Arabic (CATCH_STYLES); ingredients: a short note shown on the Your Fish page
+export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null; cuisine: string; ingredients: string }
+export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; cuisine?: string; ingredients?: string; created_at: string }>
 
 // Search ?q= (part of the name or the description): GET /api/admin/cooking-styles
 export async function listCookingStyles(search = '') {
   return withAdmin(async (db) => {
     const styles = db.collection('cooking_styles')
-    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description'])).sort({ created_at: -1, _id: 1 }).toArray() // newest added first (the Your Fish page keeps oldest first)
+    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description', 'cuisine', 'ingredients'])).sort({ created_at: -1, _id: 1 }).toArray() // newest added first (the Your Fish page keeps oldest first)
     return docs.map((d) => toPlain(d) as unknown as CookingStyleRow)
   })
 }
@@ -297,9 +298,12 @@ export async function saveCookingStyle(id: string | null, input: CookingStyleInp
     const raw = input?.charge
     const charge = raw === null || raw === undefined || (raw as unknown) === '' ? null : Number(raw)
     if (charge !== null && (!Number.isFinite(charge) || charge < 0 || charge > 10000)) fail('Processing charge must be a number from 0 to 10,000, or empty.')
+    if (!isCatchStyle(input?.cuisine)) fail(`Please choose the cooking style (${CATCH_STYLES.join(' or ')}).`)
     const row = {
       name: text(input?.name, 'Style name', 60, true),
       description: text(input?.description, 'Description', 300),
+      cuisine: input.cuisine,
+      ingredients: text(input?.ingredients, 'Ingredients', STYLE_INGREDIENTS_MAX),
       image_url: imageUrl(input?.image_url),
       charge: charge === null ? null : Math.round(charge * 100) / 100,
       updated_at: new Date(),
