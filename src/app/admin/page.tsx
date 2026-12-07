@@ -15,6 +15,7 @@ import DishChoiceNote from "@/components/DishChoiceNote";
 import { motion, AnimatePresence } from "framer-motion";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { SkeletonCards } from "./Skeleton";
+import { useDeskArea } from "./desk-role";
 
 
 // Orders per page (2 rows of 4 on wide screens)
@@ -79,6 +80,8 @@ interface Order {
 }
 
 export default function AdminDashboard() {
+  // The reception desk (/reception) uses this page too, without revenue, deleting or clearing
+  const isAdmin = useDeskArea().role === "admin";
   // Which orders and which page (0-based) are shown
   const [view, setView] = useState<{ filter: Tab; page: number }>({ filter: MENU_ORDERS_FEED ? "pending" : "bookings", page: 0 });
   // Refresh on the bookings feed: a new key reloads it
@@ -211,11 +214,11 @@ export default function AdminDashboard() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Overview</h1>
-        <p className="text-sm md:text-base text-gray-500">Welcome to your restaurant dashboard.</p>
+        <p className="text-sm md:text-base text-gray-500">{isAdmin ? "Welcome to your restaurant dashboard." : "Table orders, bookings and deliveries for the reception desk."}</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-        <div className="bg-white p-4 md:p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+      <div className={`grid grid-cols-1 gap-4 md:gap-6 ${isAdmin ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+        {isAdmin && <div className="bg-white p-4 md:p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
           <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center">
             <DollarSign size={24} />
           </div>
@@ -223,7 +226,7 @@ export default function AdminDashboard() {
             <p className="text-sm text-gray-500 font-medium">Total Revenue</p>
             <p className="text-2xl font-bold text-navy">AED {stats.revenue}</p>
           </div>
-        </div>
+        </div>}
 
         <div className="bg-white p-4 md:p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
           <div className="w-12 h-12 bg-green-50 text-green-600 rounded-full flex items-center justify-center">
@@ -268,7 +271,7 @@ export default function AdminDashboard() {
               <RefreshCw size={16} className="shrink-0" />
               <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wide sm:tracking-wider">Refresh</span>
             </button>
-            {MENU_ORDERS_FEED && <button
+            {MENU_ORDERS_FEED && isAdmin && <button
               onClick={clearAll}
               className="min-w-0 flex items-center justify-center gap-2 whitespace-nowrap bg-red-50 text-red-600 hover:bg-red-100 px-3 md:px-4 py-2.5 md:py-2 rounded-lg transition-all"
             >
@@ -454,7 +457,7 @@ export default function AdminDashboard() {
                       onMove={() => sendToKitchen(order)}
                       onComplete={() => completeOrder(order.id)}
                       onCancel={() => cancelOrder(order)}
-                      onDelete={() => deleteOrder(order)}
+                      onDelete={isAdmin ? () => deleteOrder(order) : undefined}
                     />
                   </div>
                 </motion.div>
@@ -547,7 +550,7 @@ function OrderActions({
   onMove: () => void;
   onComplete: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  onDelete?: () => void; // none on the reception desk
 }) {
   const btn = "flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors disabled:opacity-60";
   const iconBtn = `${btn} shrink-0 px-3 border border-red-200 text-red-600 hover:bg-red-50`;
@@ -559,9 +562,9 @@ function OrderActions({
           {order.status === "completed" ? <Check size={15} aria-hidden /> : <X size={15} aria-hidden />}
           {order.status === "completed" ? "Completed" : "Cancelled"}
         </div>
-        <button onClick={onDelete} aria-label={`Delete ${who} order`} title="Delete order" className={iconBtn}>
+        {onDelete && <button onClick={onDelete} aria-label={`Delete ${who} order`} title="Delete order" className={iconBtn}>
           <Trash2 size={14} aria-hidden />
-        </button>
+        </button>}
       </div>
     );
   const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;

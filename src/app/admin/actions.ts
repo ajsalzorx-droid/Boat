@@ -3,19 +3,20 @@
 import type { Db } from 'mongodb'
 import { v2 as cloudinary } from 'cloudinary'
 import { refreshSite } from '@/lib/site-refresh'
-import { AuthError, verifyAdmin } from '@/lib/auth'
-import { deleteSessionsFor, hashPassword } from '@/lib/session'
+import { AuthError, verifyAdmin, verifyStaff } from '@/lib/auth'
+import { deleteSessionsFor, hashPassword, type Role } from '@/lib/session'
 import { newId, toPlain, type IdDoc, type Plain } from '@/lib/mongodb'
 import { DEFAULT_BUSINESS, SEO_PAGES, SEO_TAG, type BusinessInfo } from '@/lib/seo'
 import { formatHeadingStyle, isHeadingTag, parseHeadingStyle } from '@/lib/heading-style'
 import { CONTENT_TAG, getSectionDef, type FieldType, type SectionData } from '@/lib/content'
+import { getSiteContent } from '@/lib/content-data'
 import { BLOG_LIMITS, BLOG_TAG, isBlogLevel, publishProblems, SLUG_RE, type BlogBlock, type BlogPostInput, type BlogStatus } from '@/lib/blog'
 import { toPost } from '@/lib/blog-data'
 import { EVENT_LIMITS, EVENT_VIDEO_PLAY, EVENT_VIDEO_POSTER, EVENTS_TAG, isEventImage, isEventVideoUpload, YOUTUBE_ID, type EventPhoto, type EventVideo, type SiteEventInput } from '@/lib/events'
 import { newestFirst, toEvent } from '@/lib/events-data'
 import { deliveryAppProblem, DELIVERY_LIMITS, DELIVERY_TAG, type DeliveryApp } from '@/lib/delivery'
 import { DELIVERY_DOC, savedApps, type DeliverySettings } from '@/lib/delivery-data'
-import { MENU_TAG, readMenuCategories } from '@/lib/menu-data'
+import { FISH_TAG, MENU_TAG, STYLES_TAG, readMenuCategories } from '@/lib/menu-data'
 import { dubaiDay, MAX_OFFER_PERCENT, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
@@ -23,6 +24,7 @@ import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type 
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
+import type { FreshCatchInfo } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
 import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
@@ -41,17 +43,25 @@ export type ActionResult<T = undefined> =
 
 // role 'seo' = SEO Studio actions, also allowed for SEO accounts (admin_users role "seo")
 async function withAdmin<T>(
-  fn: (db: Db) => Promise<T>,
-  role: 'admin' | 'seo' = 'admin'
+  fn: (db: Db, role: Role) => Promise<T>,
+  role: 'admin' | 'seo' | Role[] = 'admin'
 ): Promise<ActionResult<T>> {
   try {
-    const { db } = await verifyAdmin(role)
-    return { ok: true, data: await fn(db) }
+    // One role, or (a list) any of several: the first one this browser is logged in as
+    const { db, user } = Array.isArray(role) ? await verifyStaff(role) : await verifyAdmin(role)
+    return { ok: true, data: await fn(db, user.role) }
   } catch (e) {
     if (e instanceof AuthError) return { ok: false, error: e.message, status: e.status }
     console.error('Admin action failed:', e)
     return { ok: false, error: e instanceof Error ? e.message : 'Something went wrong.' }
   }
+}
+
+// For the reception desk too (/reception): table orders, table bookings, deliveries and their
+// WhatsApp messages. Deleting, revenue and everything else stay admin-only.
+const DESK: Role[] = ['admin', 'reception']
+function withDesk<T>(fn: (db: Db, role: Role) => Promise<T>) {
+  return withAdmin(fn, DESK)
 }
 
 // The admin's note to the customer (confirming a booking or delivery): one line, at most 200
@@ -238,6 +248,7 @@ export type DailyCatchInput = {
   origin: string
   price: number
   description: string
+  ingredients?: string[]
   image_url: string
   is_available: boolean
 }
@@ -249,6 +260,11 @@ export async function saveDailyCatch(id: string | null, input: DailyCatchInput) 
       origin: text(input?.origin, 'Origin', 80),
       price: price(input?.price),
       description: text(input?.description, 'Description', 1000),
+      // Shown on the fresh catch order form, where the customer can take any of them out
+      ingredients: (Array.isArray(input?.ingredients) ? input.ingredients : [])
+        .map((d) => text(d, 'Ingredient', 60))
+        .filter(Boolean)
+        .slice(0, 30),
       image_url: imageUrl(input?.image_url),
       is_available: !!input?.is_available,
       updated_at: new Date(),
@@ -276,6 +292,79 @@ export async function setDailyCatchAvailability(id: string, isAvailable: boolean
         .updateOne({ _id: String(id) }, { $set: { is_available: !!isAvailable, updated_at: new Date() } })
     )
     refreshSite(MENU_TAG)
+  })
+}
+
+// ---------- Fish (Admin -> Fish): the fish on the fresh catch order form (/fresh-catch) ----------
+
+export type FishInput = { name: string; price: number; image_url: string }
+export type FishRow = Plain<{ name: string; price: number; image_url: string; updated_at: string }>
+
+export async function listFish() {
+  return withAdmin(async (db) => {
+    const docs = await db.collection('fish_list').find({}).sort({ name: 1 }).toArray()
+    return docs.map((d) => toPlain(d) as unknown as FishRow)
+  })
+}
+
+export async function saveFish(id: string | null, input: FishInput) {
+  return withAdmin(async (db) => {
+    const row = {
+      name: text(input?.name, 'Fish name', 120, true),
+      price: price(input?.price),
+      image_url: imageUrl(input?.image_url),
+      updated_at: new Date(),
+    }
+    const fish = db.collection<IdDoc>('fish_list')
+    if (id) found(await fish.updateOne({ _id: String(id) }, { $set: row }))
+    else await fish.insertOne({ _id: newId(), ...row, created_at: new Date() })
+    refreshSite(FISH_TAG)
+  })
+}
+
+export async function deleteFish(id: string) {
+  return withAdmin(async (db) => {
+    found(await db.collection<IdDoc>('fish_list').deleteOne({ _id: String(id) }))
+    refreshSite(FISH_TAG)
+  })
+}
+
+// ---------- Cooking styles (Admin -> Cooking Styles): Grilled, Tawa... on the Your Fish page ----------
+
+export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null }
+export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; created_at: string }>
+
+export async function listCookingStyles() {
+  return withAdmin(async (db) => {
+    const docs = await db.collection('cooking_styles').find({}).sort({ created_at: 1, _id: 1 }).toArray()
+    return docs.map((d) => toPlain(d) as unknown as CookingStyleRow)
+  })
+}
+
+export async function saveCookingStyle(id: string | null, input: CookingStyleInput) {
+  return withAdmin(async (db) => {
+    // Processing charge: empty = none shown; otherwise AED 0 to 10,000
+    const raw = input?.charge
+    const charge = raw === null || raw === undefined || (raw as unknown) === '' ? null : Number(raw)
+    if (charge !== null && (!Number.isFinite(charge) || charge < 0 || charge > 10000)) fail('Processing charge must be a number from 0 to 10,000, or empty.')
+    const row = {
+      name: text(input?.name, 'Style name', 60, true),
+      description: text(input?.description, 'Description', 300),
+      image_url: imageUrl(input?.image_url),
+      charge: charge === null ? null : Math.round(charge * 100) / 100,
+      updated_at: new Date(),
+    }
+    const styles = db.collection<IdDoc>('cooking_styles')
+    if (id) found(await styles.updateOne({ _id: String(id) }, { $set: row }))
+    else await styles.insertOne({ _id: newId(), ...row, created_at: new Date() }) // new ones go last
+    refreshSite(STYLES_TAG)
+  })
+}
+
+export async function deleteCookingStyle(id: string) {
+  return withAdmin(async (db) => {
+    found(await db.collection<IdDoc>('cooking_styles').deleteOne({ _id: String(id) }))
+    refreshSite(STYLES_TAG)
   })
 }
 
@@ -528,7 +617,7 @@ export async function saveDeliveryApps(input: DeliveryApp[]) {
 
 // Only once the kitchen has finished it (a chef pressed Complete on the kitchen screen)
 export async function completeOrder(id: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const ticket = await kitchenTickets(db).findOne({ _id: String(id) }, { projection: { status: 1 } })
     if (ticket?.status !== 'done') fail('The kitchen has not finished this order yet. Complete Order shows once the chef presses Complete.')
     found(await db.collection<IdDoc>('orders').updateOne({ _id: String(id), status: 'pending' }, { $set: { status: 'completed', completed_at: new Date() } }))
@@ -538,7 +627,7 @@ export async function completeOrder(id: string) {
 // A pending order the customer or staff called off: it leaves the kitchen screen and the revenue
 // reason (optional): told to the customer on WhatsApp with the cancellation
 export async function cancelOrder(id: string, reason?: string) {
-  return withAdmin<BookingStatusResult>(async (db) => {
+  return withDesk<BookingStatusResult>(async (db) => {
     const why = cancelReasonText(reason)
     const before = await db.collection<IdDoc>('orders').findOneAndUpdate({ _id: String(id), status: 'pending' }, { $set: { status: 'cancelled', cancel_reason: why } })
     if (!before) fail('Only pending orders can be cancelled. Refresh the list and try again.')
@@ -572,7 +661,7 @@ export async function clearPendingOrders() {
 // "Move to kitchen" on a dashboard order (a table's order from the menu; confirmed deliveries and
 // booking pre-orders go there by themselves when confirmed, see queueInKitchen)
 export async function moveToKitchen(id: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const res = await queueInKitchen(db, String(id))
     if (res === 'missing') fail('This order no longer exists. Please refresh.')
     if (res === 'not-pending') fail('Only a pending order can go to the kitchen.')
@@ -626,7 +715,7 @@ async function queueInKitchen(db: Db, id: string): Promise<'queued' | 'already' 
 // minutes: how long until it is ready (the admin picks it from the list); note: a short note for the
 // customer. Both go in the message.
 export async function notifyCookingStarted(id: string, minutes?: number, note?: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     if (minutes !== undefined && !isCookingTime(minutes)) fail('Please choose the time.')
     const extraNote = customerNoteText(note)
     const ticket = await kitchenTickets(db).findOne({ _id: String(id) })
@@ -665,7 +754,7 @@ export async function notifyBookingCooking(bookingId: string, minutes?: number, 
 // way"): the table is ready for the guests, and the pre-ordered food too. With a pre-order only once
 // the kitchen has finished it. A short note can go with it. Can be sent again.
 export async function notifyBookingReady(bookingId: string, note?: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const extraNote = customerNoteText(note)
     const b = await db.collection<IdDoc>('bookings').findOne({ _id: String(bookingId) })
     if (!b) fail('This booking no longer exists. Please refresh.')
@@ -690,6 +779,42 @@ export async function notifyBookingReady(bookingId: string, note?: string) {
   })
 }
 
+// "Send: visit complete" (Admin -> Table Booking), the booking's very last step, after the table-ready
+// message: thanks the guests for dining with us, with a short note and the Google review link
+// (SEO Studio -> Footer -> Review Us link). Can be sent again.
+export async function notifyBookingComplete(bookingId: string, note?: string) {
+  return withDesk(async (db) => {
+    const extraNote = customerNoteText(note)
+    const b = await db.collection<IdDoc>('bookings').findOne({ _id: String(bookingId) })
+    if (!b) fail('This booking no longer exists. Please refresh.')
+    if (b.status !== 'confirmed') fail('Confirm the booking first.')
+    if (!b.ready_notified_at) fail('Send the table-ready message first.')
+    const phone = whatsappDigits(String(b.phone ?? ''))
+    if (phone.length < 8) fail('This booking has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const hello = b.name ? `Dear ${b.name},` : 'Dear guest,'
+    const review = (await getSiteContent()).footer?.fields?.review_url?.trim()
+    const reviewLine = review ? `
+
+If you enjoyed your visit, we would be truly grateful for a short review:
+${review}` : ''
+    const noted = extraNote ? `
+
+Note from Boat: ${extraNote}` : ''
+    const message = `${hello}
+
+Thank you for dining with us at Boat Seafood Restaurant. It was a pleasure to welcome you, and we hope you enjoyed your meal and your time with us.${noted}${reviewLine}
+
+We look forward to seeing you again soon. Should you need anything, please call or WhatsApp us at +971 50 748 7220.
+
+Warm regards,
+Team Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await db.collection<IdDoc>('bookings').updateOne({ _id: b._id }, { $set: { complete_notified_at: new Date() } })
+  })
+}
+
 // The same from Admin -> Delivery (the delivery's kitchen record is "delivery-<id>")
 export async function notifyDeliveryCooking(deliveryId: string, minutes?: number, note?: string) {
   return notifyCookingStarted(`delivery-${String(deliveryId)}`, minutes, note)
@@ -699,7 +824,7 @@ export async function notifyDeliveryCooking(deliveryId: string, minutes?: number
 // coming, arriving in about `minutes` (the admin reads the drive with traffic off the route map), with
 // a short note. Can be sent again.
 export async function notifyDeliveryOnTheWay(deliveryId: string, minutes: number, note?: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     if (!isCookingTime(minutes)) fail('Please choose when it arrives.')
     const extraNote = customerNoteText(note)
     const id = `delivery-${String(deliveryId)}`
@@ -716,6 +841,43 @@ export async function notifyDeliveryOnTheWay(deliveryId: string, minutes: number
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await kitchenTickets(db).updateOne({ _id: id }, { $set: { ready_notified_at: new Date() } })
+  })
+}
+
+// "Send: delivered" (Admin -> Delivery), the delivery's very last step, after the on-its-way
+// message: thanks the customer for ordering, with a short note and the Google review link
+// (SEO Studio -> Footer -> Review Us link). Can be sent again.
+export async function notifyDeliveryComplete(deliveryId: string, note?: string) {
+  return withDesk(async (db) => {
+    const extraNote = customerNoteText(note)
+    const ticket = await kitchenTickets(db).findOne({ _id: `delivery-${String(deliveryId)}` }, { projection: { ready_notified_at: 1 } })
+    if (!ticket?.ready_notified_at) fail('Send the on-its-way message first.')
+    const d = await db.collection<IdDoc>('deliveries').findOne({ _id: String(deliveryId) }, { projection: { name: 1, phone: 1, status: 1 } })
+    if (!d) fail('This delivery no longer exists. Please refresh.')
+    if (d.status !== 'confirmed') fail('Confirm the delivery first.')
+    const phone = whatsappDigits(String(d.phone ?? ''))
+    if (phone.length < 8) fail('This delivery has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const hello = d.name ? `Dear ${d.name},` : 'Dear guest,'
+    const review = (await getSiteContent()).footer?.fields?.review_url?.trim()
+    const reviewLine = review ? `
+
+If you enjoyed your meal, we would be truly grateful for a short review:
+${review}` : ''
+    const noted = extraNote ? `
+
+Note from Boat: ${extraNote}` : ''
+    const message = `${hello}
+
+Your order has been delivered. Thank you for ordering from Boat Seafood Restaurant; we hope you enjoy every bite.${noted}${reviewLine}
+
+We look forward to serving you again soon. Should you need anything, please call or WhatsApp us at +971 50 748 7220.
+
+Warm regards,
+Team Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await db.collection<IdDoc>('deliveries').updateOne({ _id: d._id }, { $set: { complete_notified_at: new Date() } })
   })
 }
 
@@ -1106,6 +1268,7 @@ export type DailyCatchRow = Plain<{
   name: string
   origin: string
   description: string
+  ingredients?: string[]
   price: number
   image_url: string
   is_available: boolean
@@ -1179,10 +1342,12 @@ export type BookingRow = Plain<{
   notes: string | null
   items?: PreorderItem[] | null // dishes pre-ordered from the menu
   items_total?: number | null
+  fresh_catch?: FreshCatchInfo | null // a fresh catch order with a table (/fresh-catch): tagged "Fresh Catch"
   cooking_minutes?: number | null // the pre-order's cooking time, set when confirmed
   customer_note?: string | null // the admin's note to the customer, typed when confirming
   kitchen?: KitchenInfo | null // the pre-order on the kitchen screen: waiting, cooking (by whom), done
   ready_notified_at?: string | null // "table ready" sent on WhatsApp
+  complete_notified_at?: string | null // "visit complete" (thank you) sent on WhatsApp
   whatsapp_sent_at?: string | null // confirmation sent through the WhatsApp API
   whatsapp_error?: string | null
   status: BookingStatus
@@ -1195,7 +1360,7 @@ export type BookingStatusFilter = 'all' | BookingStatus
 // One page of bookings, soonest visit first (by date and time), plus counts for the filters.
 // search: name, phone, email, fish, table, notes, pre-ordered dish (the counts follow it)
 export async function listBookings(page: number, pageSize: number, type: BookingTypeFilter, status: BookingStatusFilter, search = '') {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     if (!['all', 'table', 'fish'].includes(type)) fail('Invalid booking type.')
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
@@ -1284,7 +1449,7 @@ async function sendCancellation(
 // (the kitchen starts them that long before the guests come; the WhatsApp confirmation says it)
 // customerNote: a short note for the customer, typed when confirming: in the WhatsApp confirmation and My Orders
 export async function setBookingStatus(id: string, status: BookingStatus, cookingMinutes?: number, customerNote?: string) {
-  return withAdmin<BookingStatusResult>(async (db) => {
+  return withDesk<BookingStatusResult>(async (db) => {
     if (!['new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     if (cookingMinutes !== undefined && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
     const cooking = status === 'confirmed' && cookingMinutes !== undefined
@@ -1385,7 +1550,7 @@ async function sendBookingConfirmation(db: Db, b: BookingRow): Promise<BookingSt
 
 // "Send WhatsApp" on a confirmed booking whose message didn't go: tries again from Boat's number
 export async function resendBookingConfirmation(id: string) {
-  return withAdmin<BookingStatusResult>(async (db) => {
+  return withDesk<BookingStatusResult>(async (db) => {
     const doc = await db.collection<IdDoc>('bookings').findOne({ _id: String(id) })
     if (!doc) fail('This item no longer exists. Please refresh.')
     const b = toPlain(doc!) as unknown as BookingRow
@@ -1414,6 +1579,7 @@ export type DeliveryRow = Plain<{
   location_map?: string | null // Google Maps pin, when the customer shared their location
   items: (DeliveryItem & { image?: string | null })[] // image: the dish photo, added for the cards
   items_total: number
+  fresh_catch?: FreshCatchInfo | null // a fresh catch take away (/fresh-catch): tagged "Fresh Catch"
   status: DeliveryStatus
   kitchen?: KitchenInfo | null // on the kitchen screen: waiting, cooking (by whom), done
   cooking_minutes?: number | null // set when confirmed
@@ -1422,6 +1588,7 @@ export type DeliveryRow = Plain<{
   received_sent_at?: string | null // "we have your order" WhatsApp
   whatsapp_sent_at?: string | null // the confirmation WhatsApp
   whatsapp_error?: string | null
+  complete_notified_at?: string | null // "delivered" (thank you) sent on WhatsApp
   created_at: string
 }>
 
@@ -1430,7 +1597,7 @@ export type DeliveryStatusFilter = 'all' | DeliveryStatus
 // One page of deliveries, newest first, plus counts for the filters
 // search: name, phone, address, dish (the counts follow it)
 export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter, search = '') {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 9, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
@@ -1477,7 +1644,7 @@ export async function listDeliveries(page: number, pageSize: number, status: Del
 // Confirm (with the cooking time): the food goes to the kitchen screen and the customer gets the
 // confirmation on WhatsApp. Cancel: it leaves the kitchen screen if not cooked yet.
 export async function setDeliveryStatus(id: string, status: DeliveryStatus, cookingMinutes?: number, customerNote?: string) {
-  return withAdmin<BookingStatusResult>(async (db) => {
+  return withDesk<BookingStatusResult>(async (db) => {
     if (!['new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
     // The cooking time is optional (Confirm no longer asks; "Send: cooking started" gives the time)
     if (cookingMinutes !== undefined && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
@@ -1569,7 +1736,7 @@ async function sendDeliveryWhatsapp(db: Db, d: DeliveryRow): Promise<BookingStat
 // "Send to kitchen" on a confirmed delivery that isn't on the kitchen screen (confirmed before the
 // kitchen screen took confirmed food by itself, or taken off it)
 export async function deliveryToKitchen(id: string) {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const doc = await db.collection<IdDoc>('deliveries').findOne({ _id: String(id) })
     if (!doc) fail('This item no longer exists. Please refresh.')
     const d = toPlain(doc!) as unknown as DeliveryRow
@@ -1610,7 +1777,7 @@ const upcomingBookings = () => ({ status: { $in: ['new', 'confirmed'] }, date: {
 const BOOKING_SEARCH = ['name', 'phone', 'email', 'fish_type', 'table', 'notes', 'items.name']
 // search: as Admin -> Table Booking
 export async function listUpcomingBookings(page: number, pageSize: number, search = '') {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const bookings = db.collection('bookings')
@@ -1637,7 +1804,7 @@ export async function listUpcomingBookings(page: number, pageSize: number, searc
 // search: name, phone, table, delivery address, dish, order number. The totals (revenue, tab counts)
 // stay for all orders; "total" (the pages) follows the search.
 export async function listOrders(page?: number, pageSize?: number, filter: OrderFilter = 'pending', search = '') {
-  return withAdmin(async (db) => {
+  return withDesk(async (db, role) => {
     if (!['all', 'pending', 'completed', 'cancelled', 'delivery'].includes(filter)) fail('Invalid order filter.')
     const orders = db.collection('orders')
     // "delivery": every delivery order (any status), newest first
@@ -1690,7 +1857,7 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
       total: matching >= 0 ? matching : counts[filter], // orders matching the filter and search (for the pagination)
       counts,
       bookings,
-      revenue: Math.round(revenue * 100) / 100,
+      revenue: role === 'admin' ? Math.round(revenue * 100) / 100 : 0, // the reception desk does not see revenue
     }
   })
 }
@@ -1947,7 +2114,7 @@ const EVENTS_MAX = 40
 // The sidebar's red counts (new bookings and deliveries not confirmed yet) and the notifications,
 // checked every few seconds on every admin page.
 export async function newOrderCounts() {
-  return withAdmin(async (db) => {
+  return withDesk(async (db) => {
     const since = new Date(Date.now() - EVENTS_HOURS * 3_600_000)
     const [bookings, deliveries, newBookings, newDeliveries, newOrders, tickets, claimsAsked] = await Promise.all([
       db.collection('bookings').countDocuments({ status: 'new' }),
@@ -2015,54 +2182,62 @@ export async function newOrderCounts() {
   })
 }
 
-// ---------- Kitchen logins (Admin -> Kitchen Logins) ----------
-// The email and password the kitchen tablet signs in with at /admin/login (it then sees only the
-// kitchen screen). Only kitchen accounts are listed or changed here: admin and SEO accounts never.
+// ---------- Staff logins (Admin -> Staff Logins) ----------
+// The username (or email) and password the kitchen tablet and the reception desk sign in with at
+// /admin/login: a kitchen login then sees only the kitchen screen, a reception login only the
+// reception desk (/reception). Only these accounts are listed or changed here: admin and SEO never.
 // Passwords are stored as scrypt hashes (src/lib/session.ts); a new password, or removing the
-// account, signs that kitchen out everywhere at once.
+// account, signs it out everywhere at once. The username is kept in the accounts' "email" field.
 
-export type KitchenAccount = { email: string; created_at: string | null; last_login_at: string | null }
-const KITCHEN_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
+export type StaffRole = 'kitchen' | 'reception'
+const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception']
+export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
+const STAFF_EMAIL_RE = /^[^s@<>]+@[^s@<>]+.[^s@<>]+$/
+const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet
 const MIN_PASSWORD = 8
 
-export async function listKitchenAccounts() {
-  return withAdmin<KitchenAccount[]>(async (db) => {
+export async function listStaffAccounts() {
+  return withAdmin<StaffAccount[]>(async (db) => {
     const docs = await db
-      .collection<{ email: string; role: string; created_at?: Date; last_login_at?: Date }>('admin_users')
-      .find({ role: 'kitchen' }, { projection: { email: 1, created_at: 1, last_login_at: 1 } })
-      .sort({ email: 1 })
+      .collection<{ email: string; role: StaffRole; created_at?: Date; last_login_at?: Date }>('admin_users')
+      .find({ role: { $in: STAFF_ROLES } }, { projection: { email: 1, role: 1, created_at: 1, last_login_at: 1 } })
+      .sort({ role: 1, email: 1 })
       .toArray()
-    return docs.map((d) => ({ email: d.email, created_at: d.created_at?.toISOString() ?? null, last_login_at: d.last_login_at?.toISOString() ?? null }))
+    return docs.map((d) => ({ email: d.email, role: d.role, created_at: d.created_at?.toISOString() ?? null, last_login_at: d.last_login_at?.toISOString() ?? null }))
   })
 }
 
-// New kitchen login, or a new password for an existing one
-export async function saveKitchenAccount(emailTyped: string, password: string) {
-  return withAdmin<KitchenAccount>(async (db) => {
-    const email = String(emailTyped ?? '').trim().toLowerCase()
+// A new kitchen or reception login, or a new password for an existing one
+export async function saveStaffAccount(roleTyped: string, usernameTyped: string, password: string) {
+  return withAdmin<StaffAccount>(async (db) => {
+    const role = roleTyped as StaffRole
+    if (!STAFF_ROLES.includes(role)) fail('Choose Kitchen or Reception.')
+    const email = String(usernameTyped ?? '').trim().toLowerCase()
     const pass = String(password ?? '')
-    if (!KITCHEN_EMAIL_RE.test(email) || email.length > 200) fail('Enter a valid email, e.g. kitchen@boatseafood.com.')
+    if (email.length > 200 || !(STAFF_EMAIL_RE.test(email) || STAFF_USERNAME_RE.test(email)))
+      fail('Enter a username (3 to 40 letters or numbers; . _ - allowed, no spaces) or an email.')
     if (pass.length < MIN_PASSWORD) fail(`The password needs at least ${MIN_PASSWORD} characters.`)
     if (pass.length > 200) fail('The password is too long.')
     const users = db.collection<{ email: string; role: string; password_hash: string; created_at?: Date; updated_at?: Date }>('admin_users')
     const existing = await users.findOne({ email })
-    if (existing && existing.role !== 'kitchen') fail('This email is used by an admin or SEO account. Use another email for the kitchen.')
+    if (existing && existing.role !== role)
+      fail(STAFF_ROLES.includes(existing.role as StaffRole) ? `This username is already a ${existing.role} login.` : 'This username is used by an admin or SEO account. Choose another one.')
     const now = new Date()
     await users.updateOne(
-      { email, role: 'kitchen' },
-      { $set: { password_hash: await hashPassword(pass), updated_at: now }, $setOnInsert: { email, role: 'kitchen', created_at: now } },
+      { email, role },
+      { $set: { password_hash: await hashPassword(pass), updated_at: now }, $setOnInsert: { email, role, created_at: now } },
       { upsert: true }
     )
     if (existing) await deleteSessionsFor(email) // a changed password signs the old one out everywhere
-    return { email, created_at: (existing?.created_at ?? now).toISOString(), last_login_at: null }
+    return { email, role, created_at: (existing?.created_at ?? now).toISOString(), last_login_at: null }
   })
 }
 
-export async function removeKitchenAccount(emailTyped: string) {
+export async function removeStaffAccount(usernameTyped: string) {
   return withAdmin(async (db) => {
-    const email = String(emailTyped ?? '').trim().toLowerCase()
-    const gone = await db.collection('admin_users').deleteOne({ email, role: 'kitchen' })
-    if (!gone.deletedCount) fail('This kitchen login no longer exists. Please refresh.')
+    const email = String(usernameTyped ?? '').trim().toLowerCase()
+    const gone = await db.collection('admin_users').deleteOne({ email, role: { $in: STAFF_ROLES } })
+    if (!gone.deletedCount) fail('This login no longer exists. Please refresh.')
     await deleteSessionsFor(email)
   })
 }

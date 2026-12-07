@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { CalendarDays, MapPin, Waves, X } from "lucide-react";
+import { CalendarDays, Info, MapPin, Waves, X } from "lucide-react";
 import type { DailyCatchItem } from "@/lib/menu-data";
 import { whatsapp } from "@/lib/whatsapp";
 import { formatPrice } from "@/lib/offers";
@@ -87,16 +87,23 @@ export default function CatchDetail({ item, onClose }: { item: DailyCatchItem | 
             <div className="my-5 h-[1px] w-12 bg-ocean/40" />
 
             {item.description && <p className="mb-6 text-[15px] font-light italic leading-relaxed text-navy/75">&ldquo;{item.description}&rdquo;</p>}
-            <p className="mb-8 text-[13px] leading-relaxed text-navy/55">
+            <p className="mb-5 text-[13px] leading-relaxed text-navy/55">
               Our selection changes every morning with what the market brings in, so availability can change through the day.
+            </p>
+            {/* Kindly worded: the cleaning charge is added to the fish price */}
+            <p className="mb-8 flex items-start gap-2.5 rounded-xl border border-ocean/25 bg-ocean/5 px-4 py-3 text-[13px] leading-relaxed text-navy/75">
+              <Info size={16} className="mt-0.5 shrink-0 text-ocean" aria-hidden />
+              <span>
+                <b className="font-semibold text-navy">A gentle note:</b> to serve your fish fresh and ready to enjoy, our team carefully cleans and prepares it for you. A small cleaning charge is added to the price, and we will happily share the details when we confirm your order. Thank you for understanding.
+              </span>
             </p>
 
             <div className="mt-auto flex flex-col gap-3 lg:flex-row">
               <Link
-                href="/book"
+                href={`/fresh-catch?fish=${encodeURIComponent(item.name)}`}
                 className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-navy px-4 py-4 font-jost text-[11px] font-bold uppercase tracking-[2px] text-cream no-underline transition-colors hover:bg-ocean hover:text-navy"
               >
-                <CalendarDays size={16} aria-hidden /> Book a table
+                <CalendarDays size={16} aria-hidden /> Book
               </Link>
               <a
                 href={whatsapp(`Hello, is the ${item.name}${item.origin ? ` (${item.origin})` : ""} from today's catch available?`)}

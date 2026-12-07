@@ -6,7 +6,11 @@ import { readSession, SESSION_COOKIES, type Role } from '@/lib/session'
 function allowedRoles(pathname: string): Role[] | null {
   if (pathname === '/seo' || pathname.startsWith('/seo/')) return ['seo']
   if (pathname.startsWith('/admin/login')) return null
+  // The kitchen and reception have their own sign-in pages
+  if (pathname === '/kitchen/login' || pathname === '/reception/login') return null
   if (pathname === '/kitchen' || pathname.startsWith('/kitchen/')) return ['kitchen', 'admin']
+  // The reception desk: reception logins (and admin, to look at it)
+  if (pathname === '/reception' || pathname.startsWith('/reception/')) return ['reception', 'admin']
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return ['admin']
   return null
 }
@@ -37,7 +41,8 @@ export async function proxy(request: NextRequest) {
     if (!session) {
       const url = request.nextUrl.clone()
       url.search = ''
-      url.pathname = '/admin/login'
+      // The kitchen and the reception desk sign in on their own page; everything else at /admin/login
+      url.pathname = pathname.startsWith('/kitchen') ? '/kitchen/login' : pathname.startsWith('/reception') ? '/reception/login' : '/admin/login'
       url.searchParams.set('next', pathname)
       return noindex(NextResponse.redirect(url))
     }

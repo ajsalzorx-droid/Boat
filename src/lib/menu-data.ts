@@ -58,6 +58,7 @@ export type DailyCatchItem = {
   price: number
   description: string
   image_url: string
+  ingredients?: string[] // Admin -> Daily Catch; the customer can take any out on the order form
 }
 
 export const getActiveMenuItems = safeCache(
@@ -127,6 +128,39 @@ export function offerBanners(offers: Offer[]): OfferBanner[] {
     return wide && tall ? [{ id: o.id, title: o.title, wide, tall, endsAt: o.ends_at }] : []
   })
 }
+
+// The fish on the fresh catch order form (Admin -> Fish), by name. Cached until Admin -> Fish
+// saves or deletes one (refreshSite(FISH_TAG) in src/app/admin/actions.ts): then the next visit
+// reads the database again, and open pages are told to reload it.
+export const FISH_TAG = 'fish'
+export type FishItem = { id: string; name: string; price: number; image_url: string }
+export const getFishList = safeCache(
+  async (): Promise<FishItem[]> => {
+    const db = await getDb()
+    const docs = await db.collection('fish_list').find({}).sort({ name: 1 }).toArray()
+    return docs.map((d) => toPlain(d) as unknown as FishItem)
+  },
+  () => [],
+  ['fish-list', 'v2'],
+  { tags: [FISH_TAG] },
+  'fish list'
+)
+
+// Cooking styles on the Your Fish page (Admin -> Cooking Styles), in the order they were added.
+// Cached until a style is saved or deleted (refreshSite(STYLES_TAG)).
+export const STYLES_TAG = 'cooking-styles'
+export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null }
+export const getCookingStyles = safeCache(
+  async (): Promise<CookingStyleItem[]> => {
+    const db = await getDb()
+    const docs = await db.collection('cooking_styles').find({}).sort({ created_at: 1, _id: 1 }).toArray()
+    return docs.map((d) => toPlain(d) as unknown as CookingStyleItem)
+  },
+  () => [],
+  ['cooking-styles', 'v2'], // v2: a copy cached before the styles were added is not used
+  { tags: [STYLES_TAG] },
+  'cooking styles'
+)
 
 export const getAvailableCatch = safeCache(
   async (): Promise<DailyCatchItem[]> => {

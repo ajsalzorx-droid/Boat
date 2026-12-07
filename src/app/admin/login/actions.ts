@@ -38,7 +38,11 @@ const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
 // Compared against when the email is unknown, so a wrong email takes as long as a wrong password
 let dummyHash: Promise<string> | null = null
 
-export async function login(email: string, password: string): Promise<LoginResult> {
+// only: the kitchen and reception login pages (/kitchen/login, /reception/login) accept only their
+// own accounts; checked after the password, so it never tells a stranger what an account is
+const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception' }
+
+export async function login(email: string, password: string, only?: Role): Promise<LoginResult> {
   const h = await headers()
   const ip = await clientIp()
   const cleanEmail = String(email ?? '').trim().toLowerCase().slice(0, 200)
@@ -65,6 +69,8 @@ export async function login(email: string, password: string): Promise<LoginResul
       void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS) // counted in the background
       return { ok: false, error: WRONG }
     }
+    if (only && ONLY_LABEL[only] && user.role !== only)
+      return { ok: false, error: `This is not a ${ONLY_LABEL[only]} login. Please use the ${ONLY_LABEL[only]} username and password.` }
 
     // Each role has its own cookie: logging in here leaves the other area's session alone
     const cookieName = SESSION_COOKIES[user.role]
@@ -107,7 +113,7 @@ export async function login(email: string, password: string): Promise<LoginResul
 
 // Ends this area's session only (the admin, SEO and kitchen logins are separate)
 export async function logout(role: Role) {
-  if (role !== 'admin' && role !== 'seo' && role !== 'kitchen') return
+  if (role !== 'admin' && role !== 'seo' && role !== 'kitchen' && role !== 'reception') return
   const jar = await cookies()
   await deleteSession(jar.get(SESSION_COOKIES[role])?.value).catch((e) => console.error('Logout:', e))
   jar.delete(SESSION_COOKIES[role])

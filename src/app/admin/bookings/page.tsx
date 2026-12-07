@@ -1,18 +1,20 @@
 "use client";
 
+import { FreshCatchDetails, FreshCatchTag } from "../FreshCatchTag";
 import { useState } from "react";
-import { notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
+import { notifyBookingComplete, notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, Send } from "lucide-react";
+import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, Send, Heart } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
 import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitDate, type BookingStatus } from "@/lib/bookings";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { SkeletonCards } from "../Skeleton";
+import { useDeskArea } from "../desk-role";
 
 // Bookings per page (2 rows of 3 on wide screens)
 const PAGE_SIZE = 9;
@@ -54,6 +56,8 @@ function statusOf(b: BookingRow) {
 type Data = { bookings: BookingRow[]; total: number; counts: Record<BookingStatusFilter, number>; whatsappApi: boolean };
 
 export default function AdminBookingsPage() {
+  // The reception desk (/reception/bookings) uses this page too, without Delete
+  const isAdmin = useDeskArea().role === "admin";
   const [view, setView] = useState<View>({ type: "all", status: "new", page: 0 });
   // Search on the server (name, phone, email, table, fish, notes, dish): debounced, and an older
   // request is aborted when a newer one starts (src/app/admin/use-admin-list.ts). A new search starts on page 1.
@@ -116,6 +120,24 @@ export default function AdminBookingsPage() {
     setTelling(null);
     if (actionFailed(res)) return;
     toast(`WhatsApp sent to ${b.name}: table ready`);
+    load();
+  };
+  // The last step, after the visit: a thank-you with the Google review link and a short note
+  const tellComplete = async (b: BookingRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Thank ${b.name} for their visit?`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message thanking them for dining with us, with the link to leave a Google review.`,
+      confirmText: "Send WhatsApp",
+      withTime: false,
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(b.id);
+    const res = await notifyBookingComplete(b.id, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${b.name}: visit complete`);
     load();
   };
 
@@ -276,6 +298,7 @@ export default function AdminBookingsPage() {
                     {b.type === "fish" ? <Fish size={13} /> : <CalendarDays size={13} />}
                     {b.type === "fish" ? "Fish Preparation" : b.table ? tableLabel(b.table) : "Table"}
                   </span>
+                  {b.fresh_catch && <span className="ml-2 align-top"><FreshCatchTag /></span>}
                   <p className="font-playfair text-xl font-bold text-navy leading-tight">{formatDate(visitDate(b.date, b.time))}</p>
                   <p className="text-sm font-semibold text-navy/80 mt-0.5">
                     {formatTime(b.time)} · {b.guests} {b.guests === 1 ? "guest" : "guests"}
@@ -297,6 +320,7 @@ export default function AdminBookingsPage() {
                     <Mail size={14} className="shrink-0" /> <span className="truncate">{b.email}</span>
                   </a>
                 )}
+                {b.fresh_catch && <FreshCatchDetails fc={b.fresh_catch} />}
                 {b.type === "fish" && (
                   <div className="mt-1 p-3 bg-ocean/10 rounded-lg text-navy">
                     <p className="flex items-center gap-2 font-semibold"><Fish size={14} className="shrink-0" /> {b.fish_type}{b.fish_weight ? ` · ${b.fish_weight} kg` : ""}</p>
@@ -401,14 +425,27 @@ export default function AdminBookingsPage() {
                     </button>
                   )
                 )}
+                {/* Step 5: the visit is over: thank the guests (after the table-ready message) */}
+                {b.status === "confirmed" && b.ready_notified_at && (
+                  b.complete_notified_at ? (
+                    <span className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> Thank-you message sent · {dubaiClock(b.complete_notified_at)}
+                      <button type="button" onClick={() => tellComplete(b)} disabled={telling === b.id} className="ml-1 underline hover:text-navy disabled:opacity-50">Send again</button>
+                    </span>
+                  ) : (
+                    <button onClick={() => tellComplete(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
+                      <Heart size={14} /> {telling === b.id ? "Sending..." : "Send: visit complete"}
+                    </button>
+                  )
+                )}
                 {b.status !== "cancelled" && (
                   <button onClick={() => changeStatus(b, "cancelled")} title="Cancel booking" aria-label={`Cancel booking for ${b.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">
                     <X size={16} />
                   </button>
                 )}
-                <button onClick={() => remove(b)} title="Delete booking" aria-label={`Delete booking for ${b.name}`} className="p-2.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+                {isAdmin && <button onClick={() => remove(b)} title="Delete booking" aria-label={`Delete booking for ${b.name}`} className="p-2.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
                   <Trash2 size={16} />
-                </button>
+                </button>}
               </div>
             </article>
           ))}

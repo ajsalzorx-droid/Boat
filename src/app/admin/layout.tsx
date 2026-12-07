@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Menu as MenuIcon, Fish, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Menu as MenuIcon, Fish, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, type LucideIcon } from "lucide-react";
 import { logout } from "./login/actions";
 import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
@@ -25,7 +25,9 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { name: "Menu", href: "/admin/menu", icon: MenuIcon },
       { name: "Categories", href: "/admin/menu-categories", icon: Tags },
-      { name: "Daily Catch", href: "/admin/daily-catch", icon: Fish },
+      { name: "Fresh Catch", href: "/admin/daily-catch", icon: Fish },
+      { name: "Fish", href: "/admin/fish", icon: Waves },
+      { name: "Cooking Styles", href: "/admin/cooking-styles", icon: ChefHat },
       { name: "Offers", href: "/admin/offers", icon: Percent },
       { name: "Events", href: "/admin/events", icon: PartyPopper },
     ],
@@ -35,7 +37,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: UtensilsCrossed,
     items: [
       { name: "Table Booking", href: "/admin/bookings", icon: CalendarDays },
-      { name: "Tables", href: "/admin/tables", icon: Armchair },
+      { name: "Add Table", href: "/admin/tables", icon: Armchair },
     ],
   },
   {
@@ -45,8 +47,18 @@ const NAV_GROUPS: NavGroup[] = [
       // The kitchen screen (its own full-screen page: the chefs' live orders, src/lib/kitchen.ts)
       { name: "Kitchen Screen", href: "/kitchen", icon: ChefHat },
       { name: "Chefs", href: "/admin/chefs", icon: UsersRound },
-      // The email and password the kitchen tablet signs in with
+      // The usernames and passwords the kitchen tablet signs in with (/kitchen/login)
       { name: "Kitchen Logins", href: "/admin/kitchen-logins", icon: KeyRound },
+    ],
+  },
+  {
+    title: "Reception",
+    icon: ConciergeBell,
+    items: [
+      // The reception desk (its own page: table orders, bookings, deliveries and their messages)
+      { name: "Reception Desk", href: "/reception", icon: ConciergeBell },
+      // The usernames and passwords the reception signs in with (/reception/login)
+      { name: "Reception Logins", href: "/admin/reception-logins", icon: KeyRound },
     ],
   },
   {

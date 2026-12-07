@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   let topics = LIVE_TOPICS.filter((t) => asked.includes(t))
   if (topics.some((t) => STAFF_TOPICS.includes(t))) {
     try {
-      await verifyStaff(['admin', 'kitchen'])
+      await verifyStaff(['admin', 'kitchen', 'reception'])
     } catch {
       topics = topics.filter((t) => !STAFF_TOPICS.includes(t)) // not staff: the public topics only
     }

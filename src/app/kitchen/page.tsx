@@ -176,7 +176,7 @@ export default function KitchenPage() {
 
   const signOut = async () => {
     await logout("kitchen").catch((e) => console.error("Logout error:", e));
-    window.location.assign("/admin/login?next=/kitchen");
+    window.location.assign("/kitchen/login");
   };
 
   const active = orders.filter((o) => o.status === "waiting" || o.status === "cooking");

@@ -72,7 +72,7 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
   const f = useSection("floating").fields;
   const isMenuPage = pathname === "/menu";
   // Customer shortcuts (and Catbo) are never shown on staff screens: they cover the controls
-  const isStaffPage = pathname.startsWith("/admin") || pathname.startsWith("/kitchen");
+  const isStaffPage = pathname.startsWith("/admin") || pathname.startsWith("/kitchen") || pathname.startsWith("/reception");
   // Not on the SEO Studio itself (they would cover the editor); its live preview still shows them.
   // Also not on the standalone flipbook viewer, or the booking page (only the form shows there)
   const hidden =
