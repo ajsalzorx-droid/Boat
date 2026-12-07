@@ -156,12 +156,34 @@ export async function cancelWithReason({ title, text, confirmText = "Yes, cancel
   return result.isConfirmed ? String(result.value ?? "") : null;
 }
 
+// After a new deploy, a page opened before it still calls Server Actions by the old build's ids,
+// which the new server no longer has ("Server Action ... was not found on the server"). The page
+// is reloaded once to get the new build; nothing was saved, so the user just does it again.
+// Returns true if that was the error.
+const RELOADED_AT = "boat-admin-stale-reload";
+const STALE_ERROR = "The website was just updated.";
+export function reloadIfStale(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (!/Server Action .* was not found on the server|failed-to-find-server-action/i.test(message)) return false;
+  // Reloaded for this a moment ago and it happens again: say so instead of reloading in a loop
+  const last = Number(sessionStorage.getItem(RELOADED_AT) || 0);
+  if (Date.now() - last < 30_000) {
+    toast("The website was just updated. Please refresh the page (Ctrl + F5) and try again.", "error");
+    return true;
+  }
+  sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  toast("The website was just updated. Reloading the page, then please try again.", "error");
+  setTimeout(() => window.location.reload(), 1500);
+  return true;
+}
+
 // An admin action whose change is already on screen (shown before the server answers): a lost
 // connection (the call throws) comes back as a failure too, so the screen is put back as it was
 export async function saved<R extends ActionResult<unknown>>(call: Promise<R>): Promise<R | { ok: false; error: string; status?: number }> {
   try {
     return await call;
-  } catch {
+  } catch (e) {
+    if (reloadIfStale(e)) return { ok: false, error: STALE_ERROR };
     return { ok: false, error: "Could not save: check the connection and try again." };
   }
 }
@@ -170,6 +192,7 @@ export async function saved<R extends ActionResult<unknown>>(call: Promise<R>): 
 // 401 = token missing/expired -> back to login (after a moment, so the message can be read).
 export function actionFailed(res: ActionResult<unknown>): boolean {
   if (res.ok) return false;
+  if (res.error === STALE_ERROR) return true; // already told, and the page is reloading (reloadIfStale)
   toast(res.error, "error");
   if (res.status === 401) {
     const path = window.location.pathname;
@@ -190,7 +213,7 @@ export async function uploadAdminImage(folder: UploadFolder, file: File): Promis
     return null;
   }
 
-  const res = await createImageUpload(folder, file.name);
+  const res = await saved(createImageUpload(folder, file.name)); // a stale page reloads instead of showing the raw error
   if (actionFailed(res) || !res.ok || !res.data) return null;
 
   // Every signed value must be sent unchanged; Cloudinary stores the image as WebP
@@ -223,7 +246,7 @@ export async function uploadAdminVideo(file: File, maxMb: number, onProgress: (p
     toast(`Video is too large (max ${maxMb} MB). Shorten it, or put it on YouTube and add the link.`, "error");
     return null;
   }
-  const res = await createVideoUpload(file.name, role);
+  const res = await saved(createVideoUpload(file.name, role));
   if (actionFailed(res) || !res.ok || !res.data) return null;
   const { uploadUrl, apiKey, timestamp, signature, folder, publicId, eager, eagerAsync } = res.data;
   const form = new FormData();

@@ -7,7 +7,8 @@ import { motion } from "framer-motion";
 import { CalendarDays, ChefHat, X } from "lucide-react";
 import { whatsapp } from "@/lib/whatsapp";
 
-export type CookingStyle = { title: string; description: string; image: string; alt?: string; charge?: string }; // charge: "AED 25", "" = none
+// charge: "AED 25", "" = none; cuisine: Indian or Arabic (the order form starts with it); ingredients: a short note
+export type CookingStyle = { title: string; description: string; image: string; alt?: string; charge?: string; cuisine?: string; ingredients?: string };
 
 // A preparation style (Fried, Grilled, Tawa...) from the Your Fish page, over the page: photo,
 // name, caption, then "Book" (the fresh catch order form) or "Ask on WhatsApp". Esc, the X or a
@@ -65,7 +66,7 @@ export default function StyleDetail({ style, onClose }: { style: CookingStyle | 
 
           <div className="flex min-w-0 flex-col p-6 sm:p-8 md:p-10">
             <span className="mb-4 inline-flex w-fit items-center gap-1.5 rounded-full bg-ocean/15 px-3 py-1.5 pr-10 text-[9px] font-bold uppercase tracking-[2px] text-navy md:pr-3">
-              <ChefHat size={12} aria-hidden /> Preparation style
+              <ChefHat size={12} aria-hidden /> {style.cuisine ? `${style.cuisine} style` : "Preparation style"}
             </span>
             <h2 id="style-detail-title" className="font-playfair text-3xl md:text-4xl font-bold leading-tight mb-3">
               {style.title}
@@ -79,13 +80,19 @@ export default function StyleDetail({ style, onClose }: { style: CookingStyle | 
             <div className="my-5 h-[1px] w-12 bg-ocean/40" />
 
             {style.description && <p className="mb-6 text-[15px] font-light italic leading-relaxed text-navy/75">&ldquo;{style.description}&rdquo;</p>}
+            {style.ingredients && (
+              <p className="mb-6 text-[13px] leading-relaxed text-navy/70">
+                <span className="mr-2 text-[10px] font-bold uppercase tracking-[2px] text-navy/50">Ingredients</span>
+                {style.ingredients}
+              </p>
+            )}
             <p className="mb-8 text-[13px] leading-relaxed text-navy/55">
               Choose your fish from today&rsquo;s catch and tell us you would like it prepared {style.title} style. Our chefs will prepare it just the way you love it.
             </p>
 
             <div className="mt-auto flex flex-col gap-3 lg:flex-row">
               <Link
-                href="/fresh-catch"
+                href={`/fresh-catch?${new URLSearchParams({ cooking: style.title, ...(style.cuisine && { style: style.cuisine }) })}`} // the order adds this style's processing charge
                 className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-navy px-4 py-4 font-jost text-[11px] font-bold uppercase tracking-[2px] text-cream no-underline transition-colors hover:bg-ocean hover:text-navy"
               >
                 <CalendarDays size={16} aria-hidden /> Book

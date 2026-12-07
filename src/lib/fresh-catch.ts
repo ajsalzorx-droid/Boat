@@ -24,19 +24,31 @@ export type CatchChoice = {
   spice: SpiceLevel | '' // '' = as the chef makes it
   without: string[] // ingredients to leave out
   note: string
+  // The cooking style the customer booked from (Admin -> Cooking Styles, its name; "" = none). Its
+  // processing charge is added to the fish's price, looked up on the server, never from the browser.
+  cooking?: string
 }
+
+export const COOKING_NAME_MAX = 60
+// A cooking style's short ingredients note (Admin -> Fresh Catch), shown on the Your Fish page
+export const STYLE_INGREDIENTS_MAX = 150
+// A cooking style's cuisine: one of CATCH_STYLES, or "" (styles saved before it was asked)
+export const isCatchStyle = (v: unknown): v is CatchStyle => (CATCH_STYLES as readonly unknown[]).includes(v)
 
 // Saved with the booking or delivery, so the admin cards can tag it and show the choices
 export type FreshCatchInfo = {
   name: string // the fish
   style: string
-  price: number
+  price: number // the fish with the processing charge
+  cooking?: string | null // the cooking style (Admin -> Cooking Styles)
+  charge?: number | null // its processing charge, included in price
   note?: string | null
 } & DishChoices
 
-// The fish as a dish line ("Hammour · Arabic style"), so the kitchen screen, WhatsApp messages
-// and totals show it like any other dish
-export const catchLineName = (fish: string, style: string) => `${fish} · ${style} style`
+// The fish as a dish line ("Hammour · Arabic style · Grilled"), so the kitchen screen, WhatsApp
+// messages and totals show it like any other dish
+export const catchLineName = (fish: string, style: string, cooking?: string | null) =>
+  `${fish} · ${style} style${cooking ? ` · ${cooking}` : ""}`
 
 // A message for the customer, or null when the choice is fine
 export function catchChoiceProblem(c: CatchChoice | null | undefined): string | null {
@@ -46,5 +58,6 @@ export function catchChoiceProblem(c: CatchChoice | null | undefined): string | 
   if (!Array.isArray(c.without) || c.without.length > 30) return 'Please choose the ingredients again.'
   if (typeof c.note !== 'string' || c.note.trim().length > CATCH_NOTE_MAX) return `The note is too long (max ${CATCH_NOTE_MAX} characters).`
   if (/[<>]/.test(c.note)) return 'Please remove < and > from the note.'
+  if (c.cooking !== undefined && (typeof c.cooking !== 'string' || c.cooking.length > COOKING_NAME_MAX)) return 'Please choose the cooking style again.'
   return null
 }

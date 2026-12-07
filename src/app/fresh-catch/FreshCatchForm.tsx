@@ -58,6 +58,8 @@ const labelClass ="block text-[9px] sm:text-[10px] tracking-[2px] uppercase font
 export default function FreshCatchForm({
   fish,
   initialFish,
+  cookingStyle,
+  initialStyle,
   tables: initialTables,
   hours,
   phone: restaurantPhone,
@@ -65,6 +67,9 @@ export default function FreshCatchForm({
 }: {
   fish: CatchFish[];
   initialFish: string;
+  // The cooking style booked from (Admin -> Cooking Styles): its processing charge is added (null = none)
+  cookingStyle: { name: string; charge: number | null } | null;
+  initialStyle: string; // Indian or Arabic, from the cooking style booked from ("" = choose)
   tables: Table[];
   hours: { opens: string; closes: string };
   phone: string;
@@ -85,7 +90,7 @@ export default function FreshCatchForm({
   // The fish and how it is cooked
   const [fishId, setFishId] = useState(initialFish);
   const chosenFish = fish.find((f) => f.id === fishId) ?? null;
-  const [style, setStyle] = useState<string>("");
+  const [style, setStyle] = useState<string>(initialStyle);
   const [spice, setSpice] = useState<SpiceLevel | "">("");
   const [without, setWithout] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -166,7 +171,10 @@ export default function FreshCatchForm({
     autoFilled.current = true;
   };
 
-  const choice: CatchChoice = { id: fishId, style, spice, without, note };
+  const choice: CatchChoice = { id: fishId, style, spice, without, note, cooking: cookingStyle?.name ?? "" };
+  // The fish with the cooking style's processing charge (the server adds the same, from the database)
+  const charge = cookingStyle?.charge ?? 0;
+  const fishTotal = chosenFish ? Math.round((chosenFish.price + charge) * 100) / 100 : 0;
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -492,6 +500,20 @@ export default function FreshCatchForm({
 
                   {error && <p role="alert" className="text-[13px] text-offer bg-offer/5 border border-offer/20 rounded-lg px-4 py-3">{error}</p>}
 
+                  {/* What the price on the button is made of, when a processing charge is added */}
+                  {chosenFish && cookingStyle && charge > 0 && (
+                    <div className="flex flex-col gap-1 text-[13px] text-navy/70">
+                      <p className="flex justify-between gap-3">
+                        <span>{chosenFish.name}</span>
+                        <span>AED {formatPrice(chosenFish.price)}</span>
+                      </p>
+                      <p className="flex justify-between gap-3">
+                        <span>{cookingStyle.name} processing charge</span>
+                        <span>AED {formatPrice(charge)}</span>
+                      </p>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     disabled={status === "sending"}
@@ -499,7 +521,7 @@ export default function FreshCatchForm({
                   >
                     {status === "sending"
                       ? "Sending..."
-                      : `${orderType === "table" ? "Book Table" : "Place Take Away Order"}${chosenFish ? ` · AED ${formatPrice(chosenFish.price)}` : ""}`}
+                      : `${orderType === "table" ? "Book Table" : "Place Take Away Order"}${chosenFish ? ` · AED ${formatPrice(fishTotal)}` : ""}`}
                   </button>
 
                   <p className="text-[12px] text-navy/50 text-center leading-relaxed">
