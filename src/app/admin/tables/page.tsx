@@ -7,14 +7,19 @@ import { createTable, deleteTable, listTables, setTableStatus, updateTable } fro
 import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import SearchBox from "../SearchBox";
+import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { formatDate, formatTime, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, TABLE_AREAS, TABLE_STATUSES, tableLabel, visitDate, type Table, type TableArea, type TableStatus } from "@/lib/bookings";
 import { SkeletonCards } from "../Skeleton";
+import AddButton from "../AddButton";
 
 // Admin -> Tables: the restaurant's tables (restaurant_tables). "Create Table" adds one (area, table
 // number, capacity); each table's status can be changed: only an available table can be booked on
 // the website (/book). Customers see the list, with capacity and status, at /tables.
 // "Edit" changes a table's area, number and capacity. A customer booking an available table
 // reserves it by itself (its card then says for whom); cancelling that booking frees it again.
+// The search runs on the server (GET /api/admin/tables?q= gives the matching tables): debounced while
+// typing, a newer search aborts the one still on its way (../use-admin-list.ts). A typo still finds
+// tables starting with its first two letters (src/lib/search-match.ts).
 
 const STATUS_STYLE: Record<TableStatus, string> = {
   available: "bg-green-50 text-green-700 border-green-200",
@@ -32,7 +37,11 @@ export default function AdminTablesPage() {
   const [form, setForm] = useState<"new" | Table | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // the table being changed
   const [area, setArea] = useState<AreaFilter>("all");
-  const [search, setSearch] = useState("");
+  const s = useDebouncedSearch();
+  // The ids of the tables matching the search (null: no search)
+  const found = useAbortableFetch<string[] | null>(`/api/admin/tables?${new URLSearchParams({ q: s.query })}`);
+  const searching = !!s.query;
+  const matches = searching && found.data ? new Set(found.data) : null;
 
   const load = async () => {
     const res = await listTables();
@@ -55,6 +64,7 @@ export default function AdminTablesPage() {
       return;
     }
     toast(`${tableLabel(t.id)}: ${TABLE_STATUSES.find((s) => s.value === status)!.label}`);
+    if (searching) found.reload(); // a search by status may now match it or not
   };
 
   const byPlace = (a: Table, b: Table) => (a.area === b.area ? a.number - b.number : a.area === "inside" ? -1 : 1);
@@ -67,16 +77,12 @@ export default function AdminTablesPage() {
     if (!(await confirmDialog({ title: `Delete ${tableLabel(t.id)}?`, text: "It is removed from the booking form and the tables page. Bookings that chose it keep its name.", confirmText: "Delete", danger: true }))) return;
     setTables((list) => list.filter((x) => x.id !== t.id)); // gone at once; back if refused
     if (actionFailed(await saved(deleteTable(t.id)))) return load();
+    if (searching) found.reload();
     toast(`${tableLabel(t.id)} deleted`);
   };
 
-  // A short list, all on screen: filtered here as you type (by number, area or status)
-  const q = search.trim().toLowerCase();
-  const shown = tables.filter(
-    (t) =>
-      (area === "all" || t.area === area) &&
-      (!q || tableLabel(t.id).toLowerCase().includes(q) || String(t.number) === q || TABLE_STATUSES.find((s) => s.value === t.status)!.label.toLowerCase().includes(q))
-  );
+  // The whole list stays here (counts, the form); the search's answer picks what is shown
+  const shown = tables.filter((t) => (area === "all" || t.area === area) && (!matches || matches.has(t.id)));
   const count = (s: TableStatus) => tables.filter((t) => t.status === s).length;
 
   return (
@@ -91,13 +97,7 @@ export default function AdminTablesPage() {
             </Link>
           </p>
         </div>
-        <button
-          onClick={() => setForm("new")}
-          disabled={loading || form !== null}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors disabled:opacity-50"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Create Table
-        </button>
+        <AddButton onClick={() => setForm("new")} disabled={loading || form !== null}>Create Table</AddButton>
       </div>
 
       {form && (
@@ -109,6 +109,7 @@ export default function AdminTablesPage() {
           onSaved={(t, oldId) => {
             setForm(null);
             setTables((list) => [...list.filter((x) => x.id !== (oldId ?? t.id)), t].sort(byPlace));
+            if (searching) found.reload();
           }}
         />
       )}
@@ -126,7 +127,15 @@ export default function AdminTablesPage() {
       )}
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <SearchBox value={search} onChange={setSearch} onEnter={() => {}} onClear={() => setSearch("")} busy={false} placeholder="Search table number, area or status" label="Search tables" />
+        <SearchBox
+          value={s.search}
+          onChange={s.setSearch}
+          onEnter={s.searchNow}
+          onClear={s.clearSearch}
+          busy={s.typing || (searching && found.pending)}
+          placeholder="Search table number, area or status"
+          label="Search tables"
+        />
         <div role="tablist" aria-label="Area" className="flex gap-1 p-1 bg-gray-100 rounded-lg w-full sm:w-fit">
           {(["all", ...TABLE_AREAS.map((a) => a.area)] as AreaFilter[]).map((a) => (
             <button
@@ -146,7 +155,7 @@ export default function AdminTablesPage() {
       {loading ? (
         <SkeletonCards count={8} lines={1} className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" label="Loading tables" />
       ) : shown.length === 0 ? (
-        <p className="p-10 text-center text-gray-400 bg-white rounded-xl border border-gray-100">{q ? `No tables match “${search.trim()}”.` : "No tables yet. Create one!"}</p>
+        <p className="p-10 text-center text-gray-400 bg-white rounded-xl border border-gray-100">{searching ? `No tables match “${s.query}”.` : "No tables yet. Create one!"}</p>
       ) : (
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {shown.map((t) => (

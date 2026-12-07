@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChefHat, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ChefHat, Pencil, Trash2, X } from "lucide-react";
 import { addChef, removeChef, renameChef } from "./actions";
 import { actionFailed, confirmDialog, saved } from "./client-helpers";
 import { toast } from "./Toaster";
@@ -9,6 +9,7 @@ import { CHEF_NAME_MAX, type Chef } from "@/lib/kitchen";
 import { SkeletonList } from "./Skeleton";
 import SearchBox from "./SearchBox";
 import { isPending, pendingId, PENDING_ROW, useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
+import AddButton from "./AddButton";
 
 // Admin -> Chefs: the chefs the kitchen screen lists on "Start processing" (the one who picks their
 // name takes the order; no other chef can). "Add Chef" and Edit open a form; Delete asks first. A
@@ -61,12 +62,7 @@ export default function KitchenChefs() {
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Chefs</h1>
           <p className="text-sm md:text-base text-gray-500">The kitchen screen lists these names: the chef who starts an order picks theirs from the list.</p>
         </div>
-        <button
-          onClick={() => setForm({ id: null, name: "" })}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Add Chef
-        </button>
+        <AddButton onClick={() => setForm({ id: null, name: "" })}>Add Chef</AddButton>
       </div>
 
       <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-4">

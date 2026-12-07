@@ -3,6 +3,9 @@
 import { useState, type ReactNode } from "react";
 import { Bookmark, Check, Copy, LayoutGrid, Mail, Search, Send, X } from "lucide-react";
 import { MENU_BOOK_PAGES } from "@/data/menu-book";
+import { useServerSearch } from "@/lib/use-server-search";
+import { searchList } from "@/lib/search-match";
+import type { MenuBookHit } from "@/app/api/menu-book/search/route";
 import { MENU_BOOK_PAGE_COUNT, MENU_BOOK_RATIO, menuBookImage, menuBookViews } from "@/lib/menu-book";
 
 // The panels of the menu book's toolbar (src/components/MenuBook.tsx): pages, share and search
@@ -141,23 +144,27 @@ export function SharePanel() {
   );
 }
 
-// Search the sections and dishes of the menu
+// Search the sections and dishes of the menu, on the server (GET /api/menu-book/search: debounced
+// and abortable, src/lib/use-server-search.ts); a typo still finds words starting with its first two
+// letters. If the server can't be reached, the same rule runs on the list here.
+const ENTRIES: MenuBookHit[] = MENU_BOOK_PAGES.flatMap((p, page) => p.sections.flatMap((s) => [s.name, ...s.dishes].map((text) => ({ page, section: s.name, text }))));
+
 export function SearchPanel({ onPick, onClose }: { onPick: (i: number) => void; onClose: () => void }) {
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const has = (text: string) => text.toLowerCase().includes(needle);
-  const results =
-    needle.length < 2
-      ? []
-      : MENU_BOOK_PAGES.flatMap((p, page) =>
-          p.sections.flatMap((s) => [...(has(s.name) ? [s.name] : []), ...s.dishes.filter(has)].map((text) => ({ page, section: s.name, text }))),
-        );
+  const search = useServerSearch<MenuBookHit[]>((q) => `/api/menu-book/search?${new URLSearchParams({ q })}`);
+  const needle = search.query.length >= 2 ? search.query : "";
+  const results = !needle ? [] : search.failed ? searchList(ENTRIES, needle, (e) => [e.text]).items : (search.data ?? []);
+  const waiting = !!needle && !search.failed && search.data === null; // the first answer is on its way
   return (
     <div className="absolute bottom-[74px] left-1/2 z-30 w-[485px] max-w-[calc(100%-24px)] -translate-x-1/2 rounded-[5px] bg-white/85 p-2 text-neutral-800 sm:bottom-[98px]">
-      {needle.length >= 2 && (
-        <div data-own-scroll data-lenis-prevent className="contents-scroll mb-2 max-h-64 overflow-y-auto overscroll-contain rounded bg-white">
+      {needle && (
+        <div
+          data-own-scroll
+          data-lenis-prevent
+          aria-busy={search.busy}
+          className={`contents-scroll mb-2 max-h-64 overflow-y-auto overscroll-contain rounded bg-white transition-opacity duration-150 ${search.busy ? "opacity-60" : ""}`}
+        >
           <p className="px-2 py-1 text-xs opacity-60" aria-live="polite">
-            {results.length ? `${results.length} ${results.length === 1 ? "result" : "results"}` : "No results"}
+            {waiting ? "Searching..." : results.length ? `${results.length} ${results.length === 1 ? "result" : "results"}` : "No results"}
           </p>
           {results.map((r) => (
             <button
@@ -177,16 +184,24 @@ export function SearchPanel({ onPick, onClose }: { onPick: (i: number) => void; 
         <input
           autoFocus
           type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={search.input}
+          onChange={(e) => search.setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
-            if (e.key === "Enter" && results.length) onPick(results[0].page);
+            if (e.key === "Enter") {
+              if (search.busy) search.searchNow();
+              else if (results.length) onPick(results[0].page);
+            }
           }}
+          maxLength={60}
           aria-label="Search the menu"
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-base outline-none"
         />
-        <Search size={17} className="mx-4 shrink-0" aria-hidden />
+        {search.busy ? (
+          <span aria-hidden className="mx-4 h-[17px] w-[17px] shrink-0 rounded-full border-2 border-neutral-500 border-t-transparent animate-spin" />
+        ) : (
+          <Search size={17} className="mx-4 shrink-0" aria-hidden />
+        )}
       </div>
     </div>
   );

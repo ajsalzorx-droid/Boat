@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { deleteFish, listFish, saveFish, type FishRow } from "../actions";
 import { actionFailed, confirmDialog, saved, uploadAdminImage } from "../client-helpers";
 import { toast } from "../Toaster";
-import { AlertCircle, Edit, Fish, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, Edit, Fish, Trash2, Upload, X } from "lucide-react";
 import { SkeletonRows } from "../Skeleton";
+import AddButton from "../AddButton";
 
 const EMPTY = { name: "", price: "", image_url: "" };
 
@@ -82,12 +83,7 @@ export default function AdminFishPage() {
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Fish</h1>
           <p className="text-sm md:text-base text-gray-500">The fish customers can choose on the fresh catch order form.</p>
         </div>
-        <button
-          onClick={() => open(null)}
-          className="bg-ocean text-navy px-3 py-1.5 text-sm md:px-4 md:py-2 md:text-base rounded-lg font-bold flex items-center gap-1.5 md:gap-2 whitespace-nowrap shrink-0 hover:bg-ocean-light transition-colors"
-        >
-          <Plus size={18} className="w-4 h-4 md:w-[18px] md:h-[18px]" /> Add Fish
-        </button>
+        <AddButton onClick={() => open(null)}>Add Fish</AddButton>
       </div>
 
       <div className="shrink-0 bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
