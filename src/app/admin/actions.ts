@@ -2169,7 +2169,7 @@ export async function newOrderCounts() {
 export type StaffRole = 'kitchen' | 'reception'
 const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception']
 export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
-const STAFF_EMAIL_RE = /^[^s@<>]+@[^s@<>]+.[^s@<>]+$/
+const STAFF_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/ // no spaces, one @, a dot in the domain
 const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet
 const MIN_PASSWORD = 4 // staff logins (kitchen, reception): at least 4 characters
 
