@@ -6,7 +6,7 @@ import { ArrowLeft, Check, ChevronDown, LocateFixed, Minus, Plus, Truck } from "
 import { formatPrice } from "@/lib/offers";
 import type { DishChoices } from "@/lib/dish-options";
 import { placeDeliveryOrder } from "@/app/menu/actions";
-import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
+import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
 import PhoneVerify from "./PhoneVerify";
 import MapPicker, { type PickedLocation } from "./MapPicker";
 
@@ -144,6 +144,7 @@ export default function DeliveryCheckout({
     if (!lines.length) return setError("Your order is empty.");
     if (form.name.trim().length < 2) return setError("Please enter your name.");
     if (form.phone.replace(/\D/g, "").length < 7) return setError("Please enter your phone number.");
+    if (countryNumberProblem(phone)) return setError(countryNumberProblem(phone));
     if (form.location.trim().length < 5) return setError("Please enter the delivery location (area, building, flat).");
     await send();
   };

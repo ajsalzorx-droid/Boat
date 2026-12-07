@@ -4,6 +4,7 @@ import type { Db } from 'mongodb'
 import { after } from 'next/server'
 import { getDb, newId, toPlain, type IdDoc } from '@/lib/mongodb'
 import { whatsappDigits } from '@/lib/bookings'
+import { countryNumberProblem } from '@/lib/phone-countries'
 import { deliveryMessageParams, type DeliveryItem } from '@/lib/deliveries'
 import { sendDeliveryReceived } from '@/lib/whatsapp-api'
 import { giveBackFreshCode, hasFreshCode, spendFreshCode, verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
@@ -27,7 +28,7 @@ function customerProblem(c: OrderCustomer | null | undefined): string | null {
   const digits = phone.replace(/[^0-9]/g, '')
   if (!phone) return 'Please enter your phone number.'
   if (!/^[+]?[0-9\s()-]+$/.test(phone) || digits.length < 7 || digits.length > 15) return 'Please enter a valid phone number, e.g. 050 123 4567.'
-  return null
+  return countryNumberProblem(phone) // e.g. an Indian number typed while UAE was chosen
 }
 // verify: the number isn't proved on this device yet: the form asks for the WhatsApp code
 export type PlaceOrderResult = { ok: true } | { ok: false; error: string; verify?: true }

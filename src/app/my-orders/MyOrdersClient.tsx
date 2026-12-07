@@ -7,7 +7,7 @@ import DishChoiceNote from "@/components/DishChoiceNote";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import PhoneVerify from "@/components/PhoneVerify";
-import { COUNTRIES, fullNumber } from "@/lib/phone-countries";
+import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
 import { formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { formatPrice } from "@/lib/offers";
@@ -332,6 +332,7 @@ function FindOrders({ onVerified }: { onVerified: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (typed.replace(/\D/g, "").length < 7) return setError("Please enter your phone number.");
+        if (countryNumberProblem(phone)) return setError(countryNumberProblem(phone));
         setError(null);
         setVerifying(true);
       }}

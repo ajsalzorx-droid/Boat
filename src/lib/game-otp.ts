@@ -107,7 +107,7 @@ export async function otpTimeLeft(phone: string): Promise<{ left: number; sent: 
 export async function checkOtp(phone: string, typed: string): Promise<OtpCheck> {
   const col = await otpCodes()
   const otp = await col.findOneAndUpdate({ _id: phone, expires_at: { $gt: new Date() } }, { $inc: { tries: 1 } }, { returnDocument: 'after' })
-  if (!otp) return { ok: false, error: 'Your code has expired (codes work for 1 minute). Send GET OTP to us on WhatsApp for a new one.' }
+  if (!otp) return { ok: false, error: `No working code for +${phone}. Codes work for 1 minute: send GET OTP to us on WhatsApp for a new one. If you sent it from another number, check the country code is right.` }
   if (otp.tries > OTP_MAX_TRIES) {
     await col.deleteOne({ _id: phone })
     return { ok: false, error: 'Too many wrong codes. Send GET OTP to us on WhatsApp for a new one.' }
