@@ -71,7 +71,10 @@ export const getActiveMenuItems = safeCache(
 )
 
 // Offers switched on in the admin. The date window is checked outside the cache (getLiveOffers),
-// so an offer starts and ends on time without an admin change.
+// so an offer starts and ends on time without an admin change. An admin change clears this cache
+// only on the server that made it: revalidate makes every other server (live site vs local, same
+// database) read the offers again within a minute, so a deleted offer's banner does not linger.
+const OFFERS_REVALIDATE_S = 60
 const getActiveOffers = safeCache(
   async (): Promise<Offer[]> => {
     const db = await getDb()
@@ -80,7 +83,7 @@ const getActiveOffers = safeCache(
   },
   () => [],
   ['offers'],
-  { tags: [MENU_TAG] },
+  { tags: [MENU_TAG], revalidate: OFFERS_REVALIDATE_S },
   'offers'
 )
 
