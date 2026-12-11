@@ -473,14 +473,14 @@ export default function AdminOffersPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Start date</label>
-                  <input type="date" value={formData.start_day} onChange={e => setFormData({...formData, start_day: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
-                  <p className="text-xs text-gray-400 mt-1">Empty = starts now</p>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Start date *</label>
+                  <input required type="date" value={formData.start_day} onChange={e => setFormData({...formData, start_day: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                  <p className="text-xs text-gray-400 mt-1">The first day of the offer</p>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">End date</label>
-                  <input type="date" min={formData.start_day || undefined} value={formData.end_day} onChange={e => setFormData({...formData, end_day: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
-                  <p className="text-xs text-gray-400 mt-1">Empty = until you switch it off</p>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">End date *</label>
+                  <input required type="date" min={formData.start_day || undefined} value={formData.end_day} onChange={e => setFormData({...formData, end_day: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                  <p className="text-xs text-gray-400 mt-1">The last day of the offer</p>
                 </div>
               </div>
 

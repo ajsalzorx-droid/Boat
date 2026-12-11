@@ -365,7 +365,9 @@ export async function saveOffer(id: string | null, input: OfferInput) {
     if (scope === 'items' && !itemIds.length) fail('Choose at least one dish.')
     const startsAt = day(input?.start_day, 'Start date', 'start')
     const endsAt = day(input?.end_day, 'End date', 'end')
-    if (startsAt && endsAt && endsAt < startsAt) fail('End date must be on or after the start date.')
+    if (!startsAt) fail('Please choose the start date.')
+    if (!endsAt) fail('Please choose the end date.')
+    if (endsAt < startsAt) fail('End date must be on or after the start date.')
     const bannerUrl = imageUrl(input?.banner_url)
     const bannerMobileUrl = imageUrl(input?.banner_mobile_url)
 
