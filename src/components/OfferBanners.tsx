@@ -15,6 +15,9 @@ import type { OfferBanner } from "@/lib/offers";
 const START_DELAY_MS = 1000;
 const SLIDE_MS = 5000;
 const OFFERS_HREF = "/menu?offers";
+// Asked just before showing: which offers are still live (src/app/api/offers/live/route.ts)
+const LIVE_CHECK_URL = "/api/offers/live";
+const LIVE_CHECK_TIMEOUT_MS = 4000;
 // Longest single wait for the next offer end (browsers can't time more than ~24 days at once)
 const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -130,7 +133,29 @@ export default function OfferBanners({ banners: all }: { banners: OfferBanner[] 
     return () => clearTimeout(t);
   }, [all, now]);
 
-  const banners = now === null ? all : all.filter((b) => !b.endsAt || Date.parse(b.endsAt) >= now);
+  // The page can be an old copy (open tab, browser or CDN cache): just before showing, the
+  // database is asked which offers are still live (/api/offers/live), and a deleted or switched-off
+  // one is dropped. null = not answered yet; "unknown" = no answer (then the page's list is used).
+  const [liveIds, setLiveIds] = useState<Set<string> | "unknown" | null>(null);
+  const hasAny = all.length > 0;
+  useEffect(() => {
+    if (!hasAny) return;
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => ctrl.abort(), LIVE_CHECK_TIMEOUT_MS);
+    fetch(LIVE_CHECK_URL, { cache: "no-store", signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { ids?: unknown }) => setLiveIds(Array.isArray(d.ids) ? new Set(d.ids.map(String)) : "unknown"))
+      .catch(() => setLiveIds("unknown"))
+      .finally(() => clearTimeout(t));
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [hasAny]);
+
+  const banners = (now === null ? all : all.filter((b) => !b.endsAt || Date.parse(b.endsAt) >= now)).filter(
+    (b) => !(liveIds instanceof Set) || liveIds.has(b.id)
+  );
   const showing = open && banners.length > 0;
 
   // Download every banner this screen will show right away (so each one is ready when it comes),
@@ -161,8 +186,9 @@ export default function OfferBanners({ banners: all }: { banners: OfferBanner[] 
     };
   }, []);
 
-  // The hero shows first; the banner comes START_DELAY_MS after the page opens
-  const hasBanners = all.length > 0;
+  // The hero shows first; the banner comes START_DELAY_MS after the page opens, once the live
+  // check has answered (or given up) and some banner is still live
+  const hasBanners = liveIds !== null && banners.length > 0;
   useEffect(() => {
     if (!hasBanners || started) return;
     const t = window.setTimeout(() => {
