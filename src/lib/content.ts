@@ -518,8 +518,7 @@ export const CONTENT_SECTIONS = [
       eyebrow('Your Fish, We Prepare'),
       ...heading('At Boat Seafood, your catch becomes your', 'perfect meal.', 'h1'),
       body('Bring your fresh fish directly from the market or the sea, and our chefs will prepare it exactly the way you love it — full of authentic flavor, fresh ingredients, and coastal tradition.'),
-      text('cta', 'Main button', 'Book a Table'),
-      link('cta_link', 'Main button link', BOOK_FISH),
+      // The main button is fixed: "Talk to Us" -> WhatsApp (src/app/your-fish/YourFishClient.tsx)
       text('cta2', 'Second button', 'View Styles'),
       text('pill1', 'Badge 1', 'Fresh from the market'),
       text('pill2', 'Badge 2', 'Prepared to your taste'),
