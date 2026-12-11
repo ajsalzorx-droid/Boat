@@ -10,6 +10,7 @@ import { Heading, StyledHeading } from "@/components/ContentText";
 import StyleDetail, { type CookingStyle } from "@/components/StyleDetail";
 import { useState } from "react";
 import { scrollPageTo } from "@/components/SmoothScroll";
+import { whatsapp } from "@/lib/whatsapp";
 import type { CookingStyleItem } from "@/lib/menu-data";
 
 // Preparation styles shown before "Show More"
@@ -156,13 +157,14 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
                 transition={{ duration: 0.7, delay: 0.38 }}
                 className="flex flex-wrap gap-4 mb-12"
               >
+                {/* Talk to Us: a WhatsApp chat with the restaurant (number from .env.local, src/lib/whatsapp.ts) */}
                 <a
-                  href={hero.cta_link}
-                  // Outside links (WhatsApp) open in a new tab; the booking page opens here
-                  {...(/^https?:/.test(hero.cta_link) && { target: "_blank", rel: "noopener noreferrer" })}
+                  href={whatsapp("Hi Boat Seafood, I'd like to bring my fish for you to prepare.")}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="group inline-flex items-center gap-2.5 bg-[#0E2A47] text-white font-jost text-[11px] font-semibold tracking-[3px] uppercase px-9 py-4 max-md:whitespace-nowrap max-md:px-6 rounded-lg transition-all duration-300 hover:bg-[#C89B4B] hover:shadow-lg hover:shadow-[#C89B4B]/25 hover:-translate-y-0.5"
                 >
-                  {hero.cta}
+                  Talk to Us
                   <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
                 </a>
                 <a

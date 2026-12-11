@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { cancelOrder as cancelOrderAction, completeOrder as completeOrderAction, clearPendingOrders, deleteOrder as deleteOrderAction, moveToKitchen, notifyCookingStarted, type OrderFilter } from "./actions";
+import Link from "next/link";
+import { cancelOrder as cancelOrderAction, completeOrder as completeOrderAction, clearPendingOrders, deleteOrder as deleteOrderAction, moveToKitchen, notifyCookingStarted, type OrderFilter, type OrderSourceInfo } from "./actions";
+import { FreshCatchDetails, FreshCatchTag } from "./FreshCatchTag";
 import SearchBox from "./SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
 import type { KitchenInfo, KitchenItem } from "@/lib/kitchen";
@@ -10,7 +12,7 @@ import { toast } from "./Toaster";
 import Pagination from "./Pagination";
 import BookingOrders from "./BookingOrders";
 import LocationMap from "./LocationMap";
-import { ChefHat, MapPin, Truck, TrendingUp, Utensils, DollarSign, Clock, Check, AlertCircle, RefreshCw, BellOff, User, Phone, ChevronDown, Trash2, X, CalendarDays, Flame, Send, CookingPot } from "lucide-react";
+import { ChefHat, MapPin, Truck, Utensils, DollarSign, Clock, Check, AlertCircle, RefreshCw, User, Users, Phone, Mail, ChevronDown, Trash2, X, CalendarDays, Flame, Send, CookingPot, MessageSquare, StickyNote } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { motion, AnimatePresence } from "framer-motion";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
@@ -20,8 +22,8 @@ import { useDeskArea } from "./desk-role";
 
 // Orders per page (2 rows of 4 on wide screens)
 const ORDERS_PAGE_SIZE = 8;
-// Dishes shown on a card before "+N more"
-const COMPACT_ITEMS = 3;
+// Dishes shown on a short card before "View more"
+const COMPACT_ITEMS = 2;
 
 // true = the live feed shows the website orders (All / Pending / Completed / Cancelled, with
 // Complete, Cancel and Delete on each order) next to the table bookings; false = bookings only
@@ -35,8 +37,6 @@ const FILTERS: { value: Tab; label: string; short?: string }[] = [
   { value: "pending", label: "Pending" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
-  { value: "delivery", label: "Delivery" },
-  { value: "bookings", label: "Table Bookings", short: "Bookings" },
 ];
 
 const LIST_TITLE: Record<Tab, string> = { all: "All Orders", pending: "Active Orders", completed: "Completed Orders", cancelled: "Cancelled Orders", delivery: "Delivery Orders", bookings: "Table Bookings" };
@@ -57,6 +57,7 @@ type OrdersData = {
   counts: { all: number; pending: number; completed: number; cancelled: number; delivery: number };
   bookings: number;
   revenue: number;
+  orderCount?: number; // orders only (the "All" count adds the booking requests)
 };
 
 interface Order {
@@ -77,11 +78,17 @@ interface Order {
   cooking_minutes?: number | null; // set when confirmed
   ready_at?: string | null; // delivery: when it is ready
   cook_at?: string | null; // booking pre-order: when to start cooking
+  completed_at?: string | null;
+  cancel_reason?: string | null;
+  origin?: OrderSourceInfo | null; // the booking or delivery it came from
+  request?: "new" | "confirmed"; // not an order: an upcoming table booking ("All" tab)
 }
 
 export default function AdminDashboard() {
   // The reception desk (/reception) uses this page too, without revenue, deleting or clearing
-  const isAdmin = useDeskArea().role === "admin";
+  const desk = useDeskArea();
+  const isAdmin = desk.role === "admin";
+  const base = desk.base; // /admin or /reception: its own Bookings page
   // Which orders and which page (0-based) are shown
   const [view, setView] = useState<{ filter: Tab; page: number }>({ filter: MENU_ORDERS_FEED ? "pending" : "bookings", page: 0 });
   // Refresh on the bookings feed: a new key reloads it
@@ -111,7 +118,7 @@ export default function AdminDashboard() {
   const orders = f.data?.orders ?? [];
   const listTotal = f.data?.total ?? 0;
   const counts = { ...(f.data?.counts ?? { all: 0, pending: 0, completed: 0, cancelled: 0, delivery: 0 }), bookings: f.data?.bookings ?? 0 };
-  const stats = { totalOrders: counts.all, revenue: f.data?.revenue ?? 0, pendingOrdersCount: counts.pending };
+  const stats = { totalOrders: f.data?.orderCount ?? counts.all, revenue: f.data?.revenue ?? 0, pendingOrdersCount: counts.pending };
   // Loaded once; another tab shows its last rows only until its own arrive
   const loaded = !f.loading && !f.changing;
   const loadData = f.reload;
@@ -309,6 +316,28 @@ export default function AdminDashboard() {
           ))}
         </div>}
 
+        {/* All: what the total is made of (each opens its own tab) */}
+        {MENU_ORDERS_FEED && view.filter === "all" && (
+          <div className="-mt-3 md:-mt-5 mb-6 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold uppercase tracking-wider text-gray-400 mr-1">In All</span>
+            {[
+              { tab: "pending" as Tab, label: "Pending", n: counts.pending, tone: "bg-orange-50 text-orange-700 border-orange-200", icon: <Clock size={12} aria-hidden /> },
+              { tab: "completed" as Tab, label: "Completed", n: counts.completed, tone: "bg-green-50 text-green-700 border-green-200", icon: <Check size={12} aria-hidden /> },
+              { tab: "cancelled" as Tab, label: "Cancelled", n: counts.cancelled, tone: "bg-red-50 text-red-700 border-red-200", icon: <X size={12} aria-hidden /> },
+              { tab: "bookings" as Tab, label: "Booking requests", n: Math.max(0, counts.all - (f.data?.orderCount ?? counts.all)), tone: "bg-amber-50 text-amber-800 border-amber-200", icon: <CalendarDays size={12} aria-hidden /> },
+            ].filter((c) => c.tab !== "bookings" || c.n > 0).map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                onClick={() => show(c.tab, 0)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold hover:shadow-sm transition-shadow ${c.tone}`}
+              >
+                {c.icon} {c.label} <b className="font-bold">{c.n}</b>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Search: the orders, or the bookings on the Table Bookings tab */}
         <div className="mb-6">
           <SearchBox
@@ -341,12 +370,14 @@ export default function AdminDashboard() {
               </motion.div>
             ) : (
               orders.map((order) => {
-                const open = openMore.has(order.id);
                 const count = order.items.reduce((n, i) => n + i.quantity, 0);
-                // Collapsed: the first dishes; "more" shows the rest (and a delivery's map)
-                const items = open ? order.items : order.items.slice(0, COMPACT_ITEMS);
-                const hidden = order.items.length - items.length;
+                const o = order.origin;
                 const delivery = order.source === "delivery";
+                // Short card: the first dishes; "View more" shows the rest, the map, email and details
+                const open = openMore.has(order.id);
+                const items = open ? order.items : order.items.slice(0, COMPACT_ITEMS);
+                const hiddenDishes = order.items.length - items.length;
+                const more = order.items.length > COMPACT_ITEMS || !!o?.email || !!(delivery && order.location_map) || hasExtras(order);
                 const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;
                 const chip = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide";
                 return (
@@ -363,7 +394,7 @@ export default function AdminDashboard() {
                     <div className="flex items-start justify-between gap-3">
                       <p className="min-w-0 flex items-center gap-1.5 text-lg font-playfair font-bold text-navy leading-tight">
                         <User size={15} className="shrink-0 text-gray-400" aria-hidden />
-                        <span className="truncate">{order.name || <span className="text-gray-400 font-normal italic text-base">No name given</span>}</span>
+                        <span className="min-w-0 break-words">{order.name || <span className="text-gray-400 font-normal italic text-base">No name given</span>}</span>
                       </p>
                       <p className="shrink-0 text-base font-bold text-navy whitespace-nowrap leading-tight">AED {order.total}</p>
                     </div>
@@ -384,6 +415,12 @@ export default function AdminDashboard() {
                         </span>
                       )}
                       {order.table === "Takeaway" && !delivery && <span className={`${chip} border border-gray-200 text-gray-600`}>Takeaway</span>}
+                      {o?.fresh_catch && <FreshCatchTag />}
+                      {o?.guests ? (
+                        <span className={`${chip} border border-gray-200 text-gray-600`}>
+                          <Users size={11} aria-hidden /> {o.guests} {o.guests === 1 ? "guest" : "guests"}
+                        </span>
+                      ) : null}
                       {order.cooking_minutes ? (
                         <span className={`${chip} bg-green-100 text-green-800`}>
                           <ChefHat size={11} aria-hidden /> {cookingLabel(order.cooking_minutes)}
@@ -407,13 +444,21 @@ export default function AdminDashboard() {
                     {delivery && order.location && (
                       <p className="flex items-start gap-1.5 text-[12px] text-gray-600">
                         <MapPin size={13} className="shrink-0 mt-0.5 text-emerald-600" aria-hidden />
-                        <span className={`min-w-0 ${open ? "break-words" : "truncate"}`}>{order.location}</span>
+                        <span className="min-w-0 break-words">{order.location}</span>
                       </p>
+                    )}
+                    {open && o?.email && (
+                      <a href={`mailto:${o.email}`} className="flex items-center gap-1.5 text-[12px] text-ocean hover:underline min-w-0">
+                        <Mail size={13} className="shrink-0" aria-hidden /> <span className="min-w-0 break-all">{o.email}</span>
+                      </a>
                     )}
                   </div>
 
                   {/* The dishes, with what the customer chose (spice level, ingredients left out) */}
                   <div className="px-4 pb-3">
+                    <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-400">
+                      {count} {count === 1 ? "item" : "items"}
+                    </p>
                     <ul className="rounded-lg border border-gray-100 bg-gray-50/70 divide-y divide-gray-100">
                       {items.map((item, idx) => (
                         <li key={idx} className="flex items-start gap-2.5 px-3 py-2">
@@ -425,40 +470,52 @@ export default function AdminDashboard() {
                         </li>
                       ))}
                     </ul>
-                    {(hidden > 0 || open || (delivery && order.location_map)) && (
-                      <button
-                        type="button"
-                        onClick={() => toggleMore(order.id)}
-                        aria-expanded={open}
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ocean hover:text-navy"
-                      >
-                        {open ? "Show less" : hidden > 0 ? `+${hidden} more ${hidden === 1 ? "dish" : "dishes"}` : "Show map"}
-                        <span className="font-normal normal-case tracking-normal text-gray-400">· {count} {count === 1 ? "item" : "items"}</span>
-                        <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-                      </button>
-                    )}
                     {open && delivery && order.location_map && (
                       <div className="mt-2 flex flex-col gap-1.5">
                         <LocationMap url={order.location_map} label={`${order.name || "Customer"}'s location`} />
                         <a href={order.location_map} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-ocean hover:underline">Open map</a>
                       </div>
                     )}
+                    {open && <OrderExtras order={order} />}
+                    {more && (
+                      <button
+                        type="button"
+                        onClick={() => toggleMore(order.id)}
+                        aria-expanded={open}
+                        className="mt-2 w-full flex items-center justify-center gap-1 rounded-lg border border-gray-200 py-1.5 text-[11px] font-bold uppercase tracking-wide text-ocean hover:border-ocean hover:text-navy transition-colors"
+                      >
+                        {open ? "View less" : hiddenDishes > 0 ? `View more · +${hiddenDishes} ${hiddenDishes === 1 ? "dish" : "dishes"}` : "View more"}
+                        <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                      </button>
+                    )}
                   </div>
 
                   {/* Where it stands and what to do next */}
                   <div className="mt-auto border-t border-gray-100 bg-gray-50/60 p-3 flex flex-col gap-2">
-                    <KitchenStatus order={order} />
-                    {order.status === "pending" && k && order.phone && (
-                      <TellCustomer order={order} busy={sending === order.id} onTell={() => tellCustomer(order)} />
+                    {order.request ? (
+                      // A table booking, not an order yet: confirming is done in Bookings
+                      <Link
+                        href={`${base}/bookings`}
+                        className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-navy text-white hover:bg-ocean hover:text-navy py-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors no-underline"
+                      >
+                        <CalendarDays size={15} aria-hidden /> {order.request === "new" ? "New booking · confirm in Bookings" : "Confirmed · open in Bookings"}
+                      </Link>
+                    ) : (
+                      <>
+                        <KitchenStatus order={order} />
+                        {order.status === "pending" && k && order.phone && (
+                          <TellCustomer order={order} busy={sending === order.id} onTell={() => tellCustomer(order)} />
+                        )}
+                        <OrderActions
+                          order={order}
+                          busy={sending === order.id}
+                          onMove={() => sendToKitchen(order)}
+                          onComplete={() => completeOrder(order.id)}
+                          onCancel={() => cancelOrder(order)}
+                          onDelete={isAdmin ? () => deleteOrder(order) : undefined}
+                        />
+                      </>
                     )}
-                    <OrderActions
-                      order={order}
-                      busy={sending === order.id}
-                      onMove={() => sendToKitchen(order)}
-                      onComplete={() => completeOrder(order.id)}
-                      onCancel={() => cancelOrder(order)}
-                      onDelete={isAdmin ? () => deleteOrder(order) : undefined}
-                    />
                   </div>
                 </motion.div>
                 );
@@ -475,11 +532,76 @@ export default function AdminDashboard() {
             onPage={(p) => show(view.filter, p)}
             noun={view.filter === "all" ? "orders" : `${view.filter} orders`}
             label="Orders pages"
+            alwaysNav
           />
         </div>
         </>
         )}
       </div>
+    </div>
+  );
+}
+
+// Whether OrderExtras has anything to show (the card's "View more" button)
+function hasExtras(order: Order) {
+  const o = order.origin;
+  return !!(o?.notes || o?.customer_note || o?.fresh_catch || order.cancel_reason || o?.cancel_reason || order.completed_at || order.kitchen || o?.created_at);
+}
+
+// Everything else known about the order: the customer's notes, the note sent to them, the fresh
+// catch, why it was cancelled, when it was completed and its kitchen history. Times in Dubai.
+function OrderExtras({ order }: { order: Order }) {
+  const o = order.origin;
+  const k = order.kitchen;
+  const reason = order.cancel_reason || o?.cancel_reason;
+  const line = "flex items-start gap-1.5 text-[12px] leading-snug";
+  const history = k
+    ? [
+        `Sent ${dubaiClock(k.sent_at)}`,
+        k.started_at && `started ${dubaiClock(k.started_at)}${k.chef ? ` by ${k.chef}` : ""}`,
+        k.completed_at && `done ${dubaiClock(k.completed_at)}`,
+        k.customer_notified_at && `customer told ${dubaiClock(k.customer_notified_at)}`,
+        k.ready_notified_at && `"ready" sent ${dubaiClock(k.ready_notified_at)}`,
+      ].filter(Boolean).join(" · ")
+    : null;
+  if (!hasExtras(order)) return null;
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      {o?.fresh_catch && <FreshCatchDetails fc={o.fresh_catch} />}
+      {o?.notes && (
+        <p className={`${line} rounded-lg border border-gray-100 bg-white px-3 py-2 text-navy/80`}>
+          <StickyNote size={13} className="shrink-0 mt-0.5 text-gray-400" aria-hidden />
+          <span className="min-w-0 break-words"><b className="font-semibold">Customer note:</b> {o.notes}</span>
+        </p>
+      )}
+      {o?.customer_note && (
+        <p className={`${line} rounded-lg border border-gray-100 bg-white px-3 py-2 text-navy/80`}>
+          <MessageSquare size={13} className="shrink-0 mt-0.5 text-gray-400" aria-hidden />
+          <span className="min-w-0 break-words"><b className="font-semibold">Note to customer:</b> {o.customer_note}</span>
+        </p>
+      )}
+      {order.status === "cancelled" && (
+        <p className={`${line} rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-red-700`}>
+          <X size={13} className="shrink-0 mt-0.5" aria-hidden />
+          <span className="min-w-0 break-words"><b className="font-semibold">Cancel reason:</b> {reason || "none given"}</span>
+        </p>
+      )}
+      {order.status === "completed" && order.completed_at && (
+        <p className={`${line} text-green-700`}>
+          <Check size={13} className="shrink-0 mt-0.5" aria-hidden /> Completed {dubaiDateTime(order.completed_at)}
+        </p>
+      )}
+      {o?.created_at && (
+        <p className={`${line} text-gray-500`}>
+          <CalendarDays size={13} className="shrink-0 mt-0.5" aria-hidden /> {order.source === "delivery" ? "Ordered" : "Booked"} {dubaiDateTime(o.created_at)}
+        </p>
+      )}
+      {history && (
+        <p className={`${line} text-gray-500`}>
+          <ChefHat size={13} className="shrink-0 mt-0.5" aria-hidden />
+          <span className="min-w-0 break-words">Kitchen: {history}{k?.status === "cancelled" ? " · cancelled" : ""}</span>
+        </p>
+      )}
     </div>
   );
 }

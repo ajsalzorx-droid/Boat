@@ -22,6 +22,7 @@ export default function Pagination({
   total,
   onPage,
   disabled = false,
+  alwaysNav = false,
   noun = "items",
   label,
 }: {
@@ -30,6 +31,7 @@ export default function Pagination({
   total: number;
   onPage: (page: number) => void;
   disabled?: boolean;
+  alwaysNav?: boolean; // show Prev / page numbers / Next even with one page
   noun?: string;
   label: string;
 }) {
@@ -45,7 +47,7 @@ export default function Pagination({
         <span className="font-semibold text-navy">{total}</span> {noun}
       </p>
 
-      {totalPages > 1 && (
+      {(alwaysNav || totalPages > 1) && (
         <nav className="flex items-center gap-1" aria-label={label}>
           <button
             onClick={() => onPage(page - 1)}

@@ -1,6 +1,6 @@
 'use server'
 
-import type { Db } from 'mongodb'
+import type { Db, Document, Filter, WithId } from 'mongodb'
 import { v2 as cloudinary } from 'cloudinary'
 import { refreshSite } from '@/lib/site-refresh'
 import { AuthError, verifyAdmin, verifyStaff } from '@/lib/auth'
@@ -1287,7 +1287,23 @@ export type OrderRow = Plain<{
   cooking_minutes?: number | null // cooking time set when confirmed (deliveries, booking pre-orders)
   ready_at?: string | null // delivery: confirmed + cooking time
   cook_at?: string | null // booking pre-order: when to start (cooking time before the guests come)
+  completed_at?: string | null
+  cancel_reason?: string | null // typed when cancelling (also sent to the customer)
+  origin?: OrderSourceInfo | null // the booking or delivery it came from (listOrders)
+  request?: 'new' | 'confirmed' // not an order: an upcoming table booking ("All" tab), with its status
 }>
+
+// What the dashboard shows of an order's booking or delivery
+export type OrderSourceInfo = {
+  id: string
+  guests?: number | null
+  email?: string | null
+  notes?: string | null
+  customer_note?: string | null
+  fresh_catch?: FreshCatchInfo | null
+  cancel_reason?: string | null
+  created_at?: string | null
+}
 
 // ---------- Bookings (table reservations + fish preparation, from /book) ----------
 
@@ -1762,6 +1778,44 @@ export async function listUpcomingBookings(page: number, pageSize: number, searc
   })
 }
 
+// Upcoming table bookings that are not an order yet (no pre-order sent to the kitchen): the
+// dashboard's "All" tab lists them with the orders. all = how many (no search); with search (null
+// = not needed), rows = the matching ones (newest first) and matching = how many.
+async function bookingRequests(db: Db, search: string | null) {
+  const bookings = db.collection('bookings')
+  const upcoming = await bookings.find(upcomingBookings(), { projection: { _id: 1 } }).toArray()
+  const ordered = upcoming.length
+    ? (await db.collection<IdDoc>('orders').find({ _id: { $in: upcoming.map((b) => `booking-${String(b._id)}`) } }, { projection: { _id: 1 } }).toArray()).map((o) => o._id.slice('booking-'.length))
+    : []
+  const all = upcoming.length - ordered.length
+  if (search === null || all === 0) return { all, rows: [] as WithId<Document>[], matching: 0 }
+  const where = { ...upcomingBookings(), ...(await smartSearch(bookings, search, BOOKING_SEARCH, upcomingBookings())), _id: { $nin: ordered } } as unknown as Filter<Document> // booking ids are strings
+  const rows = await bookings.find(where).sort({ created_at: -1, _id: 1 }).limit(500).toArray()
+  return { all, rows, matching: rows.length }
+}
+
+// A booking request as a dashboard row (request: its booking status; the card links to Bookings)
+function requestRow(b: BookingRow, images: Awaited<ReturnType<typeof dishImages>>): OrderRow {
+  const items = b.items ?? []
+  return {
+    id: b.id,
+    request: b.status === 'confirmed' ? 'confirmed' : 'new',
+    source: 'booking',
+    table: b.table && b.table !== ANY_TABLE ? tableLabel(b.table) : 'Booking',
+    name: b.name,
+    phone: b.phone,
+    items: withImages(items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })), images),
+    total: b.items_total ?? Math.round(items.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100,
+    status: 'pending',
+    timestamp: b.created_at,
+    booking_date: formatDate(visitDate(b.date, b.time)),
+    booking_time: formatTime(b.time),
+    cooking_minutes: b.cooking_minutes ?? null,
+    origin: { id: b.id, guests: b.guests, email: b.email, notes: b.notes, customer_note: b.customer_note ?? null, fresh_catch: b.fresh_catch ?? null, created_at: b.created_at },
+    kitchen: null,
+  }
+}
+
 // Orders (newest first) from the orders collection, plus totals for the dashboard.
 // filter = which orders; with a page size only that page is returned (dashboard), without it
 // every matching order (kitchen screen: all pending orders).
@@ -1776,11 +1830,13 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
     const find = await smartSearch(orders, search, ['name', 'phone', 'table', 'location', 'items.name', '_id'])
     const query = { ...base, ...find }
     let cursor = orders.find(query).sort({ timestamp: -1, _id: 1 })
-    if (pageSize !== undefined) {
-      const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
-      cursor = cursor.skip(Math.max(Math.floor(page ?? 0) || 0, 0) * size).limit(size)
-    }
-    const [rows, matching, byStatus, bookings, deliveries] = await Promise.all([
+    const size = Math.min(Math.max(Math.floor(pageSize ?? 8) || 8, 1), 100)
+    const skip = Math.max(Math.floor(page ?? 0) || 0, 0) * size
+    // "All" also lists the upcoming table bookings that are not an order yet (merged by time below),
+    // so it reads the orders up to the end of this page and slices after merging
+    const withRequests = filter === 'all' && pageSize !== undefined
+    if (pageSize !== undefined) cursor = withRequests ? cursor.limit(skip + size) : cursor.skip(skip).limit(size)
+    const [rows, matching, byStatus, bookings, deliveries, requests] = await Promise.all([
       cursor.toArray(),
       Object.keys(find).length ? orders.countDocuments(query) : Promise.resolve(-1),
       orders
@@ -1790,8 +1846,9 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
         .toArray(),
       db.collection('bookings').countDocuments(upcomingBookings()), // the "Table Bookings" tab's count
       orders.countDocuments({ source: 'delivery' }), // the "Delivery" tab's count
+      bookingRequests(db, filter === 'all' ? search : null),
     ])
-    const counts = { all: 0, pending: 0, completed: 0, cancelled: 0, delivery: deliveries }
+    const counts = { all: requests.all, pending: 0, completed: 0, cancelled: 0, delivery: deliveries }
     let revenue = 0
     for (const s of byStatus) {
       if (s._id === 'pending' || s._id === 'completed' || s._id === 'cancelled') counts[s._id] = s.count
@@ -1802,23 +1859,44 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
     const ids = rows.map((d) => String(d._id))
     const [tickets, images] = await Promise.all([
       kitchenTickets(db).find({ _id: { $in: ids } }).toArray(),
-      dishImages(db, rows.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
+      dishImages(db, [...rows, ...requests.rows].flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
     ])
     const ticketOf = new Map(tickets.map((t) => [t._id, t]))
+    // The booking or delivery each order came from: guests, email, notes, the note sent to the customer
+    const bookingIds = rows.map((d) => d.booking_id).filter((v): v is string => typeof v === 'string')
+    const deliveryIds = rows.map((d) => d.delivery_id).filter((v): v is string => typeof v === 'string')
+    const extraFields = { guests: 1, email: 1, notes: 1, customer_note: 1, fresh_catch: 1, cancel_reason: 1, created_at: 1 }
+    const [bookingDocs, deliveryDocs] = await Promise.all([
+      bookingIds.length ? db.collection<IdDoc>('bookings').find({ _id: { $in: bookingIds } }, { projection: extraFields }).toArray() : Promise.resolve([]),
+      deliveryIds.length ? db.collection<IdDoc>('deliveries').find({ _id: { $in: deliveryIds } }, { projection: extraFields }).toArray() : Promise.resolve([]),
+    ])
+    const sourceOf = new Map([...bookingDocs, ...deliveryDocs].map((d) => [String(d._id), toPlain(d) as unknown as OrderSourceInfo]))
     const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null)
+    const orderRows: OrderRow[] = rows.map((d) => {
+      const row = toPlain(d) as unknown as OrderRow
+      const t = ticketOf.get(row.id)
+      const src = sourceOf.get(String(d.booking_id ?? d.delivery_id ?? ''))
+      return {
+        ...row,
+        origin: src ?? null,
+        items: withImages(row.items ?? [], images),
+        kitchen: t
+          ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
+          : null,
+      }
+    })
+    const orderTotal = matching >= 0 ? matching : filter === 'all' ? counts.all - requests.all : counts[filter]
+    let list = orderRows
+    if (withRequests) {
+      // Newest first across both, then this page
+      const asRows = requests.rows.map((d) => requestRow(toPlain(d) as unknown as BookingRow, images))
+      list = [...orderRows, ...asRows].sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0)).slice(skip, skip + size)
+    }
     return {
-      orders: rows.map((d) => {
-        const row = toPlain(d) as unknown as OrderRow
-        const t = ticketOf.get(row.id)
-        return {
-          ...row,
-          items: withImages(row.items ?? [], images),
-          kitchen: t
-            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
-            : null,
-        }
-      }),
-      total: matching >= 0 ? matching : counts[filter], // orders matching the filter and search (for the pagination)
+      orders: list,
+      // matching the filter and search (for the pagination); "All" counts the booking requests too
+      total: orderTotal + (filter === 'all' ? requests.matching : 0),
+      orderCount: counts.all - requests.all, // the "Total Orders" card: orders only
       counts,
       bookings,
       revenue: role === 'admin' ? Math.round(revenue * 100) / 100 : 0, // the reception desk does not see revenue
