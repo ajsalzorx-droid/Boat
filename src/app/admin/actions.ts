@@ -1739,7 +1739,7 @@ async function sendDeliveryWhatsapp(db: Db, d: DeliveryRow): Promise<BookingStat
     ...deliveryMessageParams(d),
     cooking_time: cookingLabel(d.cooking_minutes ?? DEFAULT_COOKING_MIN),
     ready_time: d.ready_at ? dubaiClock(d.ready_at) : '',
-  }, d.customer_note)
+  }, d.customer_note, d.fresh_catch?.weighed_at) // a weighed fresh catch take away: when it was weighed
   await deliveries.updateOne({ _id: d.id }, { $set: sent.ok ? { whatsapp_sent_at: new Date(), whatsapp_error: null } : { whatsapp_error: sent.error } })
   return sent.ok ? { whatsapp: 'sent' } : { whatsapp: 'failed', error: sent.error }
 }

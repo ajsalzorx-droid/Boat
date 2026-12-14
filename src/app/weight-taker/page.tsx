@@ -14,6 +14,7 @@ import { logout } from "@/app/admin/login/actions";
 import { actionFailed, confirmDialog } from "@/app/admin/client-helpers";
 import Toaster, { toast } from "@/app/admin/Toaster";
 import { SkeletonCards } from "@/app/admin/Skeleton";
+import Pagination from "@/app/admin/Pagination";
 import { resendWeighedConfirmation, weighAndConfirm, weighOrders, type WeighOrder } from "@/app/admin/actions";
 
 // The weight taker screen: only fresh catch orders (/fresh-catch) that wait for their fish to be
@@ -24,6 +25,7 @@ import { resendWeighedConfirmation, weighAndConfirm, weighOrders, type WeighOrde
 
 const POLL_MS = 5_000;
 const POLL_LIVE_MS = 30_000; // with live updates on: only a fallback
+const PAGE_SIZE = 6; // orders per page: two full rows on the 3-column screen, three on the 2-column one
 
 type Tab = "waiting" | "weighed";
 const keyOf = (o: Pick<WeighOrder, "kind" | "id">) => `${o.kind}-${o.id}`;
@@ -61,6 +63,7 @@ export default function WeightTakerPage() {
   const [role, setRole] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [tab, setTab] = useState<Tab>("waiting");
+  const [page, setPage] = useState(0); // 0-based; back to the first page when the tab changes
   // The weights typed so far, per order and fish (kept while the list refreshes)
   const [typed, setTyped] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -173,6 +176,15 @@ export default function WeightTakerPage() {
   };
 
   const shown = tab === "waiting" ? waiting : weighed;
+  // This page's orders. When the list gets shorter (an order confirmed) the last page may be gone:
+  // then the last page that still has orders is shown
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const pageOrders = shown.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const goToPage = (p: number) => {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const TABS: { value: Tab; label: string; count: number }[] = [
     { value: "waiting", label: "To weigh", count: waiting.length },
     { value: "weighed", label: "Weighed", count: weighed.length },
@@ -213,7 +225,10 @@ export default function WeightTakerPage() {
             key={t.value}
             role="tab"
             aria-selected={tab === t.value}
-            onClick={() => setTab(t.value)}
+            onClick={() => {
+              setTab(t.value);
+              setPage(0);
+            }}
             className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all ${
               tab === t.value ? "bg-white text-navy shadow-sm" : "text-gray-500 hover:text-navy"
             }`}
@@ -234,7 +249,7 @@ export default function WeightTakerPage() {
               <p className="font-playfair text-2xl italic">{tab === "waiting" ? "No fish to weigh right now" : "Nothing weighed in the last 24 hours"}</p>
             </motion.div>
           ) : (
-            shown.map((o) => (
+            pageOrders.map((o) => (
               <motion.article
                 key={keyOf(o)}
                 layout
@@ -254,6 +269,20 @@ export default function WeightTakerPage() {
           )}
         </AnimatePresence>
       </div>
+
+      {loaded && (
+        <div className="mt-8">
+          <Pagination
+            page={current}
+            pageSize={PAGE_SIZE}
+            total={shown.length}
+            onPage={goToPage}
+            alwaysNav
+            noun={tab === "waiting" ? (shown.length === 1 ? "order to weigh" : "orders to weigh") : shown.length === 1 ? "weighed order" : "weighed orders"}
+            label={tab === "waiting" ? "Orders to weigh pages" : "Weighed orders pages"}
+          />
+        </div>
+      )}
     </main>
   );
 }
