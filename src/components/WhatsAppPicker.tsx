@@ -6,6 +6,7 @@ import { Check, Copy, MessageCircle, X } from "lucide-react";
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
 import { isIos, useDevice } from "@/lib/open-whatsapp";
 import { copyText } from "@/lib/copy-text";
+import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 
 // "Which WhatsApp has your number?": WhatsApp or WhatsApp Business, for a phone with both (only
 // the one with the number typed on our site gets the code). onPick opens it (and notes the
@@ -117,7 +118,7 @@ export function WhatsAppPickerSheet({
         </button>
         <h2 id="wa-picker-title" className="mb-2 font-playfair text-2xl font-bold">Which WhatsApp?</h2>
         <p className="mb-6 text-[14px] leading-relaxed text-cream/70">
-          Choose the one with {phone ? <b className="whitespace-nowrap text-cream">{phone}</b> : "the number you typed"}. We open it with <b className="whitespace-nowrap text-cream">{text}</b> typed: just send it.
+          Choose the one with {phone ? <b className="whitespace-nowrap text-cream">{phone}</b> : "the number you typed"}. We open it with the <b className="whitespace-nowrap text-cream">{OTP_REQUEST_TEXT}</b> message typed: just send it.
         </p>
         {/* Closes once WhatsApp opens; stays for the iPhone Business steps */}
         <WhatsAppPicker

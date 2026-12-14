@@ -101,7 +101,9 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
           <span className={step}>1</span>
           <div className="flex-1 min-w-0">
             <p className="text-[14px] text-navy">
-              Send <b className="whitespace-nowrap">{requestText}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{phone}</b>.
+              {/* The one-time key is not shown: the button and the QR code type it in, and "GET OTP" typed by
+                  hand gets no code (src/lib/game-otp.ts) */}
+              Send <b className="whitespace-nowrap">{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{phone}</b>, with the button or the QR code below.
             </p>
             {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
             <p className="mt-1 text-[12px] leading-snug text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</p>
