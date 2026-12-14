@@ -10,12 +10,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // parsing tested here never uses
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/mongodb", () => ({ getDb: vi.fn() }));
-vi.mock("@/lib/rate-limit", () => ({ hit: vi.fn() }));
+vi.mock("@/lib/rate-limit", () => ({
+  hit: vi.fn(),
+  hits: vi.fn(),
+  windowEnd: (windowMs: number, now = Date.now()) => (Math.floor(now / windowMs) + 1) * windowMs, // as rate-limit.ts
+}));
 vi.mock("@/lib/whatsapp-api", () => ({ sendText: vi.fn(), whatsappChatReady: () => true }));
 vi.mock("@/lib/chatbot", () => ({ rememberOwnMessage: vi.fn() }));
 
-const { handleOtpRequest, NO_OTP, noOtpText, noteCodeRequest, parseCodeRequest } = await import("./game-otp");
-const { hit } = await import("@/lib/rate-limit");
+const { handleOtpRequest, NO_OTP, noOtpText, noteCodeRequest, parseCodeRequest, waitText } = await import("./game-otp");
+const { hit, hits } = await import("@/lib/rate-limit");
 const { isOtpKey, newOtpKey, OTP_KEY_CHARS, otpRequestText } = await import("./game-claims");
 const { sendText } = await import("@/lib/whatsapp-api");
 const { getDb } = await import("@/lib/mongodb");
@@ -154,11 +158,18 @@ describe("each GET OTP request gets one OTP", () => {
     handleOtpRequest({ eventType: "message", id: `msg-${Math.random()}`, text, waId: from, timestamp: String(Math.floor(Date.now() / 1000)) });
   const replies = () => vi.mocked(sendText).mock.calls.map(([, text]) => text);
   let db: ReturnType<typeof fakeDb>;
+  let counts: Map<string, number>; // the limit counters (rate-limit.ts), all in one window here
 
   beforeEach(() => {
     db = fakeDb();
     vi.mocked(getDb).mockResolvedValue(db as unknown as Awaited<ReturnType<typeof getDb>>);
-    vi.mocked(hit).mockResolvedValue(false);
+    counts = new Map();
+    vi.mocked(hit).mockImplementation(async (key: string, limit: number) => {
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return n > limit;
+    });
+    vi.mocked(hits).mockImplementation(async (key: string) => counts.get(key) ?? 0);
     vi.mocked(sendText).mockReset().mockResolvedValue({ ok: true } as Awaited<ReturnType<typeof sendText>>);
     vi.mocked(rememberOwnMessage).mockResolvedValue(undefined as Awaited<ReturnType<typeof rememberOwnMessage>>);
   });
@@ -194,26 +205,74 @@ describe("each GET OTP request gets one OTP", () => {
 
   it("over the limit, the key is not used up: the same message works after the wait", async () => {
     await noteCodeRequest(PHONE, KEY);
-    vi.mocked(hit).mockImplementation(async (key: string) => key.startsWith("otp-number:")); // too many codes just now
+    counts.set(`otp-code:${PHONE}`, 5); // 5 codes in these 15 minutes
     await send(`GET OTP ${KEY}`);
-    expect(replies()[0]).toContain("kindly wait a few minutes");
-    vi.mocked(hit).mockResolvedValue(false); // the wait is over
+    expect(replies()[0]).toMatch(/kindly wait \d+ minutes? and send the same message again/);
+    // the key keeps working until after the wait, even if its own 15 minutes end first
+    const kept = db.collection("game_otp_requests").rows.get(`${PHONE}:${KEY}`)!;
+    const waitEnds = (Math.floor(Date.now() / 900_000) + 1) * 900_000;
+    expect((kept.expires_at as Date).getTime()).toBeGreaterThan(waitEnds);
+    counts.clear(); // the wait is over
     await send(`GET OTP ${KEY}`);
     expect(replies()[1]).toMatch(/^\d{6}$/);
   });
 
-  it("when the OTP could not be sent on WhatsApp, the key works again", async () => {
+  it("only OTPs sent count towards the limit, not the messages that got none", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    await send(`GET OTP ${KEY}`); // OTP 1
+    for (let i = 0; i < 4; i++) await send(`GET OTP ${KEY}`); // already used
+    for (let i = 0; i < 4; i++) await send("GET OTP"); // typed by hand
+    for (const key of ["7HQ3MZ", "8JR4NA", "9KS5PB", "2WT6QC"]) {
+      await noteCodeRequest(PHONE, key);
+      await send(`GET OTP ${key}`); // OTPs 2 to 5
+    }
+    expect(replies().filter((r) => /^\d{6}$/.test(r))).toHaveLength(5);
+    await noteCodeRequest(PHONE, "3MU7RD");
+    await send("GET OTP 3MU7RD"); // the 6th in 15 minutes
+    expect(replies().at(-1)).toContain("kindly wait");
+  });
+
+  it("a flood of messages that get no OTP stops getting replies", async () => {
+    for (let i = 0; i < 15; i++) await send("GET OTP");
+    expect(replies()).toHaveLength(10);
+  });
+
+  it("over the day's limit, the reply says when: after 4:00 AM UAE time", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    counts.set(`otp-code-day:${PHONE}`, 12);
+    await send(`GET OTP ${KEY}`);
+    expect(replies()[0]).toContain("You have had 12 OTPs today");
+    expect(replies()[0]).toContain("after 4:00 AM (UAE time)");
+  });
+
+  it("when the OTP could not be sent on WhatsApp, the key works again and it is not counted", async () => {
     await noteCodeRequest(PHONE, KEY);
     vi.mocked(sendText).mockResolvedValueOnce({ ok: false, error: "WhatsApp down" } as Awaited<ReturnType<typeof sendText>>);
     await send(`GET OTP ${KEY}`);
+    expect(counts.get(`otp-code:${PHONE}`)).toBeUndefined();
     await send(`GET OTP ${KEY}`);
     expect(replies()[1]).toMatch(/^\d{6}$/);
+    expect(counts.get(`otp-code:${PHONE}`)).toBe(1);
   });
 
   it("another number sending the key gets no OTP and is told why", async () => {
     await noteCodeRequest(PHONE, KEY);
     await send(`GET OTP ${KEY}`, "971559876543");
     expect(replies()[0]).toBe(noOtpText("other", "971559876543"));
+  });
+});
+
+describe("the wait message gives the real wait", () => {
+  // 14 Dec 2026, 12:22 in the UAE (08:22 UTC): these 15 minutes end at 12:30
+  const at = (h: number, m: number, s = 0) => Date.UTC(2026, 11, 14, h - 4, m, s);
+  it("in minutes, for this number's 15 minutes and the site's", () => {
+    expect(waitText("number", at(12, 22))).toContain("kindly wait 8 minutes");
+    expect(waitText("number", at(12, 29, 30))).toContain("kindly wait 1 minute ");
+    expect(waitText("site", at(12, 22))).toContain("We are sending many OTPs just now, so kindly wait 8 minutes");
+  });
+  it("until 4:00 AM UAE time, for the day's limit", () => {
+    expect(waitText("day", at(12, 22))).toContain("after 4:00 AM (UAE time)");
+    expect(waitText("day", at(2, 0))).toContain("after 4:00 AM (UAE time)"); // 2 AM: the same night's 4 AM
   });
 });
 

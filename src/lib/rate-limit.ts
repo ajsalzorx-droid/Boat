@@ -25,6 +25,10 @@ const windowId = (key: string, windowMs: number) => {
   return { id: `${key}:${bucket}`, expires: new Date((bucket + 2) * windowMs) }
 }
 
+// When the current window ends (ms), so a reply can say how long to wait: the windows are fixed
+// (a day's ends at midnight UTC, which is 4:00 AM in the UAE)
+export const windowEnd = (windowMs: number, now = Date.now()) => (Math.floor(now / windowMs) + 1) * windowMs
+
 // Counts one more hit; true when this key is now over the limit for the current window.
 // Never blocks if the database can't be reached (the action itself will report that).
 export async function hit(key: string, limit: number, windowMs: number) {
