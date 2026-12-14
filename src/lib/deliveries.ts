@@ -32,13 +32,13 @@ export function cookingLabel(min: number) {
 export const dubaiClock = (d: Date | string) =>
   new Date(d).toLocaleTimeString('en-US', { timeZone: 'Asia/Dubai', hour: 'numeric', minute: '2-digit' })
 
-// "\nFish weighed: 11:07 AM, 14 Dec 2026": the line the WhatsApp confirmation of a weighed fresh
+// "\nWeight taken: 11:07 AM, 14 Dec 2026": the line the WhatsApp confirmation of a weighed fresh
 // catch order gets (booking and take away), with when the weight taker weighed the fish, in Dubai
 // time. The full date, as the message may be read (or sent again) on another day. '' when not weighed
 export function weighedLine(at: Date | string | null | undefined) {
   if (!at || Number.isNaN(new Date(at).getTime())) return ''
   const date = new Date(at).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', year: 'numeric' })
-  return `\nFish weighed: ${dubaiClock(at)}, ${date}`
+  return `\nWeight taken: ${dubaiClock(at)}, ${date}`
 }
 
 // "Today, 9:23 AM", "Yesterday, 11:05 PM" or "28 Nov, 9:23 AM": a date and time in Dubai
