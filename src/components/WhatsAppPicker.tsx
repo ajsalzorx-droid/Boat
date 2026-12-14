@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, MessageCircle, X } from "lucide-react";
-import { OTP_REQUEST_TEXT } from "@/lib/game-claims";
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
 import { isIos, useDevice } from "@/lib/open-whatsapp";
 import { copyText } from "@/lib/copy-text";
@@ -13,16 +12,17 @@ import { copyText } from "@/lib/copy-text";
 // request first); app is left out on computers, where only WhatsApp Web / Desktop opens.
 // - Android: each button opens that app for sure.
 // - iPhone: no link can pick the app (iOS opens one by itself). "WhatsApp" opens the usual
-//   link; "WhatsApp Business" copies GET OTP and shows how to send it from Business by hand.
+//   link; "WhatsApp Business" copies the request (text: "GET OTP" and the page's one-time key)
+//   and shows how to send it from Business by hand.
 // Used on the /get-otp page and in WhatsAppPickerSheet (booking, delivery, the game).
-export default function WhatsAppPicker({ onPick }: { onPick: (app?: WhatsAppApp) => void }) {
+export default function WhatsAppPicker({ text, onPick }: { text: string; onPick: (app?: WhatsAppApp) => void }) {
   const device = useDevice();
   const [steps, setSteps] = useState(false); // iPhone, WhatsApp Business: the copy steps
   const [picked, setPicked] = useState<WhatsAppApp | null>(null);
   const [copied, setCopied] = useState<"text" | "number" | null>(null);
 
   const copy = async (what: "text" | "number") => {
-    if (await copyText(what === "text" ? OTP_REQUEST_TEXT : WHATSAPP_DISPLAY)) {
+    if (await copyText(what === "text" ? text : WHATSAPP_DISPLAY)) {
       setCopied(what);
       setTimeout(() => setCopied((c) => (c === what ? null : c)), 2500);
     }
@@ -59,7 +59,7 @@ export default function WhatsAppPicker({ onPick }: { onPick: (app?: WhatsAppApp)
           <li className="flex items-center gap-2">
             <Check size={15} className="shrink-0 text-[#25D366]" aria-hidden />
             <span>
-              <b className="text-cream">{OTP_REQUEST_TEXT}</b> is copied.{" "}
+              <b className="text-cream">{text}</b> is copied.{" "}
               <button type="button" onClick={() => copy("text")} className="underline underline-offset-2">
                 {copied === "text" ? "Copied ✓" : "Copy again"}
               </button>
@@ -83,7 +83,19 @@ export default function WhatsAppPicker({ onPick }: { onPick: (app?: WhatsAppApp)
 
 // The picker in a sheet over the page (from the bottom on phones), for the "Open WhatsApp" buttons.
 // Drawn on <body>, so a moving (transformed) form around it can't trap it
-export function WhatsAppPickerSheet({ show, phone, onPick, onClose }: { show: boolean; phone?: string; onPick: (app?: WhatsAppApp) => void; onClose: () => void }) {
+export function WhatsAppPickerSheet({
+  show,
+  phone,
+  text,
+  onPick,
+  onClose,
+}: {
+  show: boolean;
+  phone?: string;
+  text: string; // what WhatsApp opens with: "GET OTP" and the page's one-time key
+  onPick: (app?: WhatsAppApp) => void;
+  onClose: () => void;
+}) {
   useEffect(() => {
     if (!show) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -105,10 +117,11 @@ export function WhatsAppPickerSheet({ show, phone, onPick, onClose }: { show: bo
         </button>
         <h2 id="wa-picker-title" className="mb-2 font-playfair text-2xl font-bold">Which WhatsApp?</h2>
         <p className="mb-6 text-[14px] leading-relaxed text-cream/70">
-          Choose the one with {phone ? <b className="whitespace-nowrap text-cream">{phone}</b> : "the number you typed"}. We open it with <b className="text-cream">{OTP_REQUEST_TEXT}</b> typed: just send it.
+          Choose the one with {phone ? <b className="whitespace-nowrap text-cream">{phone}</b> : "the number you typed"}. We open it with <b className="whitespace-nowrap text-cream">{text}</b> typed: just send it.
         </p>
         {/* Closes once WhatsApp opens; stays for the iPhone Business steps */}
         <WhatsAppPicker
+          text={text}
           onPick={(app) => {
             onPick(app);
             if (!(isIos() && app === "business")) onClose();

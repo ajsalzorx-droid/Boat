@@ -5,11 +5,13 @@ import { getDb } from '@/lib/mongodb'
 import { hit } from '@/lib/rate-limit'
 import { sendText, whatsappChatReady } from '@/lib/whatsapp-api'
 import { rememberOwnMessage, type WatiEvent } from '@/lib/chatbot'
+import { isOtpKey } from '@/lib/game-claims'
 export { OTP_REQUEST_TEXT } from '@/lib/game-claims'
 
-// The code that proves a phone number for Catbo Racing discounts, asked for by the customer:
-// they send "GET OTP" to the restaurant's WhatsApp (the game opens WhatsApp with it typed), and the
-// reply in that chat is a 6-digit code, which they type into the game (claims.ts, verifyClaimCode).
+// The code that proves a phone number for Catbo Racing discounts (and the booking and delivery
+// forms), asked for by the customer: the website's WhatsApp button opens the restaurant's WhatsApp
+// with "GET OTP" and a one-time key typed ("GET OTP K7P2QX"), and the reply in that chat is a
+// 6-digit code, which they type on the website (claims.ts, verifyClaimCode; phone-actions.ts).
 //
 // Why this way round: WhatsApp itself proves who sent a message, the code only ever goes back to
 // that same number, and a reply to a customer's own message is free (no template, no approval).
@@ -46,12 +48,14 @@ export async function otpCodes(): Promise<Collection<OtpDoc>> {
   return col
 }
 
-// A code is sent only to a number the website asked for first: the customer typed it in the game or
-// the booking / delivery form and tapped the WhatsApp button (requestPhoneCode, src/lib/phone-actions.ts).
-// "GET OTP" typed by hand, with no such request, gets no code. Kept for a while so "send it again"
-// still works; each tap starts the wait again.
+// A code is sent only for a request from the website: the customer typed their number in the game
+// or the booking / delivery form, and the page noted a one-time key for that number
+// (requestPhoneCode, src/lib/phone-actions.ts) and opened WhatsApp with "GET OTP <key>" typed. Only
+// that message, from that same number, gets a code: "GET OTP" typed by hand gets none, even from a
+// number that asked on the website a moment ago, and so does an old request sent again later.
+// Kept for a while so "send it again" still works; each tap starts the wait again.
 export const OTP_REQUEST_MS = 15 * 60_000
-type RequestDoc = { _id: string; expires_at: Date }
+type RequestDoc = { _id: string; phone: string; key: string; expires_at: Date }
 
 let requestIndex: Promise<unknown> | null = null
 async function otpRequests(): Promise<Collection<RequestDoc>> {
@@ -63,20 +67,40 @@ async function otpRequests(): Promise<Collection<RequestDoc>> {
   return col
 }
 
-export async function noteCodeRequest(phone: string) {
-  await (await otpRequests()).replaceOne({ _id: phone }, { expires_at: new Date(Date.now() + OTP_REQUEST_MS) }, { upsert: true })
+export async function noteCodeRequest(phone: string, key: string) {
+  await (await otpRequests()).replaceOne(
+    { _id: `${phone}:${key}` },
+    { phone, key, expires_at: new Date(Date.now() + OTP_REQUEST_MS) },
+    { upsert: true }
+  )
 }
 
-async function hasCodeRequest(phone: string) {
-  return !!(await (await otpRequests()).findOne({ _id: phone, expires_at: { $gt: new Date() } }, { projection: { _id: 1 } }))
+// The request this message's key belongs to: 'ok' (this number noted it, still waiting), 'other'
+// (noted for another number: often a phone with two WhatsApps sent it from the other one), 'none'
+// (never noted, or too old)
+async function codeRequest(phone: string, key: string): Promise<'ok' | 'other' | 'none'> {
+  const col = await otpRequests()
+  const live = { expires_at: { $gt: new Date() } }
+  if (await col.findOne({ _id: `${phone}:${key}`, ...live }, { projection: { _id: 1 } })) return 'ok'
+  return (await col.findOne({ key, ...live }, { projection: { _id: 1 } })) ? 'other' : 'none'
 }
 
-// GET OTP from a number the website didn't ask a code for. Often a phone with two WhatsApps
-// (personal and Business) sent it from the other one, so the reply says which number it came from
-const noRequestText = (phone: string) =>
-  `This message came from +${phone}, and no code was asked for this number on our website.` +
-  '\n\nTwo WhatsApps on your phone (WhatsApp and WhatsApp Business)? Send GET OTP from the one with the number you typed on the website.' +
-  '\n\nNew here? First type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there. Then send GET OTP from that number.'
+// The reply to a code request that gets no OTP. It says so first, plainly, then why and how to get one:
+//   typed:   "GET OTP" typed by hand (OTPs go only to requests from the website)
+//   other:   the website's request was for another number (often a phone with two WhatsApps)
+//   expired: the website's request is too old, or its key was never made by our website
+export const NO_OTP = "Sorry, we can't send you an OTP for this message."
+const HOW_TO_ASK =
+  'To get an OTP, type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there: it opens this chat with your request ready, just send it.'
+export function noOtpText(why: 'typed' | 'other' | 'expired', phone: string) {
+  if (why === 'other')
+    return (
+      `${NO_OTP} It came from +${phone}, but the request on our website was for another number.` +
+      '\n\nTwo WhatsApps on your phone (WhatsApp and WhatsApp Business)? Send it from the one with the number you typed on the website.'
+    )
+  if (why === 'expired') return `${NO_OTP} This request has expired.\n\n${HOW_TO_ASK}`
+  return `${NO_OTP} We send OTPs only for a request from our website.\n\n${HOW_TO_ASK}`
+}
 
 const otpHash = (phone: string, code: string) => createHash('sha256').update(`${phone}:${code}`).digest('hex')
 
@@ -107,10 +131,10 @@ export async function otpTimeLeft(phone: string): Promise<{ left: number; sent: 
 export async function checkOtp(phone: string, typed: string): Promise<OtpCheck> {
   const col = await otpCodes()
   const otp = await col.findOneAndUpdate({ _id: phone, expires_at: { $gt: new Date() } }, { $inc: { tries: 1 } }, { returnDocument: 'after' })
-  if (!otp) return { ok: false, error: `No working code for +${phone}. Codes work for 1 minute: send GET OTP to us on WhatsApp for a new one. If you sent it from another number, check the country code is right.` }
+  if (!otp) return { ok: false, error: `No working code for +${phone}. Codes work for 1 minute: tap the WhatsApp button and send the message for a new one. If you sent it from another number, check the country code is right.` }
   if (otp.tries > OTP_MAX_TRIES) {
     await col.deleteOne({ _id: phone })
-    return { ok: false, error: 'Too many wrong codes. Send GET OTP to us on WhatsApp for a new one.' }
+    return { ok: false, error: 'Too many wrong codes. Tap the WhatsApp button and send the message for a new one.' }
   }
   if (!timingSafeEqual(Buffer.from(otpHash(phone, typed)), Buffer.from(otp.hash))) {
     const left = OTP_MAX_TRIES - otp.tries
@@ -120,9 +144,20 @@ export async function checkOtp(phone: string, typed: string): Promise<OtpCheck> 
   return { ok: true }
 }
 
-// "GET OTP", and the ways people may type it ("get otp", "OTP", "share my otp", "get code")
+// "GET OTP K7P2QX": the website's request, with its key. "GET OTP" with anything else after it, and
+// the ways people may type it by hand ("get otp", "OTP", "share my otp", "get code"): a request
+// without a key (no code, only how to get one). null = not a code request (left to the chatbot)
 const ASKS = new Set(['GETOTP', 'OTP', 'SHAREMYOTP', 'SENDOTP', 'GETCODE', 'GAMECODE', 'MYOTP'])
-const isRequest = (text: string) => ASKS.has(text.toUpperCase().replace(/[^A-Z]/g, ''))
+const OTP_REQUEST_WORDS = 'GETOTP'
+export function parseCodeRequest(text: string): { key: string | null } | null {
+  const upper = text.toUpperCase()
+  const words = upper.replace(/[^A-Z0-9]/g, '')
+  if (words.startsWith(OTP_REQUEST_WORDS)) {
+    const key = words.slice(OTP_REQUEST_WORDS.length)
+    return { key: isOtpKey(key) ? key : null }
+  }
+  return ASKS.has(upper.replace(/[^A-Z]/g, '')) ? { key: null } : null
+}
 
 // Only the 6 digits, so the customer can copy it straight into the game
 const replyText = (code: string) => code
@@ -132,7 +167,8 @@ const replyText = (code: string) => code
 export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
   if (!whatsappChatReady()) return false
   const customer = ['message', 'messageReceived', 'message_bsuid'].includes(String(event.eventType ?? '')) && event.owner !== true
-  if (!customer || !isRequest(String(event.text ?? ''))) return false
+  const ask = customer ? parseCodeRequest(String(event.text ?? '')) : null
+  if (!ask) return false
 
   const phone = String(event.waId ?? '').replace(/\D/g, '')
   const messageId = event.whatsappMessageId || event.id
@@ -154,13 +190,15 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
     await rememberOwnMessage(event, text).catch((e) => console.error('Game code: chat note failed:', e))
     return sendText(target, text)
   }
-  // Typed by hand, not asked for from the website: no code, only how to get one
-  if (!(await hasCodeRequest(phone))) {
-    if (!overNumberDay && !overSite) await reply(noRequestText(phone))
+  // Not the website's request for this number (typed by hand, too old, or for another number):
+  // no code, only how to get one
+  const request = ask.key ? await codeRequest(phone, ask.key) : 'none'
+  if (request !== 'ok') {
+    if (!overNumberDay && !overSite) await reply(noOtpText(!ask.key ? 'typed' : request === 'other' ? 'other' : 'expired', phone))
     return true
   }
   if (overNumber || overNumberDay || overSite) {
-    await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send GET OTP again.')
+    await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send the message again.')
     return true
   }
   const code = await issueOtp(phone)

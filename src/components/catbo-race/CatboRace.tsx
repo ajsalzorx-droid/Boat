@@ -12,7 +12,7 @@ import { isAndroid, isIos, openWhatsApp as openChat } from "@/lib/open-whatsapp"
 import { WhatsAppPickerSheet } from "@/components/WhatsAppPicker";
 import { CodeTimerNote, useCodeTimer } from "@/components/CodeTimer";
 import WhatsAppChoice from "@/components/WhatsAppChoice";
-import { AWAY_ENDED_TEXT, GAME_IN_TESTING, GAME_TESTING_TEXT, GAME_TESTING_TITLE, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, nextTier, OTP_REQUEST_TEXT, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
+import { AWAY_ENDED_TEXT, GAME_IN_TESTING, GAME_TESTING_TEXT, GAME_TESTING_TITLE, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, newOtpKey, nextTier, OTP_REQUEST_TEXT, otpRequestText, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
 import { clearGameLeft, markGameLeft } from "@/lib/play-game";
 import { requestPhoneCode } from "@/lib/phone-actions";
@@ -146,6 +146,9 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
   const formOpenedAt = useRef(0);
   // the WhatsApp code step: the number it is for (null = not there yet), and the code typed
   const [sentTo, setSentTo] = useState<string | null>(null);
+  // The one-time key for sentTo's code request: WhatsApp opens with "GET OTP <key>", and only that,
+  // from that number, gets a code (src/lib/game-otp.ts). A new one for each number (getCode)
+  const [otpKey, setOtpKey] = useState("");
   const [otp, setOtp] = useState("");
   const sentChance = useRef<number | null>(null);
   const [tablet, setTablet] = useState(false); // the restaurant's tablet: no customer is remembered for the next
@@ -345,7 +348,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
   // browser doesn't block it as a popup
   // How it opens on each device: src/lib/open-whatsapp.ts. app: WhatsApp or WhatsApp Business for
   // sure (Android, WhatsAppChoice); left out, the phone's own choice
-  const openWhatsApp = (app?: WhatsAppApp) => openChat(OTP_REQUEST_TEXT, app);
+  const openWhatsApp = (app?: WhatsAppApp, key = otpKey) => openChat(otpRequestText(key), app);
   // Phones: "WhatsApp or WhatsApp Business?" first (a phone may have both), for the first code or a new one
   const onPhone = () => isAndroid() || isIos();
   const [picker, setPicker] = useState<null | "first" | "resend">(null);
@@ -384,7 +387,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
     if (resendIn > 0) return;
     setError(null);
     setOtp("");
-    requestPhoneCode(fullNumber(country, phone)).catch(() => {}); // the wait for GET OTP starts again
+    requestPhoneCode(fullNumber(country, phone), otpKey).catch(() => {}); // the key's 15 minutes start again
     openWhatsApp(app);
     startResendWait();
   };
@@ -446,11 +449,13 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
       setChecking(false);
     }
     if (blocked) return setError(blocked);
-    // Only now does GET OTP from this number get a code (src/lib/game-otp.ts); the QR code too
-    requestPhoneCode(number).catch(() => {});
+    // Only now does "GET OTP <key>" from this number get a code (src/lib/game-otp.ts); the QR code too
+    const key = newOtpKey();
+    setOtpKey(key);
+    requestPhoneCode(number, key).catch(() => {});
     if (by === "app") {
       if (onPhone()) setPicker("first");
-      else openWhatsApp();
+      else openWhatsApp(undefined, key);
     }
     setWay(by);
     setOtp("");
@@ -993,7 +998,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                   <p className="text-[12px] text-navy/60 text-center leading-snug">
-                    The button opens WhatsApp on this device. Playing on our tablet or a computer? Scan the QR code with your own phone. Send &ldquo;{OTP_REQUEST_TEXT}&rdquo; from this number, and we reply with your code.
+                    The button opens WhatsApp on this device. Playing on our tablet or a computer? Scan the QR code with your own phone. Send the &ldquo;{OTP_REQUEST_TEXT}&rdquo; message it opens with from this number, and we reply with your code.
                   </p>
                   <button type="button" className="text-[12px] text-navy/60 underline underline-offset-2 hover:text-navy" onClick={() => { setError(null); setMode("choose"); }}>
                     Back
@@ -1017,12 +1022,12 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 <div className="md:grid md:grid-cols-2 md:gap-6 md:items-center">
                   <div className="mb-4 md:mb-0 md:border-r md:border-navy/15 md:pr-6">
                     <p className="text-[12.5px] sm:text-[13px] leading-snug text-navy/75 mb-3">
-                      <b className="text-navy">1.</b> Send <b>{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>.
+                      <b className="text-navy">1.</b> Send <b className="whitespace-nowrap">{otpRequestText(otpKey)}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>.
                       {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
                       <span className="block mt-1 text-[12px] text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</span>
                     </p>
                     <div className={way === "qr" ? "block" : "hidden md:block"}>
-                      <WhatsAppQr className="mx-auto w-40 sm:w-44 short:w-28" />
+                      <WhatsAppQr otpKey={otpKey} className="mx-auto w-40 sm:w-44 short:w-28" />
                       <p className="mt-1.5 text-[12px] leading-snug text-navy/60">Scan with your phone&rsquo;s camera</p>
                     </div>
                     <p aria-hidden className="hidden md:flex items-center gap-3 my-2.5 text-[11px] uppercase tracking-[2px] text-navy/45 before:h-px before:flex-1 before:bg-navy/15 after:h-px after:flex-1 after:bg-navy/15">or</p>
@@ -1035,8 +1040,8 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                       >
                         <MessageCircle size={16} aria-hidden /> {resendIn > 0 ? `Open WhatsApp again (${resendIn}s)` : "Open WhatsApp"}
                       </button>
-                      <WhatsAppPickerSheet show={!!picker} phone={sentTo} onPick={(app) => (picker === "resend" ? resendCode(app) : openWhatsApp(app))} onClose={() => setPicker(null)} />
-                      {resendIn === 0 && <WhatsAppChoice text={OTP_REQUEST_TEXT} onOpen={(app) => { setWay("app"); resendCode(app); }} className="mt-2" />}
+                      <WhatsAppPickerSheet show={!!picker} phone={sentTo} text={otpRequestText(otpKey)} onPick={(app) => (picker === "resend" ? resendCode(app) : openWhatsApp(app))} onClose={() => setPicker(null)} />
+                      {resendIn === 0 && <WhatsAppChoice text={otpRequestText(otpKey)} onOpen={(app) => { setWay("app"); resendCode(app); }} className="mt-2" />}
                     </div>
                     <button
                       type="button"
