@@ -1,6 +1,7 @@
 "use client";
 
-import { FreshCatchDetails, FreshCatchTag } from "../FreshCatchTag";
+import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCatchTag";
+import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
 import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
@@ -414,7 +415,9 @@ export default function AdminDeliveriesPage() {
               </div>
 
               <div className="p-3 md:p-4 border-t border-gray-100 flex flex-wrap items-center gap-2">
-                {d.status !== "confirmed" && (
+                {/* Fresh catch with fish: the weight taker confirms it after weighing (/weight-taker) */}
+                {d.status === "new" && needsWeighing(d.fresh_catch) && <WaitingForWeighing />}
+                {d.status !== "confirmed" && !needsWeighing(d.fresh_catch) && (
                   <button onClick={() => confirm(d)} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors">
                     <Check size={15} /> Confirm
                   </button>

@@ -458,6 +458,7 @@ export default function AdminOffersPage() {
                               <span className="text-xs font-bold text-navy whitespace-nowrap">
                                 AED {fish.price}
                                 {percent > 0 && percent <= MAX_OFFER_PERCENT && on && <span className="text-offer"> → {Math.round(fish.price * (100 - percent)) / 100}</span>}
+                                <span className="font-normal text-gray-500"> /kg</span>
                               </span>
                             </label>
                           );

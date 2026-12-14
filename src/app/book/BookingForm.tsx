@@ -30,8 +30,10 @@ import {
   joinTables,
   MAX_TABLES_PER_BOOKING,
   seatsOf,
+  tableChoiceProblem,
   tableIds,
   timeSlots,
+  tooBigFor,
   type BookingInput,
   type BookingType,
   type Table,
@@ -173,9 +175,14 @@ export default function BookingForm({
   // Free now: available (Admin -> Tables) and not booked near this time. Several can be chosen
   // (a big group): the ones chosen that are no longer free stop counting as chosen
   const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !taken!.ids.includes(t.id)) : [];
-  const chosenIds = tableIds(form.table).filter((id) => freeTables.some((t) => t.id === id));
+  // The free ones this group can take: a table they would fill less than half of is for a bigger
+  // group (src/lib/bookings.ts, tooBigFor). Chosen, then too big (fewer guests): no longer chosen
+  const groupTables = freeTables.filter((t) => !tooBigFor(t, form.guests));
+  const chosenIds = tableIds(form.table).filter((id) => groupTables.some((t) => t.id === id));
   const chosenTable = joinTables(chosenIds);
-  const chosenSeats = seatsOf(freeTables.filter((t) => chosenIds.includes(t.id)));
+  const chosenList = groupTables.filter((t) => chosenIds.includes(t.id));
+  const chosenSeats = seatsOf(chosenList);
+  const choiceProblem = tableChoiceProblem(chosenList, form.guests); // too few seats, or a table more than needed
   // Kept the same between redraws while the choice is the same (TablePicker is memoised)
   const toggleTable = useCallback(
     (id: string) => {
@@ -386,22 +393,25 @@ export default function BookingForm({
                         ) : (
                           <>
                             <div role="group" aria-label="Table" className="flex flex-col gap-3">
-                              <TablePicker tables={tables} takenIds={taken!.ids} chosen={chosenTable} time={form.time} onToggle={toggleTable} />
+                              <TablePicker tables={tables} takenIds={taken!.ids} chosen={chosenTable} time={form.time} guests={form.guests} onToggle={toggleTable} />
                               {chosenIds.length > 0 && (
                                 <p className="text-[12px] text-navy/70">
                                   Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b>
-                                  {chosenSeats !== null && (
-                                    <span className={chosenSeats < form.guests ? "text-offer font-semibold" : ""}>
-                                      {" "}· {chosenSeats} seats{chosenSeats < form.guests ? ` for ${form.guests} guests: please add a table` : ""}
-                                    </span>
-                                  )}
+                                  {chosenSeats !== null && <> · {chosenSeats} seats</>}
+                                  {choiceProblem && <span className="block mt-0.5 text-offer font-semibold">{choiceProblem}</span>}
                                 </p>
                               )}
-                              <p className="text-[11px] text-navy/45">Tap more than one table for a big group. Crossed-out tables are not free at this time.</p>
+                              <p className="text-[11px] text-navy/45">
+                                Tap more than one table for a big group. Crossed-out tables are not free at this time; faded ones are for a bigger group.
+                              </p>
                             </div>
-                            {freeTables.length === 0 && (
+                            {freeTables.length === 0 ? (
                               <p className="mt-2 text-[12px] text-navy/60">No table is free at this time. Please pick another time, or call or WhatsApp us and we will arrange one.</p>
-                            )}
+                            ) : groupTables.length === 0 ? (
+                              <p className="mt-2 text-[12px] text-navy/60">
+                                Only tables for bigger groups are free at this time. Please pick another time, or call or WhatsApp us and we will arrange one.
+                              </p>
+                            ) : null}
                           </>
                         )}
                       </div>

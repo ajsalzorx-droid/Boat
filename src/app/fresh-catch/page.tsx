@@ -33,12 +33,14 @@ export default async function FreshCatchPage({ searchParams }: { searchParams: P
       return true;
     })
     .map((d) => ({ id: d.id, name: d.name, category: d.category, image: d.image, price: Number(d.price) || 0, offerPrice: unitPrice(d), discount: d.discount ?? 0, ingredients: d.ingredients ?? [], spice_choice: d.spice_choice }));
-  // The fish from Admin -> Fish
-  // The fish from Admin -> Fish, with a live "Fresh catch fish" offer (Admin -> Offers) taken off
+  // The fish from Admin -> Fish (prices per kg, and a cleaning charge), with a live "Fresh catch
+  // fish" offer (Admin -> Offers) taken off
   const fishList = catches.map((c) => {
     const price = Number(c.price) || 0;
     const discount = fishOffer(offers, c.id)?.percent ?? 0;
-    return { id: c.id, name: c.name, origin: "", price, discount, offerPrice: discount ? discounted(price, discount) : price, image_url: c.image_url || "", ingredients: [] as string[] };
+    const cleaning = Number(c.cleaning_charge);
+    const cleaningCharge = c.cleaning_charge != null && Number.isFinite(cleaning) && cleaning > 0 ? Math.round(cleaning * 100) / 100 : null;
+    return { id: c.id, name: c.name, origin: "", price, discount, offerPrice: discount ? discounted(price, discount) : price, cleaningCharge, image_url: c.image_url || "", ingredients: [] as string[] };
   });
   // ?fish=<id or name> (a fish's "Book" on the homepage sends its name): starts with that fish
   const asked = typeof fish === "string" ? fish.trim().toLowerCase() : "";

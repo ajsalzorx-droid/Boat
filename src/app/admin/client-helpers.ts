@@ -197,8 +197,14 @@ export function actionFailed(res: ActionResult<unknown>): boolean {
   if (res.status === 401) {
     const path = window.location.pathname;
     const next = encodeURIComponent(path);
-    // The kitchen and the reception desk sign in on their own page
-    const page = path.startsWith("/kitchen") ? "/kitchen/login" : path.startsWith("/reception") ? "/reception/login" : "/admin/login";
+    // The kitchen, the reception desk and the weight taker sign in on their own page
+    const page = path.startsWith("/kitchen")
+      ? "/kitchen/login"
+      : path.startsWith("/reception")
+        ? "/reception/login"
+        : path.startsWith("/weight-taker")
+          ? "/weight-taker/login"
+          : "/admin/login";
     setTimeout(() => window.location.assign(`${page}?next=${next}`), 1200);
   }
   return true;

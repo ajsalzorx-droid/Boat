@@ -1,6 +1,7 @@
 "use client";
 
-import { FreshCatchDetails, FreshCatchTag } from "../FreshCatchTag";
+import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCatchTag";
+import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
 import { notifyBookingComplete, notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
@@ -385,7 +386,9 @@ export default function AdminBookingsPage() {
               </div>
 
               <div className="p-3 md:p-4 border-t border-gray-100 flex flex-wrap items-center gap-2">
-                {b.status !== "confirmed" && (
+                {/* Fresh catch with fish: the weight taker confirms it after weighing (/weight-taker) */}
+                {b.status === "new" && needsWeighing(b.fresh_catch) && <WaitingForWeighing />}
+                {b.status !== "confirmed" && !needsWeighing(b.fresh_catch) && (
                   <button onClick={() => changeStatus(b, "confirmed")} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors">
                     <Check size={15} /> Confirm
                   </button>

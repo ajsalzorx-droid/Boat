@@ -5,7 +5,7 @@ import { LIVE_TOPICS, STAFF_TOPICS, subscribeLive, type LiveTopic } from '@/lib/
 // GET /api/live?topics=orders,tables,site: a Server-Sent Events stream of the topics that
 // changed (src/lib/live-bus.ts). Each message says only which topic ("orders"), never any data:
 // the screen then loads what it shows through its usual, checked request. "orders" needs a staff
-// login (admin or kitchen); "tables" and "site" are public. A comment every 25 s keeps proxies
+// login (admin, kitchen, reception or weight taker); "tables" and "site" are public. A comment every 25 s keeps proxies
 // from closing an idle stream; the browser's EventSource reconnects by itself when it drops.
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   let topics = LIVE_TOPICS.filter((t) => asked.includes(t))
   if (topics.some((t) => STAFF_TOPICS.includes(t))) {
     try {
-      await verifyStaff(['admin', 'kitchen', 'reception'])
+      await verifyStaff(['admin', 'kitchen', 'reception', 'weigher'])
     } catch {
       topics = topics.filter((t) => !STAFF_TOPICS.includes(t)) // not staff: the public topics only
     }

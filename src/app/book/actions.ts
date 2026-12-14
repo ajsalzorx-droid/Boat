@@ -9,7 +9,7 @@ import { getBusinessInfo } from '@/lib/seo-data'
 import { getTables, reserveTables } from '@/lib/tables-data'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices } from '@/lib/dish-options'
-import { freshCatchLine } from '@/lib/fresh-catch-data'
+import { freshCatchLines } from '@/lib/fresh-catch-data'
 import type { CatchChoice, FreshCatchInfo } from '@/lib/fresh-catch'
 import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
 
@@ -47,7 +47,7 @@ export async function takenTables(date: string, time: string): Promise<string[]>
 }
 
 // Saves a table reservation or fish-preparation request; staff see it in Admin -> Bookings.
-// catchChoice: a fresh catch order with a table (/fresh-catch): the fish goes first in the
+// catchChoice: a fresh catch order with a table (/fresh-catch): the fish go first in the
 // pre-order, and the booking is tagged "Fresh Catch" in the admin (fresh_catch)
 export async function createBooking(input: BookingInput, guard?: FormGuard, catchChoice?: CatchChoice): Promise<CreateBookingResult> {
   // Bots: a hidden field was filled, or the form was sent instantly
@@ -123,9 +123,9 @@ export async function createBooking(input: BookingInput, guard?: FormGuard, catc
     let freshCatch: FreshCatchInfo | null = null
     if (catchChoice) {
       if (input.type !== 'table') return { ok: false, error: 'Please choose a table booking.' }
-      const fc = await freshCatchLine(db, catchChoice)
+      const fc = await freshCatchLines(db, catchChoice)
       if (!fc.ok) return { ok: false, error: fc.error }
-      items = [fc.line, ...items]
+      items = [...fc.lines, ...items]
       freshCatch = fc.info
     }
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
