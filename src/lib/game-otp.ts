@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Collection } from 'mongodb'
 import { getDb } from '@/lib/mongodb'
-import { hit } from '@/lib/rate-limit'
+import { hit, hits, windowEnd } from '@/lib/rate-limit'
 import { sendText, whatsappChatReady } from '@/lib/whatsapp-api'
 import { rememberOwnMessage, type WatiEvent } from '@/lib/chatbot'
 import { isOtpKey } from '@/lib/game-claims'
@@ -23,9 +23,13 @@ export { OTP_REQUEST_TEXT } from '@/lib/game-claims'
 export const OTP_DIGITS = 6
 export const OTP_VALID_MS = 60_000 // a code works for 1 minute; the page counts it down and offers a new one
 export const OTP_MAX_TRIES = 5 // wrong codes before a new one must be asked for
+// The limits count only codes SENT: a "GET OTP" that gets "Sorry, we can't send you an OTP…" (typed
+// by hand, sent twice, too old) costs the customer nothing. Those replies have their own limit
+// (OTP_REFUSALS), which only stops a flood of them
 const OTP_PER_NUMBER = 5 // codes per number per OTP_WINDOW_MS (codes last a minute, so a few resends are normal)
 const OTP_PER_NUMBER_DAY = 12
 const OTP_SITE = 300 // codes for the whole site per OTP_WINDOW_MS
+const OTP_REFUSALS = 10 // "no OTP" replies per number per OTP_WINDOW_MS; more get no reply
 const OTP_WINDOW_MS = 15 * 60_000
 const DAY_MS = 24 * 60 * 60_000
 const MAX_MESSAGE_AGE_S = 10 * 60 // an old message delivered late gets no code
@@ -106,6 +110,31 @@ async function codeRequest(phone: string, key: string, take: boolean): Promise<R
 // The code could not be sent on WhatsApp: the key works again (the customer did nothing wrong)
 async function giveBackCodeRequest(phone: string, key: string) {
   await (await otpRequests()).updateOne({ _id: `${phone}:${key}` }, { $set: { used_at: null, expires_at: new Date(Date.now() + OTP_REQUEST_MS) } })
+}
+
+// Over a limit for a few minutes: the unused key keeps working until after the wait (its own 15
+// minutes might end first), so "send the same message again" works
+async function keepCodeRequest(phone: string, key: string, until: number) {
+  await (await otpRequests()).updateOne({ _id: `${phone}:${key}`, used_at: null }, { $set: { expires_at: new Date(until + OTP_REQUEST_MS) } })
+}
+
+// The reply over a limit, with the real wait:
+//   number: this number's codes in these 15 minutes; the minutes left until they start again
+//   site:   the whole site's codes in these 15 minutes; the same
+//   day:    this number's codes today; the day's count starts again at midnight UTC (4:00 AM UAE)
+export type OtpLimit = 'number' | 'day' | 'site'
+export function waitText(limit: OtpLimit, now = Date.now()) {
+  if (limit === 'day') {
+    const at = new Date(windowEnd(DAY_MS, now)).toLocaleTimeString('en-US', { timeZone: 'Asia/Dubai', hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ') // Node writes a narrow space before AM
+    return (
+      `Thank you for your patience. You have had ${OTP_PER_NUMBER_DAY} OTPs today, the most we can send to one number in a day.` +
+      `\n\nFor a new OTP, tap the WhatsApp button on our website again after ${at} (UAE time).`
+    )
+  }
+  const min = Math.max(1, Math.ceil((windowEnd(OTP_WINDOW_MS, now) - now) / 60_000))
+  const wait = `${min} ${min === 1 ? 'minute' : 'minutes'}`
+  if (limit === 'site') return `Thank you for your patience. We are sending many OTPs just now, so kindly wait ${wait} and send the same message again.`
+  return `Thank you for your patience. You have had several OTPs just now, so kindly wait ${wait} and send the same message again.`
 }
 
 // The reply to a code request that gets no OTP. It says so first, plainly, then why and how to get one:
@@ -204,14 +233,8 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
   const age = Date.now() / 1000 - Number(event.timestamp)
   if (!phone || !messageId || !(age <= MAX_MESSAGE_AGE_S)) return true // not answered, and not for the chatbot either
 
-  // Wati may deliver the same message twice: only the first gets a code
-  const [repeat, overNumber, overNumberDay, overSite] = await Promise.all([
-    hit(`otp-msg:${messageId}`, 1, DAY_MS),
-    hit(`otp-number:${phone}`, OTP_PER_NUMBER, OTP_WINDOW_MS),
-    hit(`otp-number-day:${phone}`, OTP_PER_NUMBER_DAY, DAY_MS),
-    hit('otp-site', OTP_SITE, OTP_WINDOW_MS),
-  ])
-  if (repeat) return true
+  // Wati may deliver the same message twice: only the first is answered
+  if (await hit(`otp-msg:${messageId}`, 1, DAY_MS)) return true
   const target = event.channelPhoneNumber ? `${event.channelPhoneNumber}:${event.waId}` : phone
   // Noted first, so the chatbot knows the reply is ours when Wati reports it back (not staff
   // taking over the chat, which would silence the chatbot there for hours)
@@ -220,24 +243,46 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
     return sendText(target, text)
   }
   // Not the website's request for this number (typed by hand, too old, for another number, or
-  // already used): no code, only why and how to get one. Over the limits, the key is only looked
-  // at, not used up, so the same message works once the wait is over
-  const limited = overNumber || overNumberDay || overSite
-  const request: RequestState = ask.key ? await codeRequest(phone, ask.key, !limited) : 'none'
-  if (request !== 'ok') {
-    if (!overNumberDay && !overSite) await reply(noOtpText(!ask.key ? 'typed' : request === 'none' ? 'expired' : request, phone))
+  // already used): no code, only why and how to get one. Not counted towards the code limits
+  const refuse = async (request: Exclude<RequestState, 'ok'>) => {
+    if (await hit(`otp-refused:${phone}`, OTP_REFUSALS, OTP_WINDOW_MS)) return true // a flood: no more replies for now
+    await reply(noOtpText(!ask.key ? 'typed' : request === 'none' ? 'expired' : request, phone))
     return true
   }
-  if (limited) {
-    await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send the message again.')
+  if (!ask.key) return refuse('none')
+  const key = ask.key
+  const request = await codeRequest(phone, key, false) // only looked at: used up below, if a code goes
+  if (request !== 'ok') return refuse(request)
+
+  // The limits count codes sent (counted below, once it is sent). Over one, the key is not used up:
+  // the same message works after the wait, which the reply gives
+  const [perNumber, perDay, site] = await Promise.all([
+    hits(`otp-code:${phone}`, OTP_WINDOW_MS),
+    hits(`otp-code-day:${phone}`, DAY_MS),
+    hits('otp-code-site', OTP_WINDOW_MS),
+  ])
+  const limit: OtpLimit | null = perDay >= OTP_PER_NUMBER_DAY ? 'day' : perNumber >= OTP_PER_NUMBER ? 'number' : site >= OTP_SITE ? 'site' : null
+  if (limit) {
+    if (limit !== 'day') await keepCodeRequest(phone, key, windowEnd(OTP_WINDOW_MS)).catch((e) => console.error('Game code: key not kept:', e))
+    await reply(waitText(limit))
     return true
   }
+
+  // Used up now, in one step: of two messages with this key at the same moment, one gets the code
+  const taken = await codeRequest(phone, key, true)
+  if (taken !== 'ok') return refuse(taken)
   const code = await issueOtp(phone)
   const sent = await reply(replyText(code))
   if (!sent.ok) {
     console.error('Game code reply failed:', sent.error)
     await (await otpCodes()).deleteOne({ _id: phone })
-    await giveBackCodeRequest(phone, ask.key!).catch((e) => console.error('Game code: key not given back:', e))
+    await giveBackCodeRequest(phone, key).catch((e) => console.error('Game code: key not given back:', e))
+    return true
   }
+  await Promise.all([
+    hit(`otp-code:${phone}`, OTP_PER_NUMBER, OTP_WINDOW_MS),
+    hit(`otp-code-day:${phone}`, OTP_PER_NUMBER_DAY, DAY_MS),
+    hit('otp-code-site', OTP_SITE, OTP_WINDOW_MS),
+  ])
   return true
 }
