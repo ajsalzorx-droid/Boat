@@ -5,6 +5,7 @@
 import { countryNumberProblem } from '@/lib/phone-countries'
 import { formatPrice } from '@/lib/offers'
 import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
+import { weighedLine } from '@/lib/deliveries'
 
 export type BookingType = 'table' | 'fish'
 export type BookingStatus = 'new' | 'confirmed' | 'cancelled'
@@ -325,8 +326,11 @@ export function confirmationMessage(b: {
   time: string
   items?: PreorderItem[] | null
   items_total?: number | null
+  fresh_catch?: { weighed_at?: string | Date | null } | null
 }, cookingTime?: string | null, note?: string | null) {
   const items = b.items ?? []
+  // A fresh catch order: when its fish was weighed, under the fish and their prices (text only)
+  const weighed = weighedLine(b.fresh_catch?.weighed_at)
   const table =
     b.type === 'fish' ? `Fish preparation (${b.fish_type})` : b.table && b.table !== ANY_TABLE ? tableNo(b.table) : 'Any available table'
   const base = [b.name, table, String(b.guests), formatDate(visitDate(b.date, b.time)), formatTime(b.time)]
@@ -340,7 +344,7 @@ export function confirmationMessage(b: {
   // The admin's short note, typed when confirming (the text only: the templates have none)
   const noted = note ? `\n\nNote from Boat: ${note}` : ''
   const say = (extra = '') =>
-    `Dear ${base[0]},\n\nThank you for choosing Boat Seafood Restaurant. We are delighted to confirm your booking.\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}${cooking}${noted}\n\nWe look forward to welcoming you. Should you need any help, please call or WhatsApp us${contact}.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    `Dear ${base[0]},\n\nThank you for choosing Boat Seafood Restaurant. We are delighted to confirm your booking.\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}${weighed}${cooking}${noted}\n\nWe look forward to welcoming you. Should you need any help, please call or WhatsApp us${contact}.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
   if (!items.length) return { parts: base, preorderParts: null, text: say() }
 
   const lineTotal = (i: PreorderItem) => `AED ${formatPrice(Math.round(i.price * i.quantity * 100) / 100)}`
