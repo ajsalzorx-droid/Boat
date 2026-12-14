@@ -1,6 +1,6 @@
 "use client";
 
-import { otpRequestText } from "@/lib/game-claims";
+import { OTP_REQUEST_TEXT, otpRequestText } from "@/lib/game-claims";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { openWhatsApp } from "@/lib/open-whatsapp";
 import WhatsAppPicker from "@/components/WhatsAppPicker";
@@ -21,7 +21,7 @@ export default function GetOtpClient({ otpKey }: { otpKey: string | null }) {
             {/* The same words as the "Open WhatsApp" sheet (WhatsAppPickerSheet), so both ways look alike */}
             <h1 className="font-playfair text-3xl font-bold mb-3">Which WhatsApp?</h1>
             <p className="mb-8 text-[14px] leading-relaxed text-cream/70">
-              Choose the one with the number you typed on our website. We open it with <b className="whitespace-nowrap text-cream">{text}</b> typed: just send it
+              Choose the one with the number you typed on our website. We open it with the <b className="whitespace-nowrap text-cream">{OTP_REQUEST_TEXT}</b> message typed: just send it
               {WHATSAPP_DISPLAY ? <> to <span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span></> : null}.
             </p>
             <WhatsAppPicker text={text} onPick={(app) => openWhatsApp(text, app)} />

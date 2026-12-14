@@ -1033,7 +1033,8 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 <div className="md:grid md:grid-cols-2 md:gap-6 md:items-center">
                   <div ref={askRef} className="mb-4 md:mb-0 md:border-r md:border-navy/15 md:pr-6 rounded-lg transition-shadow">
                     <p className="text-[12.5px] sm:text-[13px] leading-snug text-navy/75 mb-3">
-                      <b className="text-navy">1.</b> Send <b className="whitespace-nowrap">{otpRequestText(otpKey)}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>.
+                      {/* The one-time key is not shown: the QR code and the button type it in */}
+                      <b className="text-navy">1.</b> Send <b className="whitespace-nowrap">{OTP_REQUEST_TEXT}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>, with the QR code or the button below.
                       {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
                       <span className="block mt-1 text-[12px] text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</span>
                     </p>
