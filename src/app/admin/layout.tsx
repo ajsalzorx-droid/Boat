@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, Scale, type LucideIcon } from "lucide-react";
 import { logout } from "./login/actions";
 import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
@@ -59,6 +59,16 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Reception Desk", href: "/reception", icon: ConciergeBell },
       // The usernames and passwords the reception signs in with (/reception/login)
       { name: "Reception Logins", href: "/admin/reception-logins", icon: KeyRound },
+    ],
+  },
+  {
+    title: "Weight Taker",
+    icon: Scale,
+    items: [
+      // The weight taker screen (its own page: fresh catch orders to weigh, then confirm)
+      { name: "Weight Taker Screen", href: "/weight-taker", icon: Scale },
+      // The usernames and passwords the weight takers sign in with (/weight-taker/login)
+      { name: "Weight Taker Logins", href: "/admin/weight-taker-logins", icon: KeyRound },
     ],
   },
   {

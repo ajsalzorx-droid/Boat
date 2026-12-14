@@ -104,8 +104,40 @@ export const tableLabel = (id: string | null | undefined): string => {
 }
 // Seats of the chosen tables together; null = one of them takes any group size
 export const seatsOf = (chosen: Table[]) => (chosen.some((t) => !t.seats) ? null : chosen.reduce((n, t) => n + (t.seats ?? 0), 0))
-// Does the table take a group this size?
-export const fitsGroup = (t: Table, guests: number) => !t.seats || t.seats >= guests
+// A table is for a group that fills at least half of it: 10 seats take 5 to 10 guests, 6 seats 3
+// to 6, 4 seats 2 to 4 (a table with no seats set takes any group). So 2 guests can't book a
+// 10-seat table and leave it half empty.
+export const minGuests = (seats: number | null | undefined) => (seats ? Math.ceil(seats / 2) : 1)
+// Too big for the group: they would fill less than half of it
+export const tooBigFor = (t: Table, guests: number) => guests < minGuests(t.seats)
+// Does the table take a group this size on its own? (enough seats, and not too big)
+export const fitsGroup = (t: Table, guests: number) => (!t.seats || t.seats >= guests) && !tooBigFor(t, guests)
+// Several tables chosen: one the group doesn't need (the others seat them without it), the biggest
+// such one first; null = each one is needed
+export function extraTable(chosen: Table[], guests: number): Table | null {
+  if (chosen.length < 2) return null
+  const biggestFirst = [...chosen].sort((a, b) => (b.seats || Infinity) - (a.seats || Infinity))
+  for (const t of biggestFirst) {
+    const others = seatsOf(chosen.filter((x) => x !== t))
+    if (others === null || others >= guests) return t
+  }
+  return null
+}
+const guestsText = (n: number) => `${n} ${n === 1 ? 'guest' : 'guests'}`
+// What is wrong with the chosen tables for the group (the booking forms and the server say the
+// same), or null: too few seats, one table too big, or a table more than they need
+export function tableChoiceProblem(chosen: Table[], guests: number): string | null {
+  if (!chosen.length) return null
+  const ids = chosen.map((t) => t.id)
+  const seats = seatsOf(chosen)
+  if (seats !== null && seats < guests)
+    return `${tableLabel(joinTables(ids))} ${ids.length > 1 ? 'seat' : 'seats'} up to ${seats}. For ${guestsText(guests)}, please add a table or choose a bigger one.`
+  const big = chosen.length === 1 && tooBigFor(chosen[0], guests) ? chosen[0] : null
+  if (big) return `${tableLabel(big.id)} is for ${minGuests(big.seats)} to ${big.seats} guests. For ${guestsText(guests)}, please choose a smaller table.`
+  const extra = extraTable(chosen, guests)
+  if (extra) return `For ${guestsText(guests)}, ${tableLabel(extra.id)} is not needed. Please take it off.`
+  return null
+}
 // Tables that can be booked for the group: available, big enough, and not taken at that time
 export const tablesFor = (tables: Table[], guests: number, taken: string[] = []) =>
   tables.filter((t) => t.status === 'available' && fitsGroup(t, guests) && !taken.includes(t.id))
@@ -231,9 +263,9 @@ export function checkBooking(b: BookingInput, hours: { opens: string; closes: st
       if (t.status !== 'available') return `${tableLabel(t.id)} is ${tableStatusLabel(t.status).toLowerCase()} right now. Please choose another table.`
       chosen.push(t)
     }
-    const seats = seatsOf(chosen)
-    if (seats !== null && seats < guests)
-      return `${tableLabel(joinTables(ids))} ${ids.length > 1 ? 'seat' : 'seats'} up to ${seats}. For ${guests} guests, please add a table or choose a bigger one.`
+    // Enough seats, not a big table for a small group, no table more than needed
+    const problem = tableChoiceProblem(chosen, guests)
+    if (problem) return problem
   }
 
   if (b.type === 'fish') {

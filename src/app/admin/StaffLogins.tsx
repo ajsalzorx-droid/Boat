@@ -2,23 +2,32 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChefHat, ConciergeBell, Edit, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { ChefHat, ConciergeBell, Edit, Eye, EyeOff, Plus, Scale, Trash2, X } from "lucide-react";
 import { editStaffAccount, listStaffAccounts, removeStaffAccount, saveStaffAccount, type StaffAccount, type StaffRole } from "./actions";
 import { actionFailed, confirmDialog, saved } from "./client-helpers";
 import { toast } from "./Toaster";
 import { dubaiDateTime } from "@/lib/deliveries";
 
-// Admin -> Kitchen Logins and Admin -> Reception Logins (one page each, role): the usernames and
-// passwords the kitchen tablet signs in with at /kitchen/login, and the reception desk at
-// /reception/login. A kitchen login opens only the kitchen screen; a reception login only the
-// reception desk (table orders, table bookings, deliveries and their messages). Neither ever opens
-// the admin dashboard.
+// Admin -> Kitchen Logins, Reception Logins and Weight Taker Logins (one page each, role): the
+// usernames and passwords the kitchen tablet signs in with at /kitchen/login, the reception desk
+// at /reception/login, and the weight takers at /weight-taker/login. A kitchen login opens only the
+// kitchen screen; a reception login only the reception desk (table orders, table bookings,
+// deliveries and their messages); a weight taker only the fresh catch orders to weigh. None ever
+// opens the admin dashboard.
 
 const INPUT = "w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none";
 
 const ROLES: { role: StaffRole; label: string; sees: string; home: string; icon: typeof ChefHat; tone: string }[] = [
   { role: "kitchen", label: "Kitchen", sees: "the kitchen screen only", home: "/kitchen", icon: ChefHat, tone: "bg-orange-100 text-orange-700" },
   { role: "reception", label: "Reception", sees: "table orders, table bookings and deliveries, and sends their WhatsApp messages", home: "/reception", icon: ConciergeBell, tone: "bg-sky-100 text-sky-700" },
+  {
+    role: "weigher",
+    label: "Weight Taker",
+    sees: "only the fresh catch orders: weighs each fish, then confirms (the order goes to the kitchen and the customer gets a WhatsApp message)",
+    home: "/weight-taker",
+    icon: Scale,
+    tone: "bg-emerald-100 text-emerald-700",
+  },
 ];
 
 // existing: the username being edited (null = a new login)
@@ -155,7 +164,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   maxLength={200}
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder={form.role === "kitchen" ? "e.g. kitchen" : "e.g. reception"}
+                  placeholder={form.role === "kitchen" ? "e.g. kitchen" : form.role === "weigher" ? "e.g. weigher1" : "e.g. reception"}
                   className={`${INPUT} mt-1`}
                 />
                 <span className="mt-1 block text-xs text-gray-400">3 to 40 letters or numbers (. _ - allowed, no spaces), or an email.</span>

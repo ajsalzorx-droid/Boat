@@ -38,9 +38,10 @@ const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
 // Compared against when the email is unknown, so a wrong email takes as long as a wrong password
 let dummyHash: Promise<string> | null = null
 
-// only: the kitchen and reception login pages (/kitchen/login, /reception/login) accept only their
-// own accounts; checked after the password, so it never tells a stranger what an account is
-const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception' }
+// only: the kitchen, reception and weight taker login pages (/kitchen/login, /reception/login,
+// /weight-taker/login) accept only their own accounts; checked after the password, so it never
+// tells a stranger what an account is
+const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception', weigher: 'weight taker' }
 
 export async function login(email: string, password: string, only?: Role): Promise<LoginResult> {
   const h = await headers()
@@ -111,9 +112,9 @@ export async function login(email: string, password: string, only?: Role): Promi
   }
 }
 
-// Ends this area's session only (the admin, SEO and kitchen logins are separate)
+// Ends this area's session only (the admin, SEO, kitchen, reception and weight taker logins are separate)
 export async function logout(role: Role) {
-  if (role !== 'admin' && role !== 'seo' && role !== 'kitchen' && role !== 'reception') return
+  if (!(Object.keys(SESSION_COOKIES) as Role[]).includes(role)) return
   const jar = await cookies()
   await deleteSession(jar.get(SESSION_COOKIES[role])?.value).catch((e) => console.error('Logout:', e))
   jar.delete(SESSION_COOKIES[role])

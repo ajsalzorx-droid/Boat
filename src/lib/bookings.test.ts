@@ -8,7 +8,7 @@
 // എങ്ങനെ run ചെയ്യാം: npm test
 
 import { describe, expect, it } from "vitest";
-import { ANY_TABLE, MAX_TABLES_PER_BOOKING, joinTables, seatsOf, tableIds, tableLabel, tablesFor, type Table } from "./bookings";
+import { ANY_TABLE, MAX_TABLES_PER_BOOKING, extraTable, joinTables, minGuests, seatsOf, tableChoiceProblem, tableIds, tableLabel, tablesFor, tooBigFor, type Table } from "./bookings";
 
 // Test-നുള്ള ഒരു table ഉണ്ടാക്കുന്ന helper (default: available, 4 seats)
 const table = (id: string, extra: Partial<Table> = {}): Table => ({
@@ -130,5 +130,73 @@ describe("tablesFor", () => {
   it("keeps free tables that fit the group and are not taken at that time", () => {
     const ids = tablesFor(all, 4, ["in-4"]).map((t) => t.id);
     expect(ids).toEqual(["in-2", "out-1"]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Part 6: a big table is for a big group. A table takes a group that fills at least half of it:
+// 10 seats = 5 to 10 guests, so 2 guests can't book a 10-seat table. With several tables, each
+// one must be needed (2 guests can't take two 4-seat tables).
+// ─────────────────────────────────────────────────────────────────────────────
+describe("minGuests and tooBigFor", () => {
+  it("needs at least half the seats", () => {
+    expect(minGuests(10)).toBe(5);
+    expect(minGuests(6)).toBe(3);
+    expect(minGuests(5)).toBe(3);
+    expect(minGuests(4)).toBe(2);
+    expect(minGuests(2)).toBe(1);
+    expect(minGuests(null)).toBe(1); // no seats set: any group
+  });
+
+  it("2 guests can't take a 10-seat table, 5 can", () => {
+    expect(tooBigFor(table("in-5", { seats: 10 }), 2)).toBe(true);
+    expect(tooBigFor(table("in-5", { seats: 10 }), 4)).toBe(true);
+    expect(tooBigFor(table("in-5", { seats: 10 }), 5)).toBe(false);
+    expect(tooBigFor(table("in-5", { seats: null }), 1)).toBe(false);
+  });
+
+  it("tablesFor leaves out tables too big for the group", () => {
+    const all = [table("in-1", { seats: 2 }), table("in-2", { seats: 4 }), table("in-3", { seats: 10 }), table("out-1", { seats: null })];
+    expect(tablesFor(all, 2).map((t) => t.id)).toEqual(["in-1", "in-2", "out-1"]);
+    expect(tablesFor(all, 6).map((t) => t.id)).toEqual(["in-3", "out-1"]);
+  });
+});
+
+describe("extraTable", () => {
+  it("finds a table the group does not need", () => {
+    expect(extraTable([table("in-1", { seats: 4 }), table("in-2", { seats: 4 })], 2)?.id).toBe("in-1");
+    // 5 guests at 10 + 4: the 10 alone seats them, so the 4 is extra
+    expect(extraTable([table("in-1", { seats: 10 }), table("in-2", { seats: 4 })], 5)?.id).toBe("in-2");
+  });
+
+  it("says the biggest extra table first", () => {
+    expect(extraTable([table("in-1", { seats: 4 }), table("in-2", { seats: 10 })], 2)?.id).toBe("in-2");
+  });
+
+  it("is null when every table is needed", () => {
+    expect(extraTable([table("in-1", { seats: 4 }), table("in-2", { seats: 4 })], 6)).toBeNull();
+    expect(extraTable([table("in-1", { seats: 10 }), table("in-2", { seats: 10 })], 12)).toBeNull();
+    expect(extraTable([table("in-1", { seats: 4 })], 1)).toBeNull();
+  });
+});
+
+describe("tableChoiceProblem", () => {
+  it("refuses a 10-seat table for 2 guests", () => {
+    expect(tableChoiceProblem([table("in-5", { seats: 10 })], 2)).toBe("Inside 5 is for 5 to 10 guests. For 2 guests, please choose a smaller table.");
+  });
+
+  it("refuses a table more than needed", () => {
+    expect(tableChoiceProblem([table("in-1", { seats: 4 }), table("in-2", { seats: 4 })], 3)).toBe("For 3 guests, Inside 1 is not needed. Please take it off.");
+  });
+
+  it("still asks for more seats when there are too few", () => {
+    expect(tableChoiceProblem([table("in-1", { seats: 4 })], 6)).toBe("Inside 1 seats up to 4. For 6 guests, please add a table or choose a bigger one.");
+  });
+
+  it("is fine for a group that fits", () => {
+    expect(tableChoiceProblem([table("in-5", { seats: 10 })], 5)).toBeNull();
+    expect(tableChoiceProblem([table("in-1", { seats: 4 })], 2)).toBeNull();
+    expect(tableChoiceProblem([table("in-1", { seats: 4 }), table("in-2", { seats: 6 })], 8)).toBeNull();
+    expect(tableChoiceProblem([table("out-1", { seats: null })], 1)).toBeNull();
   });
 });

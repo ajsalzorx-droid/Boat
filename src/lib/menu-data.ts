@@ -126,7 +126,7 @@ export function offerBanners(offers: Offer[]): OfferBanner[] {
 // saves or deletes one (refreshSite(FISH_TAG) in src/app/admin/actions.ts): then the next visit
 // reads the database again, and open pages are told to reload it.
 export const FISH_TAG = 'fish'
-export type FishItem = { id: string; name: string; price: number; image_url: string }
+export type FishItem = { id: string; name: string; price: number; cleaning_charge?: number | null; image_url: string }
 export const getFishList = safeCache(
   async (): Promise<FishItem[]> => {
     const db = await getDb()
@@ -139,18 +139,19 @@ export const getFishList = safeCache(
   'fish list'
 )
 
-// Cooking styles on the Your Fish page (Admin -> Fresh Catch -> Cooking Styles), in the order they were added.
+// Cooking styles on the Your Fish page (Admin -> Fresh Catch -> Cooking Styles), newest added first
+// (as in the admin list), so a new style is among the first cards, before "Show More".
 // Cached until a style is saved or deleted (refreshSite(STYLES_TAG)).
 export const STYLES_TAG = 'cooking-styles'
 export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null; cuisine?: string; ingredients?: string }
 export const getCookingStyles = safeCache(
   async (): Promise<CookingStyleItem[]> => {
     const db = await getDb()
-    const docs = await db.collection('cooking_styles').find({}).sort({ created_at: 1, _id: 1 }).toArray()
+    const docs = await db.collection('cooking_styles').find({}).sort({ created_at: -1, _id: 1 }).toArray()
     return docs.map((d) => toPlain(d) as unknown as CookingStyleItem)
   },
   () => [],
-  ['cooking-styles', 'v2'], // v2: a copy cached before the styles were added is not used
+  ['cooking-styles', 'v3'], // v3: newest first (a copy cached oldest first is not used)
   { tags: [STYLES_TAG] },
   'cooking styles'
 )

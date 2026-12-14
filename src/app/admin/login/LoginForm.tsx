@@ -7,9 +7,10 @@ import { Lock, User, ArrowRight } from "lucide-react";
 import { cdn } from "@/lib/cdn";
 import type { Role } from "@/lib/session";
 
-// The staff sign-in form, on three pages: /admin/login (every account), /kitchen/login (kitchen
-// logins only) and /reception/login (reception logins only). only: the one role that page accepts.
-export default function LoginForm({ portal, only }: { portal: string; only?: "kitchen" | "reception" }) {
+// The staff sign-in form, on four pages: /admin/login (every account), /kitchen/login (kitchen
+// logins only), /reception/login (reception logins only) and /weight-taker/login (weight taker
+// logins only). only: the one role that page accepts.
+export default function LoginForm({ portal, only }: { portal: string; only?: "kitchen" | "reception" | "weigher" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,19 +30,21 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
     } else {
       // Only follow same-site paths so ?next= can't redirect off the site
       const next = new URLSearchParams(window.location.search).get("next");
-      // Follow ?next= only inside this account's own area (admin: /admin, /kitchen, /reception; SEO: /seo; kitchen: /kitchen; reception: /reception)
+      // Follow ?next= only inside this account's own area (admin: /admin, /kitchen, /reception,
+      // /weight-taker; SEO: /seo; kitchen: /kitchen; reception: /reception; weight taker: /weight-taker)
       const areas: Record<Role, RegExp> = {
         seo: /^\/seo(\/|$)/,
         kitchen: /^\/kitchen(\/|$)/,
         reception: /^\/reception(\/|$)/,
-        admin: /^\/(admin|kitchen|reception)(\/|$)/,
+        weigher: /^\/weight-taker(\/|$)/,
+        admin: /^\/(admin|kitchen|reception|weight-taker)(\/|$)/,
       };
       const target = next && /^\/(?![/\\])/.test(next) && !/\/login(\/|$)/.test(next) && areas[res.role].test(next) ? next : res.home;
       router.push(target);
     }
   };
 
-  const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : null;
+  const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : only === "weigher" ? "weight taker" : null;
 
   return (
     <div className="min-h-screen bg-navy text-white flex flex-col items-center justify-center p-4">
@@ -83,7 +86,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
-                  placeholder={who ? `e.g. ${who}` : "Email or username"}
+                  placeholder={who ? `e.g. ${only === "weigher" ? "weigher" : who}` : "Email or username"}
                   required
                 />
               </div>

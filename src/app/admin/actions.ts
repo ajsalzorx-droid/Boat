@@ -1,6 +1,6 @@
 'use server'
 
-import type { Db, Document, Filter, WithId } from 'mongodb'
+import type { Collection, Db, Document, Filter, WithId } from 'mongodb'
 import { v2 as cloudinary } from 'cloudinary'
 import { refreshSite } from '@/lib/site-refresh'
 import { AuthError, verifyAdmin, verifyStaff } from '@/lib/auth'
@@ -24,7 +24,21 @@ import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type 
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
-import { CATCH_STYLES, isCatchStyle, STYLE_INGREDIENTS_MAX, type FreshCatchInfo } from '@/lib/fresh-catch'
+import {
+  CATCH_STYLES,
+  isCatchStyle,
+  isWeighedKg,
+  kgLabel,
+  needsWeighing,
+  perKgOf,
+  roundKg,
+  STYLE_INGREDIENTS_MAX,
+  weighCatch,
+  WEIGH_MAX_KG,
+  WEIGH_MIN_KG,
+  type CatchCleaning,
+  type FreshCatchInfo,
+} from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
 import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
@@ -244,8 +258,9 @@ export async function moveMenuCategory(id: string, direction: 'up' | 'down') {
 
 // ---------- Fish (Admin -> Fish): the fish on the fresh catch order form (/fresh-catch) ----------
 
-export type FishInput = { name: string; price: number; image_url: string }
-export type FishRow = Plain<{ name: string; price: number; image_url: string; updated_at: string }>
+// price: per kg; cleaning_charge: flat, added when the customer chooses "Unclean" (null = none)
+export type FishInput = { name: string; price: number; cleaning_charge: number | null; image_url: string }
+export type FishRow = Plain<{ name: string; price: number; cleaning_charge?: number | null; image_url: string; updated_at: string }>
 
 export async function listFish() {
   return withAdmin(async (db) => {
@@ -257,9 +272,14 @@ export async function listFish() {
 
 export async function saveFish(id: string | null, input: FishInput) {
   return withAdmin(async (db) => {
+    // Cleaning charge: empty = none; otherwise AED 0 to 10,000
+    const raw = input?.cleaning_charge
+    const cleaning = raw === null || raw === undefined || (raw as unknown) === '' ? null : Number(raw)
+    if (cleaning !== null && (!Number.isFinite(cleaning) || cleaning < 0 || cleaning > 10000)) fail('Cleaning charge must be a number from 0 to 10,000, or empty.')
     const row = {
       name: text(input?.name, 'Fish name', 120, true),
       price: price(input?.price),
+      cleaning_charge: cleaning === null ? null : Math.round(cleaning * 100) / 100,
       image_url: imageUrl(input?.image_url),
       updated_at: new Date(),
     }
@@ -287,7 +307,7 @@ export type CookingStyleRow = Plain<{ name: string; description?: string; image_
 export async function listCookingStyles(search = '') {
   return withAdmin(async (db) => {
     const styles = db.collection('cooking_styles')
-    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description', 'cuisine', 'ingredients'])).sort({ created_at: -1, _id: 1 }).toArray() // newest added first (the Your Fish page keeps oldest first)
+    const docs = await styles.find(await smartSearch(styles, search, ['name', 'description', 'cuisine', 'ingredients'])).sort({ created_at: -1, _id: 1 }).toArray() // newest added first (the Your Fish page too)
     return docs.map((d) => toPlain(d) as unknown as CookingStyleRow)
   })
 }
@@ -310,7 +330,7 @@ export async function saveCookingStyle(id: string | null, input: CookingStyleInp
     }
     const styles = db.collection<IdDoc>('cooking_styles')
     if (id) found(await styles.updateOne({ _id: String(id) }, { $set: row }))
-    else await styles.insertOne({ _id: newId(), ...row, created_at: new Date() }) // new ones go last
+    else await styles.insertOne({ _id: newId(), ...row, created_at: new Date() }) // new ones go first
     refreshSite(STYLES_TAG)
   })
 }
@@ -1427,6 +1447,13 @@ async function sendCancellation(
   return sent.ok ? { whatsapp: 'sent' } : { whatsapp: 'failed', error: sent.error }
 }
 
+// A fresh catch order with fish is confirmed by the weight taker once the fish is weighed
+// (weighAndConfirm): until then Confirm on the admin and reception pages is refused
+async function refuseUnweighed(col: Collection<IdDoc>, id: string) {
+  const doc = await col.findOne({ _id: id }, { projection: { fresh_catch: 1 } })
+  if (doc && needsWeighing(doc.fresh_catch as FreshCatchInfo | null)) fail('Fresh catch orders are confirmed by the weight taker after weighing the fish.')
+}
+
 // cookingMinutes: when confirming a booking with pre-ordered dishes, how long they take to cook
 // (the kitchen starts them that long before the guests come; the WhatsApp confirmation says it)
 // customerNote: a short note for the customer, typed when confirming: in the WhatsApp confirmation and My Orders
@@ -1439,6 +1466,7 @@ export async function setBookingStatus(id: string, status: BookingStatus, cookin
     const note = status === 'confirmed' ? customerNoteText(customerNote) : undefined
     // Cancelling: customerNote is the reason (optional), told to the customer on WhatsApp
     const reason = status === 'cancelled' ? cancelReasonText(customerNote) : undefined
+    if (status === 'confirmed') await refuseUnweighed(bookings, String(id))
     const before = await bookings.findOneAndUpdate(
       { _id: String(id) },
       { $set: { status, updated_at: new Date(), ...(cooking && { cooking_minutes: cookingMinutes }), ...(note !== undefined && { customer_note: note }), ...(reason !== undefined && { cancel_reason: reason }) } }
@@ -1641,6 +1669,7 @@ export async function setDeliveryStatus(id: string, status: DeliveryStatus, cook
       set.customer_note = customerNoteText(customerNote)
       set.ready_at = cookingMinutes ? new Date(now.getTime() + cookingMinutes * 60_000) : null
     }
+    if (status === 'confirmed') await refuseUnweighed(deliveries, String(id))
     const before = await deliveries.findOneAndUpdate({ _id: String(id) }, { $set: set })
     if (!before) fail('This item no longer exists. Please refresh.')
     const row = {
@@ -1739,6 +1768,217 @@ export async function resendDeliveryConfirmation(id: string) {
     if (d.status !== 'confirmed') fail('Only confirmed deliveries get the WhatsApp confirmation.')
     if (d.whatsapp_sent_at) fail('The confirmation was already sent on WhatsApp.')
     return sendDeliveryWhatsapp(db, d)
+  })
+}
+
+// ---------- Weight taker (/weight-taker): weighs fresh catch orders, then confirms them ----------
+// A fresh catch order with fish (a table booking or a take away from /fresh-catch) waits here as
+// "new" until a weight taker types each fish's actual weight. Then, in one step: the prices are
+// worked out again from the price per kg saved with the order (never from the browser), the order
+// is confirmed, it goes to the kitchen screen, and the customer gets the WhatsApp confirmation with
+// the final weights and total. Admin and reception can't confirm these orders before (see
+// setBookingStatus / setDeliveryStatus). Weight takers see only what weighing needs: no phone
+// numbers, no addresses, no other dishes.
+
+const WEIGH_ROLES: Role[] = ['weigher', 'admin']
+const WEIGHED_SHOWN = 20 // the "Weighed" list: the latest ones, last 24 hours
+const WEIGH_LIST_MAX = 100 // orders waiting, per kind
+
+async function withWeigher<T>(fn: (db: Db, user: { email: string; role: Role }) => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    const { db, user } = await verifyStaff(WEIGH_ROLES)
+    return { ok: true, data: await fn(db, user) }
+  } catch (e) {
+    if (e instanceof AuthError) return { ok: false, error: e.message, status: e.status }
+    console.error('Weight taker action failed:', e)
+    return { ok: false, error: e instanceof Error ? e.message : 'Something went wrong.' }
+  }
+}
+
+export type WeighKind = 'booking' | 'delivery'
+export type WeighFish = {
+  name: string
+  kg: number // weighed: the weight on the scale; waiting: the weight ordered
+  ordered_kg: number
+  per_kg: number
+  cleaning: CatchCleaning
+  cleaning_charge: number | null
+  style: string
+  discount: number | null
+  price: number
+} & DishChoices
+export type WeighOrder = {
+  kind: WeighKind
+  id: string
+  name: string // the customer's name, to find the order (no phone)
+  table: string | null // a table booking: "Inside Table No. 6" or "Any table"
+  guests: number | null
+  date: string | null // a table booking's visit: "Fri, 20 Nov 2026"
+  time: string | null // "5:00 PM"
+  due: string // when it is needed: the visit (table) or when it was ordered (take away)
+  created_at: string
+  cooking: string | null // the cooking style it was ordered from
+  charge: number | null // its processing charge, once per order
+  note: string | null // the customer's note
+  fish: WeighFish[]
+  total: number // the fish with the processing charge
+  status: BookingStatus
+  weighed_at: string | null
+  weighed_by: string | null
+  whatsapp_sent_at: string | null
+  whatsapp_error: string | null
+}
+
+const WEIGH_PROJECTION = {
+  name: 1, date: 1, time: 1, table: 1, guests: 1, fresh_catch: 1, status: 1, created_at: 1, whatsapp_sent_at: 1, whatsapp_error: 1,
+}
+
+function weighRow(kind: WeighKind, doc: WithId<Document>): WeighOrder {
+  const fc = doc.fresh_catch as FreshCatchInfo
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
+  const created = iso(doc.created_at) ?? new Date(0).toISOString()
+  const date = typeof doc.date === 'string' ? doc.date : null
+  const time = typeof doc.time === 'string' ? doc.time : null
+  const isTable = kind === 'booking' && date && time
+  const visit = isTable ? visitDate(date, time) : null
+  return {
+    kind,
+    id: String(doc._id),
+    name: String(doc.name ?? ''),
+    table: kind === 'booking' ? (doc.table && doc.table !== ANY_TABLE ? tableLabel(String(doc.table)) : 'Any table') : null,
+    guests: kind === 'booking' && typeof doc.guests === 'number' ? doc.guests : null,
+    date: visit ? formatDate(visit) : null,
+    time: isTable ? formatTime(time) : null,
+    due: visit ? new Date(`${visit}T${time}:00+04:00`).toISOString() : created,
+    created_at: created,
+    cooking: fc.cooking ?? null,
+    charge: fc.charge ?? null,
+    note: fc.note ?? null,
+    fish: (fc.fish ?? []).map((f) => ({
+      name: f.name,
+      kg: f.kg,
+      ordered_kg: f.ordered_kg ?? f.kg,
+      per_kg: perKgOf(f),
+      cleaning: f.cleaning,
+      cleaning_charge: f.cleaning_charge ?? null,
+      style: f.style,
+      discount: f.discount ?? null,
+      price: f.price,
+      ...savedChoices(f),
+    })),
+    total: fc.price,
+    status: doc.status as BookingStatus,
+    weighed_at: iso(fc.weighed_at),
+    weighed_by: fc.weighed_by ?? null,
+    whatsapp_sent_at: iso(doc.whatsapp_sent_at),
+    whatsapp_error: typeof doc.whatsapp_error === 'string' ? doc.whatsapp_error : null,
+  }
+}
+
+// The weight taker screen: fresh catch orders waiting to be weighed (soonest needed first), and the
+// ones weighed in the last 24 hours (newest first)
+export async function weighOrders() {
+  return withWeigher(async (db, user) => {
+    const waiting = { status: 'new', 'fresh_catch.fish.0': { $exists: true }, 'fresh_catch.weighed_at': null }
+    const since = new Date(Date.now() - 24 * 3_600_000)
+    const weighedQuery = { 'fresh_catch.weighed_at': { $gte: since } }
+    const bookings = db.collection('bookings')
+    const deliveries = db.collection('deliveries')
+    const opts = { projection: WEIGH_PROJECTION }
+    const [wb, wd, db1, dd] = await Promise.all([
+      bookings.find(waiting, opts).sort({ date: 1, time: 1 }).limit(WEIGH_LIST_MAX).toArray(),
+      deliveries.find(waiting, opts).sort({ created_at: 1 }).limit(WEIGH_LIST_MAX).toArray(),
+      bookings.find(weighedQuery, opts).sort({ 'fresh_catch.weighed_at': -1 }).limit(WEIGHED_SHOWN).toArray(),
+      deliveries.find(weighedQuery, opts).sort({ 'fresh_catch.weighed_at': -1 }).limit(WEIGHED_SHOWN).toArray(),
+    ])
+    const rows = (kind: WeighKind, docs: WithId<Document>[]) => docs.map((d) => weighRow(kind, d))
+    return {
+      waiting: [...rows('booking', wb), ...rows('delivery', wd)].sort((a, b) => a.due.localeCompare(b.due)),
+      weighed: [...rows('booking', db1), ...rows('delivery', dd)]
+        .sort((a, b) => (b.weighed_at ?? '').localeCompare(a.weighed_at ?? ''))
+        .slice(0, WEIGHED_SHOWN),
+      role: user.role,
+      whatsappApi: { booking: whatsappApiReady(), delivery: deliveryWhatsappReady() },
+    }
+  })
+}
+
+// "Confirm & send to kitchen": weights = each fish's actual weight in kg, in the order's fish order
+export async function weighAndConfirm(kind: WeighKind, id: string, weights: number[]) {
+  return withWeigher<BookingStatusResult & { total: number }>(async (db, user) => {
+    if (kind !== 'booking' && kind !== 'delivery') fail('Invalid order.')
+    const col = db.collection<IdDoc>(kind === 'booking' ? 'bookings' : 'deliveries')
+    const doc = await col.findOne({ _id: String(id) })
+    if (!doc) fail('This order no longer exists. Please refresh.')
+    if (doc.status !== 'new') fail(doc.status === 'cancelled' ? 'This order was cancelled.' : 'This order is already confirmed.')
+    const fc = doc.fresh_catch as FreshCatchInfo | null | undefined
+    const fish = fc?.fish ?? []
+    if (!fc || !fish.length) fail('This order has no fish to weigh.')
+    if (fc.weighed_at) fail('This order was already weighed.')
+    if (!Array.isArray(weights) || weights.length !== fish.length) fail('Please enter the weight of every fish.')
+    const kgs = fish.map((f, i) => {
+      const n = typeof weights[i] === 'number' ? weights[i] : Number.NaN
+      if (!isWeighedKg(n)) fail(`Please enter ${f.name}'s weight (${WEIGH_MIN_KG} to ${WEIGH_MAX_KG} kg).`)
+      return roundKg(n)
+    })
+
+    // Each fish priced again for the weight on the scale (src/lib/fresh-catch.ts, weighCatch)
+    const items = (doc.items ?? []) as ({ name: string; quantity: number; price: number } & DishChoices)[]
+    const result = weighCatch(fc, items, typeof doc.items_total === 'number' ? doc.items_total : null, kgs)
+    if (!result) fail("This order's dishes don't match its fish. Please ask the admin.")
+    const { fish: weighed, total, changed } = result
+
+    // The customer is told when a weight differs from what they chose (in the WhatsApp message and My Orders)
+    let note: string | null = changed.length
+      ? `Your fish was weighed: ${changed.map((f) => `${f.name} ${kgLabel(f.kg)} (you chose ${kgLabel(f.ordered_kg ?? f.kg)})`).join(', ')}. Prices are for the actual weight.`
+      : null
+    if (note && note.length > CUSTOMER_NOTE_MAX) note = 'Your fish was weighed: the weights and prices below are for the actual weight.'
+
+    const now = new Date()
+    const set: Record<string, unknown> = {
+      status: 'confirmed',
+      updated_at: now,
+      items: result.items,
+      items_total: result.itemsTotal,
+      fresh_catch: { ...fc, fish: weighed, price: total, weighed_at: now, weighed_by: user.email },
+      customer_note: note,
+      ...(kind === 'delivery' && { cooking_minutes: null, ready_at: null }),
+    }
+    // Only while it is still new and not weighed: two weight takers (or a double tap) can't confirm it twice
+    const updated = await col.findOneAndUpdate({ _id: String(id), status: 'new', 'fresh_catch.weighed_at': null }, { $set: set }, { returnDocument: 'after' })
+    if (!updated) fail('Someone else just changed this order. Please refresh.')
+
+    // The same as Confirm on the admin pages: to the kitchen screen, then the WhatsApp confirmation
+    let sent: BookingStatusResult
+    if (kind === 'booking') {
+      const row = toPlain(updated) as unknown as BookingRow
+      if (row.items?.length) {
+        await sendPreorderToKitchen(db, row)
+        await queueInKitchen(db, `booking-${row.id}`)
+      }
+      sent = await sendBookingConfirmation(db, row)
+    } else {
+      const row = toPlain(updated) as unknown as DeliveryRow
+      await sendDeliveryToKitchen(db, row)
+      await queueInKitchen(db, `delivery-${row.id}`)
+      sent = await sendDeliveryWhatsapp(db, row)
+    }
+    return { ...sent, total }
+  })
+}
+
+// "Send WhatsApp again" on a weighed order whose confirmation didn't go (the weight taker screen)
+export async function resendWeighedConfirmation(kind: WeighKind, id: string) {
+  return withWeigher<BookingStatusResult>(async (db) => {
+    if (kind !== 'booking' && kind !== 'delivery') fail('Invalid order.')
+    const doc = await db.collection<IdDoc>(kind === 'booking' ? 'bookings' : 'deliveries').findOne({ _id: String(id) })
+    if (!doc) fail('This order no longer exists. Please refresh.')
+    if (!(doc.fresh_catch as FreshCatchInfo | null)?.weighed_at) fail('Only weighed orders can be sent from here.')
+    if (doc.status !== 'confirmed') fail('Only confirmed orders get the WhatsApp confirmation.')
+    if (doc.whatsapp_sent_at) fail('The confirmation was already sent on WhatsApp.')
+    return kind === 'booking'
+      ? sendBookingConfirmation(db, toPlain(doc) as unknown as BookingRow)
+      : sendDeliveryWhatsapp(db, toPlain(doc) as unknown as DeliveryRow)
   })
 }
 
@@ -2240,14 +2480,16 @@ export async function newOrderCounts() {
 }
 
 // ---------- Staff logins (Admin -> Staff Logins) ----------
-// The username (or email) and password the kitchen tablet and the reception desk sign in with at
-// /admin/login: a kitchen login then sees only the kitchen screen, a reception login only the
-// reception desk (/reception). Only these accounts are listed or changed here: admin and SEO never.
+// The username (or email) and password the kitchen tablet, the reception desk and the weight
+// takers sign in with: a kitchen login then sees only the kitchen screen, a reception login only
+// the reception desk (/reception), a weight taker only the weight taker screen (/weight-taker).
+// Only these accounts are listed or changed here: admin and SEO never.
 // Passwords are stored as scrypt hashes (src/lib/session.ts); a new password, or removing the
 // account, signs it out everywhere at once. The username is kept in the accounts' "email" field.
 
-export type StaffRole = 'kitchen' | 'reception'
-const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception']
+export type StaffRole = 'kitchen' | 'reception' | 'weigher'
+const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception', 'weigher']
+const STAFF_LABEL: Record<StaffRole, string> = { kitchen: 'kitchen', reception: 'reception', weigher: 'weight taker' }
 export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
 const STAFF_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/ // no spaces, one @, a dot in the domain
 const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet
@@ -2264,11 +2506,11 @@ export async function listStaffAccounts() {
   })
 }
 
-// A new kitchen or reception login, or a new password for an existing one
+// A new kitchen, reception or weight taker login, or a new password for an existing one
 export async function saveStaffAccount(roleTyped: string, usernameTyped: string, password: string) {
   return withAdmin<StaffAccount>(async (db) => {
     const role = roleTyped as StaffRole
-    if (!STAFF_ROLES.includes(role)) fail('Choose Kitchen or Reception.')
+    if (!STAFF_ROLES.includes(role)) fail('Choose Kitchen, Reception or Weight Taker.')
     const email = String(usernameTyped ?? '').trim().toLowerCase()
     const pass = String(password ?? '')
     if (email.length > 200 || !(STAFF_EMAIL_RE.test(email) || STAFF_USERNAME_RE.test(email)))
@@ -2278,7 +2520,7 @@ export async function saveStaffAccount(roleTyped: string, usernameTyped: string,
     const users = db.collection<{ email: string; role: string; password_hash: string; created_at?: Date; updated_at?: Date }>('admin_users')
     const existing = await users.findOne({ email })
     if (existing && existing.role !== role)
-      fail(STAFF_ROLES.includes(existing.role as StaffRole) ? `This username is already a ${existing.role} login.` : 'This username is used by an admin or SEO account. Choose another one.')
+      fail(STAFF_ROLES.includes(existing.role as StaffRole) ? `This username is already a ${STAFF_LABEL[existing.role as StaffRole]} login.` : 'This username is used by an admin or SEO account. Choose another one.')
     const now = new Date()
     await users.updateOne(
       { email, role },
@@ -2290,7 +2532,7 @@ export async function saveStaffAccount(roleTyped: string, usernameTyped: string,
   })
 }
 
-// Edit a kitchen or reception login: a new username, and/or a new password (password "" = keep
+// Edit a kitchen, reception or weight taker login: a new username, and/or a new password (password "" = keep
 // it). The role never changes. Any change signs the login out everywhere, so it signs in again.
 export async function editStaffAccount(currentTyped: string, usernameTyped: string, password: string) {
   return withAdmin<StaffAccount>(async (db) => {

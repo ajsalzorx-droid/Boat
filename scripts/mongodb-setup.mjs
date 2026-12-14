@@ -213,8 +213,8 @@ const SCHEMAS = {
       email: str,
       name: optStr,
       password_hash: str,
-      // admin = products and orders; seo = SEO Studio only; kitchen = the kitchen screen; reception = the reception desk
-      role: { enum: ["admin", "seo", "kitchen", "reception"] },
+      // admin = products and orders; seo = SEO Studio only; kitchen = the kitchen screen; reception = the reception desk; weigher = the weight taker screen
+      role: { enum: ["admin", "seo", "kitchen", "reception", "weigher"] },
       created_at: date,
       last_login_at: optDate,
     },
@@ -278,7 +278,7 @@ const SCHEMAS = {
     properties: {
       _id: { bsonType: "string", pattern: "^[0-9a-f]{64}$" },
       email: str,
-      role: { enum: ["admin", "seo", "kitchen", "reception"] },
+      role: { enum: ["admin", "seo", "kitchen", "reception", "weigher"] },
       created_at: date,
       expires_at: date,
       last_seen_at: date,
@@ -294,8 +294,8 @@ const INDEXES = {
   offers: [{ key: { is_active: 1 } }],
   events: [{ key: { slug: 1 }, unique: true }],
   // (also in scripts/db-indexes.mjs, which adds the newer ones to an existing database)
-  bookings: [{ key: { date: 1, time: 1 } }, { key: { type: 1, status: 1 } }, { key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }],
-  deliveries: [{ key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }],
+  bookings: [{ key: { date: 1, time: 1 } }, { key: { type: 1, status: 1 } }, { key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }, { key: { "fresh_catch.weighed_at": -1 } }],
+  deliveries: [{ key: { status: 1, created_at: -1 } }, { key: { created_at: -1 } }, { key: { "fresh_catch.weighed_at": -1 } }],
   orders: [{ key: { status: 1, timestamp: -1 } }, { key: { timestamp: -1 } }, { key: { source: 1, timestamp: -1 } }],
   kitchen: [{ key: { status: 1, sent_at: 1 } }, { key: { booking_id: 1 } }, { key: { delivery_id: 1 } }, { key: { started_at: -1 } }, { key: { completed_at: -1 } }],
   game_claims: [{ key: { redeem_requested_at: -1 } }, { key: { status: 1, expires_at: 1 } }],

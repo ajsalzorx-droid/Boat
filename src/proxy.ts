@@ -6,11 +6,13 @@ import { readSession, SESSION_COOKIES, type Role } from '@/lib/session'
 function allowedRoles(pathname: string): Role[] | null {
   if (pathname === '/seo' || pathname.startsWith('/seo/')) return ['seo']
   if (pathname.startsWith('/admin/login')) return null
-  // The kitchen and reception have their own sign-in pages
-  if (pathname === '/kitchen/login' || pathname === '/reception/login') return null
+  // The kitchen, reception and weight taker have their own sign-in pages
+  if (pathname === '/kitchen/login' || pathname === '/reception/login' || pathname === '/weight-taker/login') return null
   if (pathname === '/kitchen' || pathname.startsWith('/kitchen/')) return ['kitchen', 'admin']
   // The reception desk: reception logins (and admin, to look at it)
   if (pathname === '/reception' || pathname.startsWith('/reception/')) return ['reception', 'admin']
+  // The weight taker screen: weight taker logins (and admin)
+  if (pathname === '/weight-taker' || pathname.startsWith('/weight-taker/')) return ['weigher', 'admin']
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return ['admin']
   return null
 }
@@ -41,8 +43,14 @@ export async function proxy(request: NextRequest) {
     if (!session) {
       const url = request.nextUrl.clone()
       url.search = ''
-      // The kitchen and the reception desk sign in on their own page; everything else at /admin/login
-      url.pathname = pathname.startsWith('/kitchen') ? '/kitchen/login' : pathname.startsWith('/reception') ? '/reception/login' : '/admin/login'
+      // The kitchen, the reception desk and the weight taker sign in on their own page; everything else at /admin/login
+      url.pathname = pathname.startsWith('/kitchen')
+        ? '/kitchen/login'
+        : pathname.startsWith('/reception')
+          ? '/reception/login'
+          : pathname.startsWith('/weight-taker')
+            ? '/weight-taker/login'
+            : '/admin/login'
       url.searchParams.set('next', pathname)
       return noindex(NextResponse.redirect(url))
     }

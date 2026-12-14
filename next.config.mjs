@@ -31,6 +31,19 @@ const nextConfig = {
       // The printed game QR code (public/images/qr/game-qr.*): the homepage with Catbo Racing open.
       // Not permanent, so where it leads can change later without reprinting the code
       { source: "/game", destination: "/?play=game", permanent: false },
+      // The old printed "Order Fresh Catch" QR code opens plain /fresh-catch: send it to the Fresh
+      // Catch page. The order form still opens from the site's "Book" buttons, which always add
+      // ?cooking= / ?style= (src/components/StyleDetail.tsx) or ?fish=. Not permanent, like /game
+      {
+        source: "/fresh-catch",
+        missing: [
+          { type: "query", key: "fish" },
+          { type: "query", key: "cooking" },
+          { type: "query", key: "style" },
+        ],
+        destination: "/your-fish",
+        permanent: false,
+      },
     ];
   },
   // How long the CDN may show an old page while it fetches the new one. With revalidate = 60
