@@ -4,7 +4,7 @@
 //
 // How to run: npm test
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // game-otp.ts is server code: these stand in for the database, WhatsApp and the chatbot, which the
 // parsing tested here never uses
@@ -14,7 +14,8 @@ vi.mock("@/lib/rate-limit", () => ({ hit: vi.fn() }));
 vi.mock("@/lib/whatsapp-api", () => ({ sendText: vi.fn(), whatsappChatReady: () => true }));
 vi.mock("@/lib/chatbot", () => ({ rememberOwnMessage: vi.fn() }));
 
-const { handleOtpRequest, NO_OTP, noOtpText, parseCodeRequest } = await import("./game-otp");
+const { handleOtpRequest, NO_OTP, noOtpText, noteCodeRequest, parseCodeRequest } = await import("./game-otp");
+const { hit } = await import("@/lib/rate-limit");
 const { isOtpKey, newOtpKey, OTP_KEY_CHARS, otpRequestText } = await import("./game-claims");
 const { sendText } = await import("@/lib/whatsapp-api");
 const { getDb } = await import("@/lib/mongodb");
@@ -82,7 +83,7 @@ describe("parseCodeRequest", () => {
 // A request that gets no OTP is answered with a message that says so first
 describe("the reply when no OTP is sent", () => {
   it("starts by saying no OTP will be sent, for every reason", () => {
-    for (const why of ["typed", "other", "expired"] as const) {
+    for (const why of ["typed", "other", "expired", "used"] as const) {
       expect(noOtpText(why, "971501234567").startsWith(NO_OTP)).toBe(true);
     }
     expect(NO_OTP).toBe("Sorry, we can't send you an OTP for this message.");
@@ -93,6 +94,126 @@ describe("the reply when no OTP is sent", () => {
     expect(noOtpText("typed", "971501234567")).toContain("tap the WhatsApp button there");
     expect(noOtpText("expired", "971501234567")).toContain("This request has expired.");
     expect(noOtpText("other", "971501234567")).toContain("It came from +971501234567, but the request on our website was for another number.");
+    expect(noOtpText("used", "971501234567")).toContain("This request was already used: each request gets one OTP.");
+    expect(noOtpText("used", "971501234567")).toContain("tap the WhatsApp button on our website again");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Each "GET OTP <key>" gets ONE code. A small stand-in for the database (only what game-otp.ts
+// asks of it), so the whole WhatsApp flow runs: the website notes the key, the customer sends it.
+// ─────────────────────────────────────────────────────────────────────────────
+type Doc = Record<string, unknown> & { _id: string };
+function fakeDb() {
+  const tables = new Map<string, Map<string, Doc>>();
+  const fits = (doc: Doc | undefined, filter: Record<string, unknown>) =>
+    !!doc &&
+    Object.entries(filter).every(([k, want]) => {
+      const have = doc[k];
+      if (want === null) return have === null || have === undefined; // as MongoDB: null also matches a missing field
+      if (want && typeof want === "object" && !(want instanceof Date)) {
+        const op = want as { $gt?: Date; $ne?: unknown };
+        if ("$gt" in op) return have instanceof Date && have > op.$gt!;
+        if ("$ne" in op) return op.$ne === null ? have !== null && have !== undefined : have !== op.$ne;
+      }
+      return have === want;
+    });
+  const collection = (name: string) => {
+    if (!tables.has(name)) tables.set(name, new Map());
+    const rows = tables.get(name)!;
+    const find = (filter: Record<string, unknown>) => [...rows.values()].find((d) => fits(d, filter)) ?? null;
+    return {
+      rows,
+      createIndex: async () => "ok",
+      findOne: async (filter: Record<string, unknown>) => find(filter),
+      replaceOne: async (filter: { _id: string }, doc: Record<string, unknown>) => void rows.set(filter._id, { ...doc, _id: filter._id }),
+      deleteOne: async (filter: { _id: string }) => void rows.delete(filter._id),
+      findOneAndUpdate: async (filter: Record<string, unknown>, update: { $set: Record<string, unknown> }) => {
+        const doc = find(filter);
+        if (doc) Object.assign(doc, update.$set);
+        return doc;
+      },
+      updateOne: async (filter: Record<string, unknown> & { _id: string }, update: { $set: Record<string, unknown> }, opts?: { upsert?: boolean }) => {
+        const doc = find(filter);
+        if (doc) return void Object.assign(doc, update.$set);
+        if (!opts?.upsert) return;
+        if (rows.has(filter._id)) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 }); // as MongoDB
+        rows.set(filter._id, { _id: filter._id, ...update.$set });
+      },
+    };
+  };
+  const cols = new Map<string, ReturnType<typeof collection>>();
+  const db = { collection: (name: string) => cols.get(name) ?? (cols.set(name, collection(name)), cols.get(name)!) };
+  return db;
+}
+
+describe("each GET OTP request gets one OTP", () => {
+  const PHONE = "971501234567";
+  const KEY = "4EKT9K";
+  const send = (text: string, from = PHONE) =>
+    handleOtpRequest({ eventType: "message", id: `msg-${Math.random()}`, text, waId: from, timestamp: String(Math.floor(Date.now() / 1000)) });
+  const replies = () => vi.mocked(sendText).mock.calls.map(([, text]) => text);
+  let db: ReturnType<typeof fakeDb>;
+
+  beforeEach(() => {
+    db = fakeDb();
+    vi.mocked(getDb).mockResolvedValue(db as unknown as Awaited<ReturnType<typeof getDb>>);
+    vi.mocked(hit).mockResolvedValue(false);
+    vi.mocked(sendText).mockReset().mockResolvedValue({ ok: true } as Awaited<ReturnType<typeof sendText>>);
+    vi.mocked(rememberOwnMessage).mockResolvedValue(undefined as Awaited<ReturnType<typeof rememberOwnMessage>>);
+  });
+
+  it("the first message gets a 6-digit OTP; the same message again gets none", async () => {
+    await noteCodeRequest(PHONE, KEY); // the website's WhatsApp button
+    await send(`GET OTP ${KEY}`);
+    await send(`GET OTP ${KEY}`);
+    await send(`get otp ${KEY.toLowerCase()}`);
+    const [first, second, third] = replies();
+    expect(first).toMatch(/^\d{6}$/);
+    expect(second).toBe(noOtpText("used", PHONE));
+    expect(third).toBe(noOtpText("used", PHONE));
+  });
+
+  it("the website noting a used key again (Open WhatsApp again) does not make it work again", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    await send(`GET OTP ${KEY}`);
+    await noteCodeRequest(PHONE, KEY); // no error, and the key stays used
+    await send(`GET OTP ${KEY}`);
+    expect(replies()[1]).toBe(noOtpText("used", PHONE));
+  });
+
+  it("a new key from the website gets a new OTP", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    await send(`GET OTP ${KEY}`);
+    await noteCodeRequest(PHONE, "7HQ3MZ"); // a code arrived, so the page made a new key
+    await send("GET OTP 7HQ3MZ");
+    const [first, second] = replies();
+    expect(first).toMatch(/^\d{6}$/);
+    expect(second).toMatch(/^\d{6}$/);
+  });
+
+  it("over the limit, the key is not used up: the same message works after the wait", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    vi.mocked(hit).mockImplementation(async (key: string) => key.startsWith("otp-number:")); // too many codes just now
+    await send(`GET OTP ${KEY}`);
+    expect(replies()[0]).toContain("kindly wait a few minutes");
+    vi.mocked(hit).mockResolvedValue(false); // the wait is over
+    await send(`GET OTP ${KEY}`);
+    expect(replies()[1]).toMatch(/^\d{6}$/);
+  });
+
+  it("when the OTP could not be sent on WhatsApp, the key works again", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    vi.mocked(sendText).mockResolvedValueOnce({ ok: false, error: "WhatsApp down" } as Awaited<ReturnType<typeof sendText>>);
+    await send(`GET OTP ${KEY}`);
+    await send(`GET OTP ${KEY}`);
+    expect(replies()[1]).toMatch(/^\d{6}$/);
+  });
+
+  it("another number sending the key gets no OTP and is told why", async () => {
+    await noteCodeRequest(PHONE, KEY);
+    await send(`GET OTP ${KEY}`, "971559876543");
+    expect(replies()[0]).toBe(noOtpText("other", "971559876543"));
   });
 });
 
