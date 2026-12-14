@@ -239,10 +239,12 @@ export default function WeightTakerPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-6 items-start">
+      {/* Each card takes three rows of this grid (subgrid): header, fish, total. So the cards side by
+          side are the same height, and their fish lists and totals start on the same line */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-x-6">
         <AnimatePresence mode="popLayout">
           {!loaded ? (
-            <SkeletonCards key="loading" count={2} className="contents" label="Loading orders" />
+            <SkeletonCards key="loading" count={2} className="contents *:mb-6" label="Loading orders" />
           ) : shown.length === 0 ? (
             <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="col-span-full h-[50vh] flex flex-col items-center justify-center text-gray-400">
               <Scale size={64} className="mb-6 opacity-10" />
@@ -256,7 +258,7 @@ export default function WeightTakerPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-                className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden flex flex-col"
+                className="mb-6 row-span-3 grid grid-rows-subgrid gap-0 bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden"
               >
                 <OrderHead o={o} />
                 {tab === "waiting" ? (
@@ -417,7 +419,7 @@ function WeighForm({
         })}
       </ul>
 
-      <div className="mt-auto p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-1.5 text-sm">
+      <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-1.5 text-sm">
         {o.charge ? (
           <p className="flex justify-between text-gray-600">
             <span>{o.cooking ? `${o.cooking} processing charge` : "Processing charge"}</span>
@@ -469,7 +471,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
           </li>
         ))}
       </ul>
-      <div className="mt-auto p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-2 text-sm">
+      <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-2 text-sm">
         <p className="flex justify-between font-bold text-navy">
           <span>Total{o.charge ? ` (with ${aed(o.charge)} processing)` : ""}</span>
           <span className="tabular-nums">{aed(o.total)}</span>

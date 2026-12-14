@@ -45,6 +45,10 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
   };
 
   const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : only === "weigher" ? "weight taker" : null;
+  // The admin sign-in (/admin/login) is never filled in from the browser's saved usernames and
+  // passwords, or by password manager extensions: the username and password are typed each time.
+  // The kitchen, reception and weight taker pages keep the browser's fill-in.
+  const noFill = !only;
 
   return (
     <div className="min-h-screen bg-navy text-white flex flex-col items-center justify-center p-4">
@@ -60,7 +64,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
           <p className="text-ocean text-[10px] tracking-[4px] uppercase font-bold">{portal}</p>
         </div>
 
-        <form onSubmit={handleLogin} className="bg-white/10 backdrop-blur-xl border border-white/20 rounded-2xl p-8 shadow-2xl">
+        <form onSubmit={handleLogin} autoComplete={noFill ? "off" : undefined} className="bg-white/10 backdrop-blur-xl border border-white/20 rounded-2xl p-8 shadow-2xl">
           <h2 className="text-xl font-semibold mb-1">Sign In</h2>
           <p className="text-sm text-white/50 mb-6">
             {who ? `Use the ${who} username and password from the admin.` : "Use your email or username."}
@@ -82,7 +86,10 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   type="text"
                   autoCapitalize="none"
                   spellCheck={false}
-                  autoComplete="username"
+                  autoComplete={noFill ? "off" : "username"}
+                  data-1p-ignore={noFill || undefined}
+                  data-lpignore={noFill ? "true" : undefined}
+                  data-bwignore={noFill || undefined}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
@@ -101,7 +108,11 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                 <input
                   id="login-pass"
                   type="password"
-                  autoComplete="current-password"
+                  // "new-password": browsers don't fill a saved password in here (they would ignore "off")
+                  autoComplete={noFill ? "new-password" : "current-password"}
+                  data-1p-ignore={noFill || undefined}
+                  data-lpignore={noFill ? "true" : undefined}
+                  data-bwignore={noFill || undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"

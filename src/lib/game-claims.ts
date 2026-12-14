@@ -22,6 +22,19 @@ export const CLAIM_CHANCES: number = 5 // races a day per phone number
 export const chancesText = (n = CLAIM_CHANCES) => (n === 1 ? '1 race a day' : `${n} races a day`)
 // What the customer sends to our WhatsApp to get a code (src/lib/game-otp.ts answers it)
 export const OTP_REQUEST_TEXT = 'GET OTP'
+// ...always with a one-time key the website makes and notes first ("GET OTP K7P2QX"): only a
+// message with a key the website noted for that same number gets a code, so "GET OTP" typed by
+// hand gets none. Letters and digits that can't be mixed up (no 0/O, 1/I/L).
+export const OTP_KEY_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
+export const OTP_KEY_LENGTH = 6
+const KEY_RE = new RegExp(`^[${OTP_KEY_CHARS}]{${OTP_KEY_LENGTH}}$`)
+export const isOtpKey = (v: unknown): v is string => typeof v === 'string' && KEY_RE.test(v)
+export function newOtpKey() {
+  const n = crypto.getRandomValues(new Uint32Array(OTP_KEY_LENGTH))
+  return Array.from(n, (x) => OTP_KEY_CHARS[x % OTP_KEY_CHARS.length]).join('')
+}
+// The message the website's WhatsApp buttons open with
+export const otpRequestText = (key: string) => `${OTP_REQUEST_TEXT} ${key}`
 export const CLAIM_VALID_HOURS = 24 // a claim must be used at the till within this many hours of registering
 // Away from the game this long (the game closed, another page or app, the screen off), a claim's
 // races end for the day: its best score so far stays as the discount. Free play has no such rule

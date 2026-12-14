@@ -2,6 +2,7 @@
 
 import { checkOtp, issueOtp, noteCodeRequest, OTP_DIGITS, otpTimeLeft } from '@/lib/game-otp'
 import { whatsappDigits } from '@/lib/bookings'
+import { isOtpKey } from '@/lib/game-claims'
 import { rememberPhone, verifiedPhone } from '@/lib/phone-verify'
 import { clientIp, hit } from '@/lib/rate-limit'
 
@@ -28,18 +29,19 @@ export async function isPhoneVerified(phoneTyped: string): Promise<boolean> {
 const REQUESTS_PER_IP = 30 // numbers asked for per visitor per window (the game tablet serves many)
 const REQUESTS_SITE = 1000
 
-// The WhatsApp button (game, booking, delivery): only now will "GET OTP" from this number get a code
-// (src/lib/game-otp.ts). Asks nothing of WhatsApp itself, so it can't be used to message anyone.
-export async function requestPhoneCode(phoneTyped: string): Promise<{ ok: boolean }> {
+// The WhatsApp button (game, booking, delivery): notes the page's one-time key for this number, so
+// only "GET OTP <key>" sent from this number gets a code (src/lib/game-otp.ts); "GET OTP" typed by
+// hand gets none. Asks nothing of WhatsApp itself, so it can't be used to message anyone.
+export async function requestPhoneCode(phoneTyped: string, key: string): Promise<{ ok: boolean }> {
   const phone = whatsappDigits(String(phoneTyped ?? '').trim())
-  if (phone.length < 7 || phone.length > 15) return { ok: false }
+  if (phone.length < 7 || phone.length > 15 || !isOtpKey(key)) return { ok: false }
   try {
     const [overIp, overSite] = await Promise.all([
       hit(`otp-request-ip:${await clientIp()}`, REQUESTS_PER_IP, WINDOW_MS),
       hit('otp-request-site', REQUESTS_SITE, WINDOW_MS),
     ])
     if (overIp || overSite) return { ok: false }
-    await noteCodeRequest(phone)
+    await noteCodeRequest(phone, key)
     return { ok: true }
   } catch (e) {
     console.error('requestPhoneCode failed:', e)
