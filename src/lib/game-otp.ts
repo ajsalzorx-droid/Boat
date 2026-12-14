@@ -53,9 +53,12 @@ export async function otpCodes(): Promise<Collection<OtpDoc>> {
 // (requestPhoneCode, src/lib/phone-actions.ts) and opened WhatsApp with "GET OTP <key>" typed. Only
 // that message, from that same number, gets a code: "GET OTP" typed by hand gets none, even from a
 // number that asked on the website a moment ago, and so does an old request sent again later.
-// Kept for a while so "send it again" still works; each tap starts the wait again.
+// Each key gets ONE code: sending the same "GET OTP <key>" again gets none (used_at). The website
+// makes a new key once a code arrives (PhoneVerify, the game), so "Get a new code" and the QR code
+// always carry an unused one. An unused key waits OTP_REQUEST_MS; each tap starts the wait again.
 export const OTP_REQUEST_MS = 15 * 60_000
-type RequestDoc = { _id: string; phone: string; key: string; expires_at: Date }
+const USED_KEPT_MS = DAY_MS // a used key is kept a day, so sending it again is told "already used"
+type RequestDoc = { _id: string; phone: string; key: string; expires_at: Date; used_at?: Date | null }
 
 let requestIndex: Promise<unknown> | null = null
 async function otpRequests(): Promise<Collection<RequestDoc>> {
@@ -68,31 +71,57 @@ async function otpRequests(): Promise<Collection<RequestDoc>> {
 }
 
 export async function noteCodeRequest(phone: string, key: string) {
-  await (await otpRequests()).replaceOne(
-    { _id: `${phone}:${key}` },
-    { phone, key, expires_at: new Date(Date.now() + OTP_REQUEST_MS) },
-    { upsert: true }
-  )
+  try {
+    // Only while the key is unused: noting a used key again (the page's "Open WhatsApp again")
+    // must not make it work a second time
+    await (await otpRequests()).updateOne(
+      { _id: `${phone}:${key}`, used_at: null },
+      { $set: { phone, key, expires_at: new Date(Date.now() + OTP_REQUEST_MS) } },
+      { upsert: true }
+    )
+  } catch (e) {
+    // 11000 (duplicate key): this key was already used, so the filter missed it; it stays used
+    if ((e as { code?: unknown })?.code !== 11000) throw e
+  }
 }
 
-// The request this message's key belongs to: 'ok' (this number noted it, still waiting), 'other'
-// (noted for another number: often a phone with two WhatsApps sent it from the other one), 'none'
-// (never noted, or too old)
-async function codeRequest(phone: string, key: string): Promise<'ok' | 'other' | 'none'> {
+// The request this message's key belongs to: 'ok' (this number noted it and it is unused: when
+// take, it is used up now, in one step, so two copies of the message can't both get a code),
+// 'used' (it already got its code), 'other' (noted for another number: often a phone with two
+// WhatsApps sent it from the other one), 'none' (never noted, or too old)
+type RequestState = 'ok' | 'used' | 'other' | 'none'
+async function codeRequest(phone: string, key: string, take: boolean): Promise<RequestState> {
   const col = await otpRequests()
-  const live = { expires_at: { $gt: new Date() } }
-  if (await col.findOne({ _id: `${phone}:${key}`, ...live }, { projection: { _id: 1 } })) return 'ok'
-  return (await col.findOne({ key, ...live }, { projection: { _id: 1 } })) ? 'other' : 'none'
+  const now = new Date()
+  const id = `${phone}:${key}`
+  const unused = { _id: id, used_at: null, expires_at: { $gt: now } }
+  const ok = take
+    ? await col.findOneAndUpdate(unused, { $set: { used_at: now, expires_at: new Date(now.getTime() + USED_KEPT_MS) } }, { projection: { _id: 1 } })
+    : await col.findOne(unused, { projection: { _id: 1 } })
+  if (ok) return 'ok'
+  if (await col.findOne({ _id: id, used_at: { $ne: null } }, { projection: { _id: 1 } })) return 'used'
+  return (await col.findOne({ key, expires_at: { $gt: now } }, { projection: { _id: 1 } })) ? 'other' : 'none'
+}
+
+// The code could not be sent on WhatsApp: the key works again (the customer did nothing wrong)
+async function giveBackCodeRequest(phone: string, key: string) {
+  await (await otpRequests()).updateOne({ _id: `${phone}:${key}` }, { $set: { used_at: null, expires_at: new Date(Date.now() + OTP_REQUEST_MS) } })
 }
 
 // The reply to a code request that gets no OTP. It says so first, plainly, then why and how to get one:
 //   typed:   "GET OTP" typed by hand (OTPs go only to requests from the website)
 //   other:   the website's request was for another number (often a phone with two WhatsApps)
 //   expired: the website's request is too old, or its key was never made by our website
+//   used:    this request already got its OTP (each one gets one)
 export const NO_OTP = "Sorry, we can't send you an OTP for this message."
 const HOW_TO_ASK =
   'To get an OTP, type your number on our website (Play & Win, table booking or delivery) and tap the WhatsApp button there: it opens this chat with your request ready, just send it.'
-export function noOtpText(why: 'typed' | 'other' | 'expired', phone: string) {
+export function noOtpText(why: 'typed' | 'other' | 'expired' | 'used', phone: string) {
+  if (why === 'used')
+    return (
+      `${NO_OTP} This request was already used: each request gets one OTP.` +
+      '\n\nFor a new OTP, tap the WhatsApp button on our website again (or scan its QR code): it opens this chat with a new request.'
+    )
   if (why === 'other')
     return (
       `${NO_OTP} It came from +${phone}, but the request on our website was for another number.` +
@@ -190,14 +219,16 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
     await rememberOwnMessage(event, text).catch((e) => console.error('Game code: chat note failed:', e))
     return sendText(target, text)
   }
-  // Not the website's request for this number (typed by hand, too old, or for another number):
-  // no code, only how to get one
-  const request = ask.key ? await codeRequest(phone, ask.key) : 'none'
+  // Not the website's request for this number (typed by hand, too old, for another number, or
+  // already used): no code, only why and how to get one. Over the limits, the key is only looked
+  // at, not used up, so the same message works once the wait is over
+  const limited = overNumber || overNumberDay || overSite
+  const request: RequestState = ask.key ? await codeRequest(phone, ask.key, !limited) : 'none'
   if (request !== 'ok') {
-    if (!overNumberDay && !overSite) await reply(noOtpText(!ask.key ? 'typed' : request === 'other' ? 'other' : 'expired', phone))
+    if (!overNumberDay && !overSite) await reply(noOtpText(!ask.key ? 'typed' : request === 'none' ? 'expired' : request, phone))
     return true
   }
-  if (overNumber || overNumberDay || overSite) {
+  if (limited) {
     await reply('Thank you for your patience. You have asked for several codes just now, so kindly wait a few minutes and send the message again.')
     return true
   }
@@ -206,6 +237,7 @@ export async function handleOtpRequest(event: WatiEvent): Promise<boolean> {
   if (!sent.ok) {
     console.error('Game code reply failed:', sent.error)
     await (await otpCodes()).deleteOne({ _id: phone })
+    await giveBackCodeRequest(phone, ask.key!).catch((e) => console.error('Game code: key not given back:', e))
   }
   return true
 }

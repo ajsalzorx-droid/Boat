@@ -10,7 +10,7 @@ import { checkNumberToday, claimHeartbeat, devGameCode, getClaim, keepClaimScore
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
 import { isAndroid, isIos, openWhatsApp as openChat } from "@/lib/open-whatsapp";
 import { WhatsAppPickerSheet } from "@/components/WhatsAppPicker";
-import { CodeTimerNote, useCodeTimer } from "@/components/CodeTimer";
+import { CodeTimerNote, pointTo, useCodeTimer } from "@/components/CodeTimer";
 import WhatsAppChoice from "@/components/WhatsAppChoice";
 import { AWAY_ENDED_TEXT, GAME_IN_TESTING, GAME_TESTING_TEXT, GAME_TESTING_TITLE, chancesText, checkPlayer, type RaceScore, CLAIM_AWAY_MINUTES, CLAIM_CHANCES, CLAIM_VALID_HOURS, checkSpot, DISCOUNT_TIERS, LOCATION_REQUIRED, discountFor, formatPercent, MIN_FISH, newOtpKey, nextTier, OTP_REQUEST_TEXT, otpRequestText, PLAY_AREA, REWARD_KEY, RULES, type ClaimView, type PlayerSpot, type StoredReward } from "@/lib/game-claims";
 import { dubaiNow } from "@/lib/bookings";
@@ -354,6 +354,17 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
   const [picker, setPicker] = useState<null | "first" | "resend">(null);
   // The code's 1 minute, counted down under the code box; when it runs out, "Get a new code"
   const timer = useCodeTimer(sentTo ? fullNumber(country, phone) : null, mode === "register" && !!sentTo);
+  const askRef = useRef<HTMLDivElement>(null); // step 1's QR code and Open WhatsApp ("Get a new code" points here)
+  // A code arrived: its key is used up (each key gets one code, src/lib/game-otp.ts), so a new one is
+  // made and noted for this number: "Resend code", the text and the QR code then carry it
+  useEffect(() => {
+    if (timer.sent === null || !sentTo) return;
+    const key = newOtpKey();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a code arrived (the timer polls for it): the key is used up
+    setOtpKey(key);
+    requestPhoneCode(fullNumber(country, phone), key).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a new code arrives
+  }, [timer.sent]);
   // Before WhatsApp: can this number still play today (all its races used, or this phone already
   // played with another number)? Checked while the number is typed, so the tap usually knows
   // the answer at once and WhatsApp opens during the click itself
@@ -1020,7 +1031,7 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                 <p className="text-[10px] tracking-[3px] sm:tracking-[4px] uppercase text-ocean font-bold mb-2">Play for a discount</p>
                 <p className="font-playfair text-[20px] sm:text-[24px] leading-tight font-bold text-navy mb-3">Enter your code</p>
                 <div className="md:grid md:grid-cols-2 md:gap-6 md:items-center">
-                  <div className="mb-4 md:mb-0 md:border-r md:border-navy/15 md:pr-6">
+                  <div ref={askRef} className="mb-4 md:mb-0 md:border-r md:border-navy/15 md:pr-6 rounded-lg transition-shadow">
                     <p className="text-[12.5px] sm:text-[13px] leading-snug text-navy/75 mb-3">
                       <b className="text-navy">1.</b> Send <b className="whitespace-nowrap">{otpRequestText(otpKey)}</b> to us on WhatsApp{WHATSAPP_DISPLAY ? <> (<span className="whitespace-nowrap">{WHATSAPP_DISPLAY}</span>)</> : null} from <b className="whitespace-nowrap">{sentTo}</b>.
                       {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
@@ -1076,11 +1087,11 @@ export default function CatboRace({ onClose }: { onClose: () => void }) {
                       timer={timer}
                       request={OTP_REQUEST_TEXT}
                       onResend={() => {
-                        setWay("app");
-                        // within RESEND_WAIT_S of the last one: WhatsApp opens again, no new request
-                        if (onPhone()) setPicker(resendIn > 0 ? "first" : "resend");
-                        else if (resendIn > 0) openWhatsApp();
-                        else resendCode();
+                        // The notice says "scan the QR code or tap Open WhatsApp" (on the restaurant's
+                        // tablet WhatsApp must not open here); step 1 is shown and outlined
+                        setOtp("");
+                        setError(null);
+                        pointTo(askRef.current);
                       }}
                       className="mt-3"
                     />

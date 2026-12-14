@@ -7,7 +7,7 @@ import { newOtpKey, OTP_REQUEST_TEXT, otpRequestText } from "@/lib/game-claims";
 import { WHATSAPP_DISPLAY, type WhatsAppApp } from "@/lib/whatsapp";
 import { isAndroid, isIos, openWhatsApp } from "@/lib/open-whatsapp";
 import { WhatsAppPickerSheet } from "./WhatsAppPicker";
-import { CodeTimerNote, useCodeTimer } from "./CodeTimer";
+import { CodeTimerNote, pointTo, useCodeTimer } from "./CodeTimer";
 import WhatsAppChoice from "./WhatsAppChoice";
 import { devPhoneCode, requestPhoneCode, verifyPhoneCode } from "@/lib/phone-actions";
 import { WhatsAppQr } from "./catbo-race/WhatsAppQr";
@@ -29,11 +29,18 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
   const [checking, setChecking] = useState(false);
   const [done, setDone] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const askRef = useRef<HTMLDivElement>(null); // step 1's Open WhatsApp button and QR code ("Get a new code" points here)
   const timer = useCodeTimer(phone, !done); // the code's 1 minute, counted down under the code box
   // This page's one-time key: WhatsApp opens with "GET OTP <key>", and only that, from this number,
-  // gets a code (src/lib/game-otp.ts). Made once (this step only shows after a tap, never on the server)
-  const [otpKey] = useState(newOtpKey);
+  // gets a code, once (src/lib/game-otp.ts). Made on arrival (this step only shows after a tap, never
+  // on the server), and again each time a code arrives: the button, the text and the QR code then
+  // carry the new key, ready for "Get a new code"
+  const [otpKey, setOtpKey] = useState(newOtpKey);
   const requestText = otpRequestText(otpKey);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a code arrived (the timer polls for it): the key is used up
+    if (timer.sent !== null) setOtpKey(newOtpKey());
+  }, [timer.sent]);
 
   useEffect(() => {
     if (opened) codeRef.current?.focus();
@@ -98,7 +105,7 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
             </p>
             {/* Two WhatsApps on one phone (personal and Business): only the one with this number gets the code */}
             <p className="mt-1 text-[12px] leading-snug text-navy/55">Two WhatsApps on this phone? Send it from the one with this number.</p>
-            <div className="mt-3 flex flex-wrap items-center gap-4">
+            <div ref={askRef} className="mt-3 flex flex-wrap items-center gap-4 rounded-lg transition-shadow">
               <button
                 type="button"
                 onClick={() => openOrPick()}
@@ -156,9 +163,10 @@ export default function PhoneVerify({ phone, onVerified, onBack, everyTime = fal
                 timer={timer}
                 request={OTP_REQUEST_TEXT}
                 onResend={() => {
+                  // The notice says "scan the QR code or tap Open WhatsApp"; step 1 is shown and outlined
                   setCode("");
                   setError(null);
-                  openOrPick();
+                  pointTo(askRef.current);
                 }}
                 className="mt-3"
               />

@@ -77,6 +77,9 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
   // Also not on the standalone flipbook viewer, or the booking page (only the form shows there)
   const hidden =
     isStaffPage || pathname.startsWith("/seo") || pathname === "/profile" || pathname === "/menu-book" || pathname === "/book" || pathname === "/360-view" || pathname === "/get-otp";
+  // The links page has WhatsApp, YouTube and Play & Win in its own icon row at the bottom
+  // (src/app/links/page.tsx): only the menu button floats there
+  const menuOnly = pathname === "/links";
 
   // "Play & Win" in the navbar opens the game here (src/lib/play-game.ts); on a page without it, the
   // link goes to the homepage with ?play=game instead
@@ -125,7 +128,9 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
         )}
       </Link>
 
-      {/* Always visible: WhatsApp */}
+      {!menuOnly && (
+      <>
+      {/* WhatsApp (on the links page: in its icon row instead) */}
       <a
         href={f.whatsapp_link}
         aria-label={f.whatsapp_label}
@@ -172,6 +177,8 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
         <span aria-hidden className="mt-px text-[8px] md:text-[10px] font-bold uppercase tracking-[0.5px] leading-none">Play</span>
         <span aria-hidden className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-offer ring-2 ring-white motion-safe:animate-pulse" />
       </Link>
+      </>
+      )}
 
     </div>
     {/* Not on /menu: the button shows Home there, there is no fish */}
