@@ -1,7 +1,7 @@
 import { Scale, Waves } from "lucide-react";
 import { choiceText } from "@/lib/dish-options";
 import { dubaiDateTime } from "@/lib/deliveries";
-import { cleaningLabel, kgLabel, needsWeighing, type FreshCatchInfo } from "@/lib/fresh-catch";
+import { cleaningLabel, kgLabel, needsWeighing, processingFor, type FreshCatchInfo } from "@/lib/fresh-catch";
 
 // The "Fresh Catch" tag on a booking or delivery card that came from the fresh catch order form
 // (/fresh-catch, src/lib/fresh-catch.ts)
@@ -27,7 +27,7 @@ export function WaitingForWeighing() {
 }
 
 // What the customer chose: each fish (weight, cleaned or unclean, style, spice, ingredients left
-// out), the cooking style and its processing charge, and their note. Orders from before several
+// out), the cooking style and its charges, and their note. Orders from before several
 // fish could be ordered have one fish, without fish. Once weighed: the weight on the scale (and the
 // weight ordered, when different), and who weighed it.
 export function FreshCatchDetails({ fc }: { fc: FreshCatchInfo }) {
@@ -56,7 +56,8 @@ export function FreshCatchDetails({ fc }: { fc: FreshCatchInfo }) {
                 <span className="font-semibold text-navy">{f.name}</span> · {kgLabel(f.kg)}
                 {f.ordered_kg && f.ordered_kg !== f.kg ? <span className="text-navy/60"> (ordered {kgLabel(f.ordered_kg)})</span> : null} ·{" "}
                 <span className={f.cleaning === "unclean" ? "font-semibold text-offer" : ""}>{cleaningLabel(f.cleaning)}</span>
-                {f.cleaning_charge ? ` (+AED ${f.cleaning_charge} cleaning)` : ""} · {f.style} style
+                {f.cleaning_charge ? ` (+AED ${f.cleaning_charge} cleaning)` : ""}
+                {f.processing_per_kg ? ` (+AED ${processingFor(f.processing_per_kg, f.kg)} processing, AED ${f.processing_per_kg}/kg)` : ""} · {f.style} style
                 {f.discount ? <span className="text-offer"> · {f.discount}% offer</span> : null}
                 {extra && <span className="text-navy/60"> · {extra}</span>}
                 <span className="text-navy/60"> · AED {f.price}</span>
@@ -71,6 +72,10 @@ export function FreshCatchDetails({ fc }: { fc: FreshCatchInfo }) {
         </>
       )}
       {fc.charge ? <p className="text-xs text-navy/70">Includes AED {fc.charge} processing charge{fc.fish && fc.fish.length > 1 ? " (once for the order)" : ""}</p> : null}
+      {fc.style_charges?.map((c) => (
+        <p key={c.style} className="text-xs text-navy/70">Includes AED {c.charge} {c.style} style charge{fc.fish && fc.fish.length > 1 ? " (once for the order)" : ""}</p>
+      ))}
+      {fc.table_charge ? <p className="text-xs text-navy/70">Includes AED {fc.table_charge} table charge</p> : null}
       {fc.note && <p className="mt-1 text-xs text-navy/80 break-words">Note: {fc.note}</p>}
       {fc.weighed_at ? (
         <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-700">

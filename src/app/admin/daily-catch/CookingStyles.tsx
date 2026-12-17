@@ -5,18 +5,22 @@ import { deleteCookingStyle, saveCookingStyle, type CookingStyleRow } from "../a
 import { actionFailed, confirmDialog, saved, uploadAdminImage } from "../client-helpers";
 import { toast } from "../Toaster";
 import { AlertCircle, ChefHat, Edit, Trash2, Upload, X } from "lucide-react";
-import { CATCH_STYLES, STYLE_INGREDIENTS_MAX } from "@/lib/fresh-catch";
+import { CATCH_STYLES, processingFor, STYLE_INGREDIENTS_MAX, styleChargesText, type CatchStyle } from "@/lib/fresh-catch";
 import { SkeletonRows } from "../Skeleton";
 import AddButton from "../AddButton";
 import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-list";
 import Pagination from "../Pagination";
 
-const EMPTY = { name: "", description: "", image_url: "", charge: "", cuisine: "", ingredients: "" };
+const CUISINES = [...CATCH_STYLES].reverse(); // Indian, then Arabic
+const EMPTY = { name: "", description: "", image_url: "", charge: "", style_charges: { Indian: "", Arabic: "" } as Record<CatchStyle, string>, cuisine: "", ingredients: "" };
+// A charge box: empty = none (null)
+const typedCharge = (v: string) => (v.trim() === "" ? null : Number(v));
+const chargeText = (v: number | null | undefined) => (v == null ? "" : String(v));
 const PAGE_SIZE = 8;
 
 // Admin -> Cooking Styles (src/app/admin/daily-catch/page.tsx): the ways the chefs can cook a fish (Grilled, Tawa...), shown on the
-// Your Fish page with their photo and processing charge. Add, edit, delete.
+// Your Fish page with their photo and processing charge (per kg of fish). Add, edit, delete.
 // The search runs on the server (GET /api/admin/cooking-styles?q=): debounced while typing, a newer
 // search aborts the one still on its way, and one that hangs is aborted after 15 s (../use-admin-list.ts).
 export default function CookingStylesSection() {
@@ -35,7 +39,7 @@ export default function CookingStylesSection() {
 
   const open = (item: CookingStyleRow | null) => {
     setEditingId(item?.id ?? null);
-    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: item.charge == null ? "" : String(item.charge), cuisine: item.cuisine || "", ingredients: item.ingredients || "" } : EMPTY);
+    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: chargeText(item.charge), style_charges: { Indian: chargeText(item.style_charges?.Indian), Arabic: chargeText(item.style_charges?.Arabic) }, cuisine: item.cuisine || "", ingredients: item.ingredients || "" } : EMPTY);
     setIsModalOpen(true);
   };
 
@@ -56,7 +60,7 @@ export default function CookingStylesSection() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: form.charge.trim() === "" ? null : Number(form.charge), cuisine: form.cuisine, ingredients: form.ingredients.trim() };
+    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: typedCharge(form.charge), style_charges: { Indian: typedCharge(form.style_charges.Indian), Arabic: typedCharge(form.style_charges.Arabic) }, cuisine: form.cuisine, ingredients: form.ingredients.trim() };
     setSaving(true);
     const res = await saved(saveCookingStyle(editingId, payload));
     setSaving(false);
@@ -93,7 +97,7 @@ export default function CookingStylesSection() {
 
       <div className="shrink-0 bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3 text-blue-800">
         <AlertCircle size={20} className="shrink-0 mt-0.5" />
-        <p className="text-sm">These appear in &ldquo;Prepared Just The Way You Love It&rdquo; on the Your Fish page, oldest added first (this list shows the newest first). The processing charge shows on the card; leave it empty to hide it.</p>
+        <p className="text-sm">These appear in &ldquo;Prepared Just The Way You Love It&rdquo; on the Your Fish page, oldest added first (this list shows the newest first). The processing charge is per kg of fish and shows on the card; leave it empty to hide it. A separate charge for Indian or Arabic is added on top when the customer picks that style.</p>
       </div>
 
       <div className="shrink-0 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
@@ -124,7 +128,7 @@ export default function CookingStylesSection() {
             <tr className="bg-gray-50 border-b border-gray-100 text-sm font-semibold text-gray-500">
               <th className="p-4 w-16">Image</th>
               <th className="p-4">Name</th>
-              <th className="p-4">Processing Charge</th>
+              <th className="p-4">Processing Charge / kg</th>
               <th className="p-4 text-right">Actions</th>
             </tr>
           </thead>
@@ -150,7 +154,10 @@ export default function CookingStylesSection() {
                     {item.cuisine && <span className="ml-2 rounded-full bg-ocean/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy">{item.cuisine}</span>}
                     {item.ingredients && <span className="block text-xs font-normal text-gray-400">{item.ingredients}</span>}
                   </td>
-                  <td className="p-4 text-navy font-bold">{item.charge == null ? <span className="font-normal text-gray-400">—</span> : `AED ${item.charge}`}</td>
+                  <td className="p-4 text-navy font-bold">
+                    {item.charge == null ? <span className="font-normal text-gray-400">—</span> : <>AED {item.charge} <span className="font-normal text-gray-500">/ kg</span></>}
+                    {styleChargesText(item.style_charges) && <span className="block text-xs font-normal text-gray-500">{styleChargesText(item.style_charges)}</span>}
+                  </td>
                   <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => open(item)} aria-label={`Edit ${item.name}`} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
                       <Edit size={16} />
@@ -194,11 +201,24 @@ export default function CookingStylesSection() {
                 <label htmlFor="cs-cuisine" className="block text-sm font-medium text-gray-700 mb-1">Cooking Style *</label>
                 <select id="cs-cuisine" required value={form.cuisine} onChange={(e) => setForm({ ...form, cuisine: e.target.value })} className="w-full border border-gray-200 rounded-lg px-4 py-2 bg-white focus:ring-2 focus:ring-ocean outline-none">
                   <option value="">Choose</option>
-                  {[...CATCH_STYLES].reverse().map((c) => (
+                  {CUISINES.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
               </div>
+              {/* Both, whichever is chosen above: the customer can change the style on the order form */}
+              <fieldset>
+                <legend className="block text-sm font-medium text-gray-700 mb-1">Separate Charge (AED) <span className="font-normal text-gray-400">· optional</span></legend>
+                <div className="grid grid-cols-2 gap-3">
+                  {CUISINES.map((c) => (
+                    <div key={c}>
+                      <label htmlFor={`cs-charge-${c}`} className="block text-xs text-gray-500 mb-1">{c}</label>
+                      <input id={`cs-charge-${c}`} type="number" min="0" max="10000" step="0.01" value={form.style_charges[c]} onChange={(e) => setForm({ ...form, style_charges: { ...form.style_charges, [c]: e.target.value } })} placeholder="No charge" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-gray-400">Added once to the order (not per kg), on top of the processing charge, for the style the customer picks.</p>
+              </fieldset>
               <div>
                 <label htmlFor="cs-ingredients" className="block text-sm font-medium text-gray-700 mb-1">Ingredients <span className="font-normal text-gray-400">· optional, a short note</span></label>
                 <input id="cs-ingredients" maxLength={STYLE_INGREDIENTS_MAX} type="text" value={form.ingredients} onChange={(e) => setForm({ ...form, ingredients: e.target.value })} placeholder="e.g. Garlic, lemon, chilli, coriander" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
@@ -222,8 +242,14 @@ export default function CookingStylesSection() {
                 </div>
               </div>
               <div>
-                <label htmlFor="cs-charge" className="block text-sm font-medium text-gray-700 mb-1">Processing Charge (AED) <span className="font-normal text-gray-400">· leave empty to hide</span></label>
-                <input id="cs-charge" type="number" min="0" step="0.01" value={form.charge} onChange={(e) => setForm({ ...form, charge: e.target.value })} placeholder="e.g. 25" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                <label htmlFor="cs-charge" className="block text-sm font-medium text-gray-700 mb-1">Processing Charge per kg (AED) <span className="font-normal text-gray-400">· leave empty to hide</span></label>
+                <div className="relative">
+                  <input id="cs-charge" type="number" min="0" step="0.01" value={form.charge} onChange={(e) => setForm({ ...form, charge: e.target.value })} placeholder="e.g. 25" aria-describedby="cs-charge-help" className="w-full border border-gray-200 rounded-lg pl-4 pr-16 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                  <span aria-hidden className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400">/ kg</span>
+                </div>
+                <p id="cs-charge-help" className="mt-1 text-xs text-gray-400">
+                  {Number(form.charge) > 0 ? `1 kg = AED ${processingFor(Number(form.charge), 1)}, 2 kg = AED ${processingFor(Number(form.charge), 2)}.` : "Changes with the weight of the fish: 2 kg costs double."}
+                </p>
               </div>
 
               <div className="flex justify-end gap-3 pt-6 border-t border-gray-100 mt-6">

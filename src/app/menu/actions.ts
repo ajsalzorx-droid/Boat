@@ -145,7 +145,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
 
     // "We have your order" on WhatsApp from Boat's number, after the customer already sees the
     // thank-you screen (a slow or failed send never holds up or fails the order)
-    const params = deliveryMessageParams({ name, items: priced.items, items_total: priced.total, location })
+    const params = deliveryMessageParams({ name, items: priced.items, items_total: priced.total, location, fresh_catch: fc?.ok ? fc.info : null })
     after(async () => {
       const sent = await sendDeliveryReceived(whatsappDigits(phone), params)
       if (!sent) return

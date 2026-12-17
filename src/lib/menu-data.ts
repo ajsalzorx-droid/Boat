@@ -4,6 +4,7 @@ import { getDb, toPlain } from '@/lib/mongodb'
 import type { Db } from 'mongodb'
 import { MENU_CATEGORIES, type MenuItem } from '@/data/menu'
 import { bestOffer, offerStatus, type Offer, type OfferBanner } from '@/lib/offers'
+import type { StyleCharges } from '@/lib/fresh-catch'
 
 // Dishes, the daily catch and offers, loaded on the server so Google gets them in the page HTML.
 // Cached under MENU_TAG; the admin Menu / Daily Catch actions call updateTag(MENU_TAG), so
@@ -126,7 +127,7 @@ export function offerBanners(offers: Offer[]): OfferBanner[] {
 // saves or deletes one (refreshSite(FISH_TAG) in src/app/admin/actions.ts): then the next visit
 // reads the database again, and open pages are told to reload it.
 export const FISH_TAG = 'fish'
-export type FishItem = { id: string; name: string; price: number; cleaning_charge?: number | null; image_url: string }
+export type FishItem = { id: string; name: string; cleaning_charge?: number | null; processing_charge?: number | null; image_url: string }
 export const getFishList = safeCache(
   async (): Promise<FishItem[]> => {
     const db = await getDb()
@@ -143,7 +144,7 @@ export const getFishList = safeCache(
 // (as in the admin list), so a new style is among the first cards, before "Show More".
 // Cached until a style is saved or deleted (refreshSite(STYLES_TAG)).
 export const STYLES_TAG = 'cooking-styles'
-export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null; cuisine?: string; ingredients?: string }
+export type CookingStyleItem = { id: string; name: string; description?: string; image_url: string; charge: number | null; style_charges?: StyleCharges | null; cuisine?: string; ingredients?: string }
 export const getCookingStyles = safeCache(
   async (): Promise<CookingStyleItem[]> => {
     const db = await getDb()

@@ -16,10 +16,10 @@ import type { CookingStyleItem } from "@/lib/menu-data";
 // Preparation styles shown before "Show More"
 const STYLES_FIRST = 4;
 
-// A style's processing charge as typed in the content ("25", "AED 25") -> "AED 25"; "" when none
+// A style's processing charge as typed in the content ("25", "AED 25") -> "AED 25/kg"; "" when none
 const chargeOf = (v: string | undefined) => {
   const n = Number(String(v ?? "").replace(/[^\d.]/g, ""));
-  return n > 0 ? `AED ${Number.isInteger(n) ? n : n.toFixed(2)}` : "";
+  return n > 0 ? `AED ${Number.isInteger(n) ? n : n.toFixed(2)}/kg` : "";
 };
 
 // ─── Data ────────────────────────────────────────────────────────────────────
@@ -307,7 +307,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
               </motion.div>
             )}
           </div>
-          <StyleDetail style={viewingStyle} onClose={() => setViewingStyle(null)} />
+          <StyleDetail style={viewingStyle} note={{ title: stylesSection.fields.table_note_title, text: stylesSection.fields.table_note }} onClose={() => setViewingStyle(null)} />
         </section>
 
         {/* ══════════════════════════════════════════════════════════

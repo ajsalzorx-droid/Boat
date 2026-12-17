@@ -27,9 +27,7 @@ function dishLine(item: MenuItem) {
 function offerLine(offer: Offer, items: MenuItem[]) {
   const covered = items.filter((i) => i.offer_title === offer.title).length
   const reach =
-    offer.scope === 'fish'
-      ? 'fresh catch fish (the fish price, not the processing charge)'
-      : offer.scope === 'all' || covered === items.length
+    offer.scope === 'all' || covered === items.length
       ? 'the whole menu'
       : offer.scope === 'categories'
         ? offer.categories.join(', ')
@@ -40,11 +38,12 @@ function offerLine(offer: Offer, items: MenuItem[]) {
 }
 
 export async function restaurantKnowledge() {
-  const [menu, offers, business] = await Promise.all([
+  const [menu, live, business] = await Promise.all([
     getActiveMenuItems(),
     getLiveOffers(),
     getBusinessInfo(),
   ])
+  const offers = live.filter((o) => o.scope !== 'fish') // older offers on the fish itself, which is no longer charged
   const items = withOffers(menu, offers)
   const site = siteUrl(business).origin
   const address = [business.street, business.locality, business.region].filter(Boolean).join(', ')

@@ -7,7 +7,7 @@ import { CalendarDays, Check, CheckCircle2, Clock, Fish, LayoutDashboard, LogOut
 import DishChoiceNote from "@/components/DishChoiceNote";
 import DubaiNow from "@/components/DubaiNow";
 import { dubaiClock, dubaiDateTime } from "@/lib/deliveries";
-import { catchFishPrice, catchOrderTotal, cleaningLabel, isWeighedKg, kgLabel, roundKg, WEIGH_MAX_KG, WEIGH_MIN_KG } from "@/lib/fresh-catch";
+import { catchFishPrice, catchOrderTotal, cleaningLabel, isTableCharge, isWeighedKg, kgLabel, orderCharges, processingFor, roundKg, TABLE_CHARGE_MAX, WEIGH_MAX_KG, WEIGH_MIN_KG } from "@/lib/fresh-catch";
 import { formatPrice } from "@/lib/offers";
 import { useLive } from "@/lib/use-live";
 import { logout } from "@/app/admin/login/actions";
@@ -19,7 +19,7 @@ import { resendWeighedConfirmation, weighAndConfirm, weighOrders, type WeighOrde
 
 // The weight taker screen: only fresh catch orders (/fresh-catch) that wait for their fish to be
 // weighed. The weight taker types each fish's weight from the scale; the price is worked out again
-// from its price per kg, and "Confirm & send to kitchen" confirms the order, puts it on the kitchen
+// from its charges (the fish itself is not charged), and "Confirm & send to kitchen" confirms the order, puts it on the kitchen
 // screen and sends the customer the WhatsApp confirmation with the final weights and total
 // (weighAndConfirm in src/app/admin/actions.ts, which checks and prices everything again).
 
@@ -35,6 +35,13 @@ const aed = (n: number) => `AED ${formatPrice(n)}`;
 function parseKg(typed: string | undefined): number | null {
   const n = Number((typed ?? "").trim().replace(",", "."));
   return typed && typed.trim() && isWeighedKg(n) ? roundKg(n) : null;
+}
+
+// What was typed in the table charge box: empty = none (0); null when it is not a usable amount
+function parseCharge(typed: string | undefined): number | null {
+  const t = (typed ?? "").trim().replace(",", ".");
+  const n = Number(t || 0);
+  return isTableCharge(n) ? Math.round(n * 100) / 100 : null;
 }
 
 // A short two-note chime when a new order comes in (browsers allow it only after a tap on the page)
@@ -66,6 +73,7 @@ export default function WeightTakerPage() {
   const [page, setPage] = useState(0); // 0-based; back to the first page when the tab changes
   // The weights typed so far, per order and fish (kept while the list refreshes)
   const [typed, setTyped] = useState<Record<string, string[]>>({});
+  const [tableCharges, setTableCharges] = useState<Record<string, string>>({}); // table bookings: the table charge typed
   const [busy, setBusy] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
 
@@ -121,9 +129,10 @@ export default function WeightTakerPage() {
   // Prices for the weights typed (the server works them out again when confirming)
   const priced = (o: WeighOrder) => {
     const kgs = weightsOf(o).map(parseKg);
-    const prices = o.fish.map((f, i) => (kgs[i] == null ? null : catchFishPrice(f.per_kg, kgs[i]!, f.cleaning, f.cleaning_charge)));
-    const ready = prices.every((p) => p != null);
-    return { kgs, prices, ready, total: ready ? catchOrderTotal(prices as number[], o.charge ?? 0) : null };
+    const prices = o.fish.map((f, i) => (kgs[i] == null ? null : catchFishPrice(kgs[i]!, f.cleaning, f.cleaning_charge, f.processing_per_kg)));
+    const table = o.kind === "booking" ? parseCharge(tableCharges[keyOf(o)]) : 0;
+    const ready = prices.every((p) => p != null) && table != null;
+    return { kgs, prices, table, ready, total: ready ? catchOrderTotal(prices as number[], orderCharges(o.charge, o.style_charges) + table!) : null };
   };
 
   const confirmOrder = async (o: WeighOrder) => {
@@ -132,13 +141,13 @@ export default function WeightTakerPage() {
     const lines = o.fish.map((f, i) => `${f.name}: ${kgLabel(p.kgs[i]!)}${p.kgs[i] !== f.ordered_kg ? ` (ordered ${kgLabel(f.ordered_kg)})` : ""} – ${aed(p.prices[i]!)}`);
     const ok = await confirmDialog({
       title: `Confirm ${o.name || "this order"}?`,
-      text: `${lines.join("\n")}\nTotal: ${aed(p.total!)}\n\nThe order goes to the kitchen and the customer gets a WhatsApp message with these weights and the total.`,
+      text: `${lines.join("\n")}${p.table ? `\nTable charge: ${aed(p.table)}` : ""}\nTotal: ${aed(p.total!)}\n\nThe order goes to the kitchen and the customer gets a WhatsApp message with these weights and the total.`,
       confirmText: "Confirm & send",
     });
     if (!ok) return;
     const key = keyOf(o);
     setBusy(key);
-    const res = await weighAndConfirm(o.kind, o.id, p.kgs as number[]);
+    const res = await weighAndConfirm(o.kind, o.id, p.kgs as number[], p.table || null);
     setBusy(null);
     if (!res.ok) {
       actionFailed(res);
@@ -148,11 +157,13 @@ export default function WeightTakerPage() {
     const wa = res.data!;
     if (wa.whatsapp === "sent") toast(`Confirmed · ${aed(wa.total)}. Sent to the kitchen and WhatsApp message sent to ${o.name || "the customer"}.`);
     else toast(`Confirmed and sent to the kitchen, but the WhatsApp message was not sent${wa.error ? `: ${wa.error}` : "."}`, "error");
+    const without = (t: Record<string, string>) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key));
     setTyped((t) => {
       const next = { ...t };
       delete next[key];
       return next;
     });
+    setTableCharges(without);
     load();
   };
 
@@ -262,7 +273,16 @@ export default function WeightTakerPage() {
               >
                 <OrderHead o={o} />
                 {tab === "waiting" ? (
-                  <WeighForm o={o} weights={weightsOf(o)} p={priced(o)} busy={busy === keyOf(o)} onWeight={(i, v) => setWeight(o, i, v)} onConfirm={() => confirmOrder(o)} />
+                  <WeighForm
+                    o={o}
+                    weights={weightsOf(o)}
+                    tableCharge={tableCharges[keyOf(o)] ?? ""}
+                    p={priced(o)}
+                    busy={busy === keyOf(o)}
+                    onWeight={(i, v) => setWeight(o, i, v)}
+                    onTableCharge={(v) => setTableCharges((t) => ({ ...t, [keyOf(o)]: v.replace(/[^\d.,]/g, "").slice(0, 8) }))}
+                    onConfirm={() => confirmOrder(o)}
+                  />
                 ) : (
                   <WeighedSummary o={o} busy={busy === keyOf(o)} onResend={() => resend(o)} />
                 )}
@@ -333,23 +353,29 @@ function OrderHead({ o }: { o: WeighOrder }) {
   );
 }
 
-// Each fish with a box for its weight on the scale, the price for that weight, and Confirm
+// Each fish with a box for its weight on the scale, the price for that weight, a table booking's
+// table charge (optional), and Confirm
 function WeighForm({
   o,
   weights,
+  tableCharge,
   p,
   busy,
   onWeight,
+  onTableCharge,
   onConfirm,
 }: {
   o: WeighOrder;
   weights: string[];
-  p: { kgs: (number | null)[]; prices: (number | null)[]; ready: boolean; total: number | null };
+  tableCharge: string;
+  p: { kgs: (number | null)[]; prices: (number | null)[]; table: number | null; ready: boolean; total: number | null };
   busy: boolean;
   onWeight: (i: number, value: string) => void;
+  onTableCharge: (value: string) => void;
   onConfirm: () => void;
 }) {
   const orderedTotal = o.total;
+  const tableId = `t-${o.kind}-${o.id}`;
   return (
     <>
       <ul className="divide-y divide-gray-100">
@@ -364,9 +390,6 @@ function WeighForm({
                 <p className="flex items-center gap-2 font-bold text-navy text-lg min-w-0 break-words">
                   <Fish size={16} className="shrink-0 text-ocean" aria-hidden /> {f.name}
                 </p>
-                <p className="text-xs text-gray-500 pt-1.5">
-                  {aed(f.per_kg)} / kg{f.discount ? <span className="ml-1 text-offer font-semibold">({f.discount}% off)</span> : null}
-                </p>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">Ordered {kgLabel(f.ordered_kg)}</span>
@@ -375,6 +398,11 @@ function WeighForm({
                   {f.cleaning === "unclean" && f.cleaning_charge ? ` +${aed(f.cleaning_charge)}` : ""}
                 </span>
                 <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">{f.style} style</span>
+                {f.processing_per_kg ? (
+                  <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">
+                    Processing {aed(f.processing_per_kg)} / kg{kg != null ? ` = ${aed(processingFor(f.processing_per_kg, kg))}` : ""}
+                  </span>
+                ) : null}
                 <DishChoiceNote item={f} />
               </div>
               <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -426,6 +454,43 @@ function WeighForm({
             <span className="tabular-nums">{aed(o.charge)}</span>
           </p>
         ) : null}
+        {o.style_charges.map((c) => (
+          <p key={c.style} className="flex justify-between text-gray-600">
+            <span>{c.style} style charge</span>
+            <span className="tabular-nums">{aed(c.charge)}</span>
+          </p>
+        ))}
+        {o.kind === "booking" && (
+          <div>
+            <div className="flex items-center justify-between gap-3 text-gray-600">
+              <label htmlFor={tableId}>
+                Table charge <span className="text-gray-400">(optional)</span>
+              </label>
+              <div className={`flex items-center rounded-lg border bg-white focus-within:ring-2 ${p.table == null ? "border-red-300 focus-within:ring-red-200" : "border-gray-200 focus-within:ring-ocean/30 focus-within:border-ocean"}`}>
+                <span className="pl-3 text-xs font-semibold text-gray-400">AED</span>
+                <input
+                  id={tableId}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  placeholder="0"
+                  value={tableCharge}
+                  onChange={(e) => onTableCharge(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  aria-invalid={p.table == null}
+                  aria-describedby={p.table == null ? `${tableId}-err` : undefined}
+                  disabled={busy}
+                  className="w-20 bg-transparent px-2 py-2 text-right text-base font-bold tabular-nums text-navy outline-none disabled:opacity-50"
+                />
+              </div>
+            </div>
+            {p.table == null && (
+              <p id={`${tableId}-err`} className="mt-1 text-right text-xs text-red-600">
+                Enter an amount up to AED {TABLE_CHARGE_MAX.toLocaleString("en-US")}, or leave it empty.
+              </p>
+            )}
+          </div>
+        )}
         <p className="flex justify-between font-bold text-navy text-base">
           <span>Total</span>
           <span className="tabular-nums">{p.total != null ? aed(p.total) : "–"}</span>
@@ -465,6 +530,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
                 {" "}
                 · {kgLabel(f.kg)}
                 {f.kg !== f.ordered_kg ? ` (ordered ${kgLabel(f.ordered_kg)})` : ""} · {cleaningLabel(f.cleaning)} · {f.style} style
+                {f.processing_per_kg ? ` · with ${aed(processingFor(f.processing_per_kg, f.kg))} processing` : ""}
               </span>
             </span>
             <span className="shrink-0 font-semibold tabular-nums">{aed(f.price)}</span>
@@ -472,8 +538,14 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
         ))}
       </ul>
       <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-2 text-sm">
+        {o.table_charge ? (
+          <p className="flex justify-between text-gray-600">
+            <span>Table charge</span>
+            <span className="tabular-nums">{aed(o.table_charge)}</span>
+          </p>
+        ) : null}
         <p className="flex justify-between font-bold text-navy">
-          <span>Total{o.charge ? ` (with ${aed(o.charge)} processing)` : ""}</span>
+          <span>Total{o.style_charges.length ? ` (with ${aed(orderCharges(o.charge, o.style_charges))} charges)` : o.charge ? ` (with ${aed(o.charge)} processing)` : ""}</span>
           <span className="tabular-nums">{aed(o.total)}</span>
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">

@@ -5,7 +5,7 @@
 // എങ്ങനെ run ചെയ്യാം: npm test
 
 import { describe, expect, it } from "vitest";
-import { weighedLine } from "./deliveries";
+import { deliveryMessageParams, weighedLine } from "./deliveries";
 import { confirmationMessage } from "./bookings";
 
 // 07:07 UTC = 11:07 AM Dubai (UTC+4)
@@ -29,6 +29,30 @@ describe("weighedLine", () => {
   });
 });
 
+describe("take away message", () => {
+  const order = {
+    name: "Samuel",
+    location: "Marina",
+    items: [{ name: "Hammour (1 kg)", quantity: 1, price: 145 }, { name: "Rice", quantity: 2, price: 12 }],
+    items_total: 169,
+    fresh_catch: { name: "Hammour", style: "Indian", price: 145, fish: [{ name: "Hammour", kg: 1, cleaning: "cleaned" as const, style: "Indian", price: 95 }] },
+  };
+
+  it("does not give the fish's price, or a total, before the fish is weighed", () => {
+    const { dishes, total } = deliveryMessageParams(order);
+    expect(dishes).toBe("1 x Hammour (1 kg), 2 x Rice (AED 24)");
+    expect(total).not.toContain("AED");
+  });
+
+  it("gives them once it is weighed, and for an order without fresh catch", () => {
+    for (const fresh_catch of [{ ...order.fresh_catch, weighed_at: WEIGHED }, null, undefined]) {
+      const { dishes, total } = deliveryMessageParams({ ...order, fresh_catch });
+      expect(dishes).toBe("1 x Hammour (1 kg) (AED 145), 2 x Rice (AED 24)");
+      expect(total).toBe("AED 169");
+    }
+  });
+});
+
 describe("booking confirmation message", () => {
   const booking = {
     type: "table" as const,
@@ -45,6 +69,14 @@ describe("booking confirmation message", () => {
   it("says when the fish was weighed, under the pre-order total", () => {
     const { text } = confirmationMessage({ ...booking, fresh_catch: { weighed_at: WEIGHED } });
     expect(text).toContain("Total: AED 160\nWeight taken: 11:07 AM, 14 Dec 2026");
+  });
+
+  it("has the weight taker's table charge as its own line, before the total", () => {
+    const b = { ...booking, items_total: 180, fresh_catch: { weighed_at: WEIGHED, table_charge: 20 } };
+    const { text, preorderParts } = confirmationMessage(b);
+    expect(text).toContain("AED 100\nTable charge: AED 20\nTotal: AED 180");
+    expect(preorderParts!.at(-2)).toContain("Table charge (AED 20)"); // the WhatsApp template too
+    expect(confirmationMessage({ ...booking, fresh_catch: { weighed_at: WEIGHED, table_charge: null } }).text).not.toContain("Table charge");
   });
 
   it("has no weighing line for an order that was not weighed", () => {

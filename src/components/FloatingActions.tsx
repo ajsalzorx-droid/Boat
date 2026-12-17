@@ -77,6 +77,9 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
   // Also not on the standalone flipbook viewer, or the booking page (only the form shows there)
   const hidden =
     isStaffPage || pathname.startsWith("/seo") || pathname === "/profile" || pathname === "/menu-book" || pathname === "/book" || pathname === "/360-view" || pathname === "/get-otp";
+  // On the fresh catch order form they cover the fields on a phone (upright or on its side): hidden
+  // there, shown on bigger screens. Catbo stays away by himself while the menu button is not shown
+  const phoneHidden = pathname === "/fresh-catch" ? "max-md:hidden short:hidden" : "";
   // The links page has WhatsApp, YouTube and Play & Win in its own icon row at the bottom
   // (src/app/links/page.tsx): only the menu button floats there
   const menuOnly = pathname === "/links";
@@ -107,7 +110,7 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
     <>
     <div className={`fixed right-4 md:right-8 z-40 flex flex-col items-end gap-2.5 md:gap-3 short:gap-2 transition-all duration-500 ${
       atTable && cartCount > 0 ? "bottom-32 md:bottom-8" : "bottom-5 md:bottom-8"
-    }`}>
+    } ${phoneHidden}`}>
 
       {/* Always visible: View Menu or Back Home */}
       <Link
@@ -186,7 +189,7 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
     {!isMenuPage && !racing && <CatFishGrab target={menuRef} fishSrc={FISH_SRC} onFishGone={setFishGone} onPlay={() => setRacing(true)} />}
     {racing && <CatboRace onClose={() => setRacing(false)} />}
     {/* Closed mid discount claim: "Your race is still on", with the minutes left to come back */}
-    {!racing && <GameInProgress onResume={() => setRacing(true)} raised={atTable && cartCount > 0} />}
+    {!racing && <div className={phoneHidden}><GameInProgress onResume={() => setRacing(true)} raised={atTable && cartCount > 0} /></div>}
     </>
   );
 }

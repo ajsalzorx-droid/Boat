@@ -212,7 +212,7 @@ function StatusPill({ status, kitchen, kind }: { status: string; kitchen: Kitche
   );
 }
 
-function Dishes({ items, total }: { items: MyBooking["items"]; total: number | null }) {
+function Dishes({ items, total, tableCharge }: { items: MyBooking["items"]; total: number | null; tableCharge?: number | null }) {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   const count = items.reduce((n, i) => n + i.quantity, 0);
@@ -241,6 +241,12 @@ function Dishes({ items, total }: { items: MyBooking["items"]; total: number | n
               <span className="min-w-0"><span className="block text-[14px] text-navy/80">{i.name}</span><DishChoiceNote item={i} className="mt-1" /></span>
             </li>
           ))}
+          {tableCharge ? (
+            <li className="flex justify-between gap-3 px-4 py-2 text-[14px] text-navy/80">
+              <span>Table charge</span>
+              <span className="whitespace-nowrap">AED {formatPrice(tableCharge)}</span>
+            </li>
+          ) : null}
         </ul>
       )}
     </div>
@@ -274,7 +280,7 @@ function BookingCard({ b, updated, onRemoved }: { b: MyBooking; updated: boolean
         {b.cooking_minutes && b.items.length ? <span className="flex items-center gap-1.5"><ChefHat size={14} aria-hidden /> {cookingLabel(b.cooking_minutes)}</span> : null}
       </div>
       {b.note && <RestaurantNote text={b.note} />}
-      <Dishes items={b.items} total={b.items_total} />
+      <Dishes items={b.items} total={b.items_total} tableCharge={b.table_charge} />
       <CardFooter text={`Booked ${when(b.created_at)}`} kind="booking" id={b.id} removable={b.status === "cancelled" || b.kitchen === "done"} onRemoved={onRemoved} />
     </li>
   );
@@ -288,7 +294,9 @@ function DeliveryCard({ d, updated, onRemoved }: { d: MyDelivery; updated: boole
           <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[2px] text-ocean">
             <Truck size={13} aria-hidden /> Delivery
           </p>
-          <p className="font-playfair text-xl font-bold leading-tight">AED {formatPrice(d.items_total)}</p>
+          <p className="font-playfair text-xl font-bold leading-tight">
+            {d.items_total != null ? `AED ${formatPrice(d.items_total)}` : d.status === "cancelled" ? "Fresh catch" : "Price after weighing"}
+          </p>
         </div>
         <span className="flex flex-wrap items-center gap-2">
           {updated && <UpdatedTag />}

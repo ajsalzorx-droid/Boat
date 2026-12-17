@@ -6,6 +6,7 @@
 // Safe in client components (no database here); the server check is src/lib/fresh-catch-data.ts.
 
 import { SPICE_LEVELS, type DishChoices, type SpiceLevel } from '@/lib/dish-options'
+import { formatPrice } from '@/lib/offers'
 
 export const CATCH_STYLES = ['Arabic', 'Indian'] as const
 export type CatchStyle = (typeof CATCH_STYLES)[number]
@@ -20,10 +21,10 @@ export const CATCH_NOTE_MAX = 300
 // Fish in one order (more: call us)
 export const MAX_CATCH_FISH = 5
 
-// The fish is priced per kg (Admin -> Fish); the customer picks one of these weights
-export const CATCH_WEIGHTS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const
+// The fish itself is never charged, only its processing and cleaning (catchFishPrice). The customer types the weight, within
+// the weight taker's limits (WEIGH_MIN_KG to WEIGH_MAX_KG) and to the gram
 export const CATCH_DEFAULT_KG = 1
-export const isCatchWeight = (v: unknown): v is number => (CATCH_WEIGHTS as readonly unknown[]).includes(v)
+export const isCatchWeight = (v: unknown): v is number => isWeighedKg(v) && roundKg(v) === v
 export const kgLabel = (kg: number) => `${kg} kg`
 
 // Cleaned or unclean: "Unclean" adds the fish's cleaning charge (Admin -> Fish, flat, once per fish)
@@ -33,18 +34,55 @@ export const isCatchCleaning = (v: unknown): v is CatchCleaning => (CATCH_CLEANI
 export const cleaningLabel = (c: CatchCleaning) => (c === 'unclean' ? 'Unclean' : 'Cleaned')
 
 const round2 = (n: number) => Math.round(n * 100) / 100
-// One fish: its price per kg (offer already taken off) for the weight, plus its cleaning charge
-// when "Unclean". The cooking style's processing charge is added once per order, not here.
-// The order form and the server work it out the same way.
-export const catchFishPrice = (perKg: number, kg: number, cleaning: CatchCleaning, cleaningCharge: number | null | undefined) =>
-  round2(perKg * kg + (cleaning === 'unclean' ? cleaningCharge ?? 0 : 0))
-// The whole fresh catch order: every fish, plus the processing charge once
+// What one fish adds to the order: its processing charge for the weight (processingPerKg) and its
+// cleaning charge when "Unclean". The fish itself is not charged. The cooking style's
+// separate charges are added once per order, not here. The weight taker screen and the server work
+// it out the same way.
+export const catchFishPrice = (kg: number, cleaning: CatchCleaning, cleaningCharge: number | null | undefined, processing: number | null | undefined) =>
+  round2((cleaning === 'unclean' ? cleaningCharge ?? 0 : 0) + processingFor(processing, kg))
+// The processing charge for a fish's weight: AED 20 per kg, 1.5 kg = AED 30
+export const processingFor = (perKg: number | null | undefined, kg: number) => round2((perKg ?? 0) * kg)
+// An amount added to an order (AED), as saved or typed: null = none
+export const chargeAmount = (v: unknown): number | null => {
+  const n = Number(v)
+  return v == null || !Number.isFinite(n) || n <= 0 ? null : round2(n)
+}
+
+// A fish's own processing charge per kg (Admin -> Fish), used for that fish instead of the cooking style's.
+// null = not set: the cooking style's applies; 0 = no processing charge for this fish
+export const fishProcessing = (v: unknown): number | null => {
+  const n = Number(v)
+  return v == null || v === '' || !Number.isFinite(n) || n < 0 ? null : round2(n)
+}
+// The processing charge per kg for one fish: its own (fishProcessing), or else the cooking style's;
+// null = none
+export const processingPerKg = (own: number | null | undefined, style: number | null | undefined) => chargeAmount(own ?? style)
+
+// A cooking style's separate charges (Admin -> Cooking Styles): one for Indian, one for Arabic, on
+// top of its processing charge. Which one is added depends on the style the customer picks for the
+// fish: once per order whatever the weight (Indian and Arabic fish together: each once).
+export type StyleCharges = Partial<Record<CatchStyle, number | null>>
+export type StyleCharge = { style: CatchStyle; charge: number }
+export const styleChargesFor = (charges: StyleCharges | null | undefined, styles: readonly string[]): StyleCharge[] =>
+  CATCH_STYLES.flatMap((style) => {
+    const charge = styles.includes(style) ? chargeAmount(charges?.[style]) : null
+    return charge ? [{ style, charge }] : []
+  })
+// "Arabic +AED 15 · Indian +AED 10"; "" when neither has one
+export const styleChargesText = (charges: StyleCharges | null | undefined) =>
+  styleChargesFor(charges, CATCH_STYLES).map((c) => `${c.style} +AED ${formatPrice(c.charge)}`).join(' · ')
+// Everything added once per order: the separate charges of the styles used, and the processing charge
+// of an order from before it was per kg (FreshCatchInfo.charge)
+export const orderCharges = (processing: number | null | undefined, styleCharges: StyleCharge[] | null | undefined) =>
+  round2((processing ?? 0) + (styleCharges ?? []).reduce((sum, c) => sum + c.charge, 0))
+
+// The whole fresh catch order: every fish, plus the charges once (orderCharges)
 export const catchOrderTotal = (fishPrices: number[], charge = 0) => round2(fishPrices.reduce((sum, p) => sum + p, 0) + charge)
 
 // One fish the customer chose (sent from the form; checked again on the server)
 export type CatchFishChoice = {
   id: string // the fish's id (Admin -> Fish)
-  kg: number // one of CATCH_WEIGHTS
+  kg: number // typed by the customer (isCatchWeight)
   cleaning: CatchCleaning
   style: string
   spice: SpiceLevel | '' // '' = as the chef makes it
@@ -56,7 +94,7 @@ export type CatchChoice = {
   fish: CatchFishChoice[] // 1 to MAX_CATCH_FISH
   note: string
   // The cooking style the customer booked from (Admin -> Cooking Styles, its name; "" = none). Its
-  // processing charge is added once to the order, looked up on the server, never from the browser.
+  // charges are added once to the order, looked up on the server, never from the browser.
   cooking?: string
 }
 
@@ -71,12 +109,12 @@ export type FreshCatchFish = {
   name: string
   kg: number // the weight ordered; once weighed, the weight on the scale
   ordered_kg?: number | null // once weighed: the weight the customer chose
-  per_kg?: number | null // its price per kg when ordered, offer taken off (older orders: none)
   cleaning: CatchCleaning
   cleaning_charge?: number | null // added (when "Unclean"), included in price
+  processing_per_kg?: number | null // its processing charge per kg (processingPerKg), for its weight included in price; null = none
   style: string
-  discount?: number | null // a "Fresh catch fish" offer's % off the fish, included in price
-  price: number // the fish for its weight, with its cleaning charge (not the processing charge)
+  discount?: number | null // older orders (when the fish itself was charged): an offer's % off it
+  price: number // its processing and cleaning charge (not the order's charges); older orders: the fish itself too
 } & DishChoices
 
 // Saved with the booking or delivery, so the admin cards can tag it and show the choices.
@@ -86,9 +124,13 @@ export type FreshCatchInfo = {
   name: string // the fish (several: "Hammour, Kingfish")
   style: string
   kg?: number | null // older orders: the weight ordered (orders saved before fish were priced per kg have none)
-  price: number // every fish, with cleaning and the processing charge
+  price: number // every fish, with cleaning and the charges (and the table charge)
   cooking?: string | null // the cooking style (Admin -> Cooking Styles)
-  charge?: number | null // its processing charge (once per order), included in price
+  charge?: number | null // older orders (before it was per kg, see fish): its processing charge, once per order, included in price
+  style_charges?: StyleCharge[] // its separate charges for the styles ordered (each once per order), included in price
+  // A table booking's table charge, typed by the weight taker when confirming (null = none): included
+  // in price and the booking's total, shown as its own line (it is in no dish's price)
+  table_charge?: number | null
   discount?: number | null // older orders: a "Fresh catch fish" offer's % off the fish
   note?: string | null
   fish?: FreshCatchFish[]
@@ -103,26 +145,26 @@ export const WEIGH_MIN_KG = 0.05
 export const WEIGH_MAX_KG = 50
 export const isWeighedKg = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= WEIGH_MIN_KG && v <= WEIGH_MAX_KG
 export const roundKg = (kg: number) => Math.round(kg * 1000) / 1000
-// A fish's price per kg: saved with the order, or (orders from before it was saved) worked back
-// from its price for the weight ordered
-export const perKgOf = (f: Pick<FreshCatchFish, 'per_kg' | 'price' | 'kg' | 'ordered_kg' | 'cleaning_charge'>) =>
-  f.per_kg ?? round2((f.price - (f.cleaning_charge ?? 0)) / (f.ordered_kg ?? f.kg))
 // A fresh catch order that waits for the weight taker (orders with fish, not weighed yet)
 export const needsWeighing = (fc: FreshCatchInfo | null | undefined) => !!fc?.fish?.length && !fc.weighed_at
 
+// The table charge typed on the weight taker screen: AED 0 to 10,000
+export const TABLE_CHARGE_MAX = 10_000
+export const isTableCharge = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= TABLE_CHARGE_MAX
+
 // The order once weighed (kgs: each fish's weight on the scale, in the order's fish order): each
-// fish at its price per kg for that weight, with its cleaning charge as ordered; its dish line
-// (the order's first lines are its fish, see freshCatchLines) renamed and repriced, the processing
-// charge still once, in the first; the order's total changed by the difference only, so its other
-// dishes stay as they are. null when the order's lines don't start with its fish.
+// fish with its processing charge for that weight and its cleaning charge as ordered (an order
+// placed when the fish itself was charged: no longer); its dish line
+// (the order's first lines are its fish, see freshCatchLines) renamed and repriced, the charges
+// still once, in the first; the order's total changed by the difference only, so its other
+// dishes stay as they are. tableCharge: on top of it all, in no dish's price. null when the order's lines don't start with its fish.
 type CatchItem = { name: string; quantity: number; price: number } & DishChoices
-export function weighCatch(fc: FreshCatchInfo, items: CatchItem[], itemsTotal: number | null | undefined, kgs: number[]) {
+export function weighCatch(fc: FreshCatchInfo, items: CatchItem[], itemsTotal: number | null | undefined, kgs: number[], tableCharge = 0) {
   const fish = fc.fish ?? []
   if (!fish.length || kgs.length !== fish.length || items.length < fish.length) return null
-  const charge = fc.charge ?? 0
+  const charge = orderCharges(fc.charge, fc.style_charges)
   const weighed: FreshCatchFish[] = fish.map((f, i) => {
-    const perKg = perKgOf(f)
-    return { ...f, kg: kgs[i], ordered_kg: f.ordered_kg ?? f.kg, per_kg: perKg, price: catchFishPrice(perKg, kgs[i], f.cleaning, f.cleaning_charge) }
+    return { ...f, kg: kgs[i], ordered_kg: f.ordered_kg ?? f.kg, discount: null, price: catchFishPrice(kgs[i], f.cleaning, f.cleaning_charge, f.processing_per_kg) }
   })
   const sum = (lines: CatchItem[]) => lines.reduce((s, l) => s + l.price * l.quantity, 0)
   const lines = items.map((i) => ({ ...i }))
@@ -134,8 +176,8 @@ export function weighCatch(fc: FreshCatchInfo, items: CatchItem[], itemsTotal: n
   return {
     fish: weighed,
     items: lines,
-    itemsTotal: round2(totalBefore - before + sum(lines.slice(0, fish.length))),
-    total: catchOrderTotal(weighed.map((f) => f.price), charge),
+    itemsTotal: round2(totalBefore - before + sum(lines.slice(0, fish.length)) + tableCharge),
+    total: catchOrderTotal(weighed.map((f) => f.price), round2(charge + tableCharge)),
     changed: weighed.filter((f) => f.kg !== f.ordered_kg), // weighed differently from what was chosen
   }
 }
@@ -152,7 +194,7 @@ export function catchChoiceProblem(c: CatchChoice | null | undefined): string | 
   for (const [i, f] of c.fish.entries()) {
     const which = c.fish.length > 1 ? ` for fish ${i + 1}` : ''
     if (!f || typeof f.id !== 'string' || !f.id) return `Please choose a fish${which}.`
-    if (!isCatchWeight(f.kg)) return `Please choose the weight${which}.`
+    if (!isCatchWeight(f.kg)) return `Please enter the weight${which} in kg (${WEIGH_MIN_KG} to ${WEIGH_MAX_KG}).`
     if (!isCatchCleaning(f.cleaning)) return `Please choose cleaned or unclean${which}.`
     if (!(CATCH_STYLES as readonly string[]).includes(f.style)) return `Please choose a style (Arabic or Indian)${which}.`
     if (f.spice && !(SPICE_LEVELS as readonly string[]).includes(f.spice)) return `Please choose a spice level from the list${which}.`

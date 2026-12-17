@@ -42,28 +42,37 @@ import {
   CATCH_NOTE_MAX,
   CATCH_ORDER_TYPES,
   CATCH_STYLES,
-  CATCH_WEIGHTS,
+  roundKg,
   catchChoiceProblem,
-  catchFishPrice,
   catchOrderTotal,
+  chargeAmount,
   cleaningLabel,
+  isCatchWeight,
   kgLabel,
   MAX_CATCH_FISH,
+  processingFor,
+  processingPerKg,
+  styleChargesFor,
   type CatchChoice,
   type CatchFishChoice,
   type CatchOrderType,
+  type CatchStyle,
+  type StyleCharges,
 } from "@/lib/fresh-catch";
 import { createBooking, takenTables } from "@/app/book/actions";
 import { placeDeliveryOrder } from "@/app/menu/actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
 import TablePicker from "@/app/book/TablePicker";
 
-// price: per kg (Admin -> Fish); discount: a live "Fresh catch fish" offer's % (0 = none);
-// offerPrice: the price per kg with it taken off; cleaningCharge: added when "Unclean" (null = none)
-export type CatchFish = { id: string; name: string; origin: string; price: number; discount: number; offerPrice: number; cleaningCharge: number | null; image_url: string; ingredients: string[] };
+// cleaningCharge: added when "Unclean"
+// (null = none); processingCharge: its own per kg, instead of the cooking style's (null = the style's, 0 = none).
+// The fish itself is not charged; the final total comes on WhatsApp once it is weighed
+export type CatchFish = { id: string; name: string; origin: string; cleaningCharge: number | null; processingCharge: number | null; image_url: string; ingredients: string[] };
 
 // One fish on the form (key: for React only)
-type FishLine = CatchFishChoice & { key: number };
+// kgText: the weight as typed; kg is its number (0 = not a number yet)
+type FishLine = CatchFishChoice & { key: number; kgText: string };
+const typedKg = (text: string) => roundKg(Number(text.trim().replace(",", "."))) || 0;
 
 const QuietNavbar = memo(Navbar);
 const QuietPreorderPicker = memo(PreorderPicker);
@@ -90,8 +99,9 @@ export default function FreshCatchForm({
 }: {
   fish: CatchFish[];
   initialFish: string;
-  // The cooking style booked from (Admin -> Cooking Styles): its processing charge is added (null = none)
-  cookingStyle: { name: string; charge: number | null } | null;
+  // The cooking style booked from (Admin -> Cooking Styles): its processing charge per kg of
+  // fish is added (null = none), and its separate charge for each style picked (Indian, Arabic)
+  cookingStyle: { name: string; charge: number | null; styleCharges: StyleCharges } | null;
   initialStyle: string; // Indian or Arabic, from the cooking style booked from ("" = choose)
   tables: Table[];
   hours: { opens: string; closes: string };
@@ -113,7 +123,7 @@ export default function FreshCatchForm({
   // The fish (one or more, each with its weight, cleaning, style, spice) and a note for them all
   const nextKey = useRef(1);
   const [lines, setLines] = useState<FishLine[]>(() => [
-    { key: 0, id: initialFish, kg: CATCH_DEFAULT_KG, cleaning: "cleaned", style: initialStyle, spice: "", without: [] },
+    { key: 0, id: initialFish, kg: CATCH_DEFAULT_KG, kgText: String(CATCH_DEFAULT_KG), cleaning: "cleaned", style: initialStyle, spice: "", without: [] },
   ]);
   const [note, setNote] = useState("");
   const fishOf = (id: string) => fish.find((f) => f.id === id) ?? null;
@@ -184,7 +194,7 @@ export default function FreshCatchForm({
     [chosenTable],
   );
 
-  const updateLine = (key: number, change: Partial<CatchFishChoice>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...change } : l)));
+  const updateLine = (key: number, change: Partial<FishLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...change } : l)));
   const pickFish = (key: number, id: string) => updateLine(key, { id, without: [] }); // the ingredients belong to the fish
   const toggleIngredient = (key: number, ing: string) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, without: l.without.includes(ing) ? l.without.filter((x) => x !== ing) : [...l.without, ing] } : l)));
@@ -194,7 +204,7 @@ export default function FreshCatchForm({
     setLines((ls) => {
       if (ls.length >= MAX_CATCH_FISH) return ls;
       const next = fish.find((f) => !ls.some((l) => l.id === f.id)) ?? fish[0];
-      return [...ls, { key: nextKey.current++, id: next?.id ?? "", kg: CATCH_DEFAULT_KG, cleaning: "cleaned", style: ls[ls.length - 1]?.style ?? initialStyle, spice: "", without: [] }];
+      return [...ls, { key: nextKey.current++, id: next?.id ?? "", kg: CATCH_DEFAULT_KG, kgText: String(CATCH_DEFAULT_KG), cleaning: "cleaned", style: ls[ls.length - 1]?.style ?? initialStyle, spice: "", without: [] }];
     });
 
   const picked = ({ lat, lng, address }: PickedLocation) => {
@@ -206,23 +216,31 @@ export default function FreshCatchForm({
     autoFilled.current = true;
   };
 
-  const choice: CatchChoice = { fish: lines.map(({ key: _key, ...l }) => l), note, cooking: cookingStyle?.name ?? "" };
-  // Each fish for its weight (with its cleaning charge when "Unclean"), then the cooking style's
-  // processing charge once for the order (the server works out the same, from the database)
-  const charge = cookingStyle?.charge ?? 0;
-  const priced = lines.map((l) => {
-    const f = fishOf(l.id);
-    return {
-      line: l,
-      fish: f,
-      price: f ? catchFishPrice(f.offerPrice, l.kg, l.cleaning, f.cleaningCharge) : 0,
-      fullPrice: f ? catchFishPrice(f.price, l.kg, l.cleaning, f.cleaningCharge) : 0, // before the offer
-    };
-  });
-  const anyFish = priced.some((p) => p.fish);
-  const fishTotal = anyFish ? catchOrderTotal(priced.map((p) => p.price), charge) : 0;
+  const choice: CatchChoice = { fish: lines.map(({ key: _key, kgText: _kgText, ...l }) => l), note, cooking: cookingStyle?.name ?? "" };
+  const picks = lines.map((l) => ({ line: l, fish: fishOf(l.id) }));
+  const anyFish = picks.some((p) => p.fish);
+  const styleOption = (s: CatchStyle) => {
+    const extra = chargeAmount(cookingStyle?.styleCharges[s]);
+    return { value: s, label: extra ? `${s} (+AED ${formatPrice(extra)})` : s };
+  };
+  // The charges on top of the fish: each fish's processing for the weight typed (it changes with the
+  // weight; null = no usable weight typed yet) and cleaning when "Unclean", then the separate charge
+  // of each style, once for the order (the server works out the same, from the database)
+  const chargeLines: { key: string; label: string; detail?: string; amount: number | null }[] = [
+    ...picks.flatMap(({ line, fish: f }) => {
+      const perKg = f ? processingPerKg(f.processingCharge, cookingStyle?.charge) : null;
+      const weighs = isCatchWeight(line.kg);
+      return [
+        ...(perKg ? [{ key: `processing-${line.key}`, label: `${f!.name} processing`, detail: `(${weighs ? `${kgLabel(line.kg)} × ` : ""}AED ${formatPrice(perKg)}/kg)`, amount: weighs ? processingFor(perKg, line.kg) : null }] : []),
+        { key: `cleaning-${line.key}`, label: `${f?.name} cleaning charge`, amount: line.cleaning === "unclean" ? f?.cleaningCharge ?? 0 : 0 },
+      ];
+    }),
+    ...styleChargesFor(cookingStyle?.styleCharges, lines.map((l) => l.style)).map((c) => ({ key: c.style, label: `${c.style} style charge`, amount: c.charge })),
+  ].filter((c) => c.amount !== 0);
+  // Their total, without the fish's own price; null while a fish has no usable weight
+  const chargesTotal = chargeLines.some((c) => c.amount == null) ? null : catchOrderTotal(chargeLines.map((c) => c.amount ?? 0));
   // "1 kg Hammour (Arabic), 0.5 kg Kingfish (Indian)"
-  const orderSummary = priced
+  const orderSummary = picks
     .filter((p) => p.fish)
     .map((p) => `${kgLabel(p.line.kg)} ${p.fish!.name} (${p.line.style})`)
     .join(", ");
@@ -484,9 +502,9 @@ export default function FreshCatchForm({
                   )}
 
                   {/* The fish: one card each (weight, cleaned or unclean, style, spice), "Add
-                      Another Fish", then what the fish price is made of and a note for them all */}
+                      Another Fish", then the charges and a note for them all */}
                   <div className="flex flex-col gap-3">
-                    {priced.map(({ line: l, fish: f, price, fullPrice }, i) => {
+                    {picks.map(({ line: l, fish: f }, i) => {
                       const n = i + 1;
                       const several = lines.length > 1;
                       return (
@@ -508,7 +526,7 @@ export default function FreshCatchForm({
                                 searchable
                                 searchPlaceholder="Search fish"
                                 noMatchText="No fish found"
-                                options={fish.map((x) => ({ value: x.id, label: `${x.name}${x.origin ? ` (${x.origin})` : ""} · AED ${formatPrice(x.offerPrice)}/kg${x.discount ? ` (${x.discount}% off)` : ""}` }))}
+                                options={fish.map((x) => ({ value: x.id, label: `${x.name}${x.origin ? ` (${x.origin})` : ""}` }))}
                               />
                             </div>
                             {several && (
@@ -523,11 +541,25 @@ export default function FreshCatchForm({
                             )}
                           </div>
 
-                          {/* Priced per kg: the weight sets the price; "Unclean" adds the fish's cleaning charge */}
+                          {/* "Unclean" adds the fish's cleaning charge */}
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <label htmlFor={`fc-kg-${l.key}`} className={labelClass}>Weight *</label>
-                              <SelectMenu id={`fc-kg-${l.key}`} value={String(l.kg)} onChange={(v) => updateLine(l.key, { kg: Number(v) })} className={inputClass} listHeight={LIST_HEIGHT} options={CATCH_WEIGHTS.map((w) => ({ value: String(w), label: kgLabel(w) }))} />
+                              <div className="relative">
+                                <input
+                                  id={`fc-kg-${l.key}`}
+                                  type="text"
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  maxLength={6}
+                                  placeholder="e.g. 1.5"
+                                  value={l.kgText}
+                                  onChange={(e) => updateLine(l.key, { kgText: e.target.value, kg: typedKg(e.target.value) })}
+                                  onFocus={(e) => e.target.select()}
+                                  className={`${inputClass} pr-10`}
+                                />
+                                <span aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[14px] text-navy/50">kg</span>
+                              </div>
                             </div>
                             <div>
                               <label htmlFor={`fc-clean-${l.key}`} className={labelClass}>Cleaning *</label>
@@ -545,7 +577,7 @@ export default function FreshCatchForm({
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <label htmlFor={`fc-style-${l.key}`} className={labelClass}>Style *</label>
-                              <SelectMenu id={`fc-style-${l.key}`} value={l.style} onChange={(v) => updateLine(l.key, { style: v })} className={inputClass} listHeight={LIST_HEIGHT} options={[{ value: "", label: "Choose" }, ...CATCH_STYLES.map((s) => ({ value: s, label: s }))]} />
+                              <SelectMenu id={`fc-style-${l.key}`} value={l.style} onChange={(v) => updateLine(l.key, { style: v })} className={inputClass} listHeight={LIST_HEIGHT} options={[{ value: "", label: "Choose" }, ...CATCH_STYLES.map(styleOption)]} />
                             </div>
                             <div>
                               <label htmlFor={`fc-spice-${l.key}`} className={labelClass}>Spicy Level</label>
@@ -579,20 +611,6 @@ export default function FreshCatchForm({
                             </div>
                           )}
 
-                          {/* This fish's price: weight × price per kg, + cleaning when "Unclean" */}
-                          {f && (
-                            <div aria-live="polite" className="flex items-end justify-between gap-3 border-t border-navy/10 pt-3">
-                              <span className="min-w-0 text-[11px] leading-snug text-navy/60">
-                                {kgLabel(l.kg)} × AED {formatPrice(f.offerPrice)}/kg
-                                {l.cleaning === "unclean" && f.cleaningCharge ? ` + AED ${formatPrice(f.cleaningCharge)} cleaning` : ""}
-                                {f.discount > 0 && <span className="ml-1.5 rounded-full bg-offer px-1.5 py-0.5 text-[9px] font-bold text-white">{f.discount}% OFF</span>}
-                              </span>
-                              <span className="whitespace-nowrap text-[17px] font-bold leading-none text-navy">
-                                {f.discount > 0 && <s className="mr-1.5 text-[12px] font-normal text-navy/40">AED {formatPrice(fullPrice)}</s>}
-                                AED {formatPrice(price)}
-                              </span>
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -607,30 +625,18 @@ export default function FreshCatchForm({
                       </button>
                     )}
 
-                    {/* Every fish, then the processing charge once for the order */}
-                    {anyFish && (lines.length > 1 || charge > 0) && (
+                    {/* The charges and their total (the fish's own price is not shown to customers) */}
+                    {chargeLines.length > 0 && (
                       <div aria-live="polite" className="flex flex-col gap-1 rounded-xl border border-navy/10 px-4 py-3 text-[13px] text-navy/70">
-                        {priced.map(
-                          (p) =>
-                            p.fish && (
-                              <p key={p.line.key} className="flex justify-between gap-3">
-                                <span className="min-w-0">
-                                  {p.fish.name} · {kgLabel(p.line.kg)}
-                                  {p.line.cleaning === "unclean" ? " · Unclean" : ""}
-                                </span>
-                                <span className="whitespace-nowrap">AED {formatPrice(p.price)}</span>
-                              </p>
-                            ),
-                        )}
-                        {cookingStyle && charge > 0 && (
-                          <p className="flex justify-between gap-3">
-                            <span className="min-w-0">{cookingStyle.name} processing charge</span>
-                            <span className="whitespace-nowrap">AED {formatPrice(charge)}</span>
+                        {chargeLines.map((c) => (
+                          <p key={c.key} className="flex justify-between gap-3">
+                            <span className="min-w-0">{c.label}{c.detail && <> <span className="whitespace-nowrap text-navy/55">{c.detail}</span></>}</span>
+                            <span className="whitespace-nowrap">{c.amount == null ? "–" : `AED ${formatPrice(c.amount)}`}</span>
                           </p>
-                        )}
-                        <p className="mt-1 flex justify-between gap-3 border-t border-navy/10 pt-2 font-bold text-navy">
-                          <span>Fish total</span>
-                          <span className="whitespace-nowrap">AED {formatPrice(fishTotal)}</span>
+                        ))}
+                        <p className="mt-1 flex justify-between gap-3 border-t border-navy/10 pt-2 text-[14px] font-bold text-navy">
+                          <span>Total</span>
+                          <span className="whitespace-nowrap">{chargesTotal == null ? "–" : `AED ${formatPrice(chargesTotal)}`}</span>
                         </p>
                       </div>
                     )}
@@ -660,7 +666,7 @@ export default function FreshCatchForm({
                   >
                     {status === "sending"
                       ? "Sending..."
-                      : `${orderType === "table" ? "Book Table" : "Place Take Away Order"}${anyFish ? ` · AED ${formatPrice(fishTotal)}` : ""}`}
+                      : `${orderType === "table" ? "Book Table" : "Place Take Away Order"}`}
                   </button>
 
                   <p className="text-[12px] text-navy/50 text-center leading-relaxed">
@@ -669,7 +675,7 @@ export default function FreshCatchForm({
                       <Phone size={12} /> {restaurantPhone}
                     </a>{" "}
                     or{" "}
-                    <a href={whatsapp(anyFish ? `Hello, I would like to order ${priced.filter((p) => p.fish).map((p) => `${kgLabel(p.line.kg)} of ${p.fish!.name}`).join(" and ")}` : "Hello, I would like to order the fresh catch")} target="_blank" rel="noopener noreferrer" className="text-navy font-semibold hover:text-ocean">
+                    <a href={whatsapp(anyFish ? `Hello, I would like to order ${picks.filter((p) => p.fish).map((p) => `${p.line.kg ? `${kgLabel(p.line.kg)} of ` : ""}${p.fish!.name}`).join(" and ")}` : "Hello, I would like to order the fresh catch")} target="_blank" rel="noopener noreferrer" className="text-navy font-semibold hover:text-ocean">
                       WhatsApp us
                     </a>
                   </p>

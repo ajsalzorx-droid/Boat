@@ -10,12 +10,12 @@ import AddButton from "../AddButton";
 import Pagination from "../Pagination";
 import { usePaged } from "../use-admin-list";
 
-const EMPTY = { name: "", price: "", cleaning_charge: "", image_url: "" };
+const EMPTY = { name: "", cleaning_charge: "", processing_charge: "", image_url: "" };
 const PAGE_SIZE = 8;
 
 // Admin -> Fish: the fish customers choose from on the fresh catch order form (/fresh-catch).
-// Name, photo, price per kg (the customer picks the weight there) and a cleaning charge (added
-// when the customer chooses "Unclean"); add, edit, delete.
+// Name, photo, a cleaning charge (added when the customer chooses "Unclean") and its own processing charge per
+// kg (instead of the cooking style's); add, edit, delete.
 export default function AdminFishPage() {
   const [items, setItems] = useState<FishRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,7 +38,7 @@ export default function AdminFishPage() {
 
   const open = (item: FishRow | null) => {
     setEditingId(item?.id ?? null);
-    setForm(item ? { name: item.name, price: String(item.price), cleaning_charge: item.cleaning_charge == null ? "" : String(item.cleaning_charge), image_url: item.image_url || "" } : EMPTY);
+    setForm(item ? { name: item.name, cleaning_charge: item.cleaning_charge == null ? "" : String(item.cleaning_charge), processing_charge: item.processing_charge == null ? "" : String(item.processing_charge), image_url: item.image_url || "" } : EMPTY);
     setIsModalOpen(true);
   };
 
@@ -60,8 +60,8 @@ export default function AdminFishPage() {
     e.preventDefault();
     const payload = {
       name: form.name.trim(),
-      price: parseFloat(form.price),
       cleaning_charge: form.cleaning_charge.trim() === "" ? null : parseFloat(form.cleaning_charge),
+      processing_charge: form.processing_charge.trim() === "" ? null : parseFloat(form.processing_charge),
       image_url: form.image_url,
     };
     setSaving(true);
@@ -103,13 +103,13 @@ export default function AdminFishPage() {
       </div>
 
       <div data-lenis-prevent className="flex-1 min-h-[240px] overflow-auto overscroll-contain bg-white rounded-xl shadow-sm border border-gray-100 admin-scroll">
-        <table className="w-full max-md:min-w-[600px] text-left border-collapse">
+        <table className="w-full max-md:min-w-[720px] text-left border-collapse">
           <thead className="sticky top-0 z-[1] bg-gray-50 shadow-[0_1px_0_#f3f4f6]">
             <tr className="bg-gray-50 border-b border-gray-100 text-sm font-semibold text-gray-500">
               <th className="p-4 w-16">Image</th>
               <th className="p-4">Fish Name</th>
-              <th className="p-4">Price / kg</th>
               <th className="p-4">Cleaning</th>
+              <th className="p-4">Processing</th>
               <th className="p-4 text-right">Actions</th>
             </tr>
           </thead>
@@ -131,8 +131,10 @@ export default function AdminFishPage() {
                     )}
                   </td>
                   <td className="p-4 font-medium text-navy">{item.name}</td>
-                  <td className="p-4 text-navy font-bold whitespace-nowrap">AED {item.price} <span className="font-normal text-gray-500">/ kg</span></td>
                   <td className="p-4 text-navy whitespace-nowrap">{item.cleaning_charge ? `AED ${item.cleaning_charge}` : <span className="text-gray-400">None</span>}</td>
+                  <td className="p-4 text-navy whitespace-nowrap">
+                    {item.processing_charge == null ? <span className="text-gray-400">Cooking style&rsquo;s</span> : item.processing_charge === 0 ? <span className="text-gray-400">None</span> : <>AED {item.processing_charge} <span className="text-gray-500">/ kg</span></>}
+                  </td>
                   <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => open(item)} aria-label={`Edit ${item.name}`} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
                       <Edit size={16} />
@@ -168,17 +170,17 @@ export default function AdminFishPage() {
                 <input id="fish-name" required maxLength={120} type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Hammour" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
               </div>
               <div>
-                <label htmlFor="fish-price" className="block text-sm font-medium text-gray-700 mb-1">Price per kg (AED) *</label>
-                <div className="relative">
-                  <input id="fish-price" required type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="e.g. 95" aria-describedby="fish-price-help" className="w-full border border-gray-200 rounded-lg pl-4 pr-16 py-2 focus:ring-2 focus:ring-ocean outline-none" />
-                  <span aria-hidden className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400">/ kg</span>
-                </div>
-                <p id="fish-price-help" className="mt-1 text-xs text-gray-500">Customers choose the weight on the order form; the price is worked out from this.</p>
-              </div>
-              <div>
                 <label htmlFor="fish-cleaning" className="block text-sm font-medium text-gray-700 mb-1">Cleaning Charge (AED)</label>
                 <input id="fish-cleaning" type="number" min="0" max="10000" step="0.01" value={form.cleaning_charge} onChange={(e) => setForm({ ...form, cleaning_charge: e.target.value })} placeholder="e.g. 10" aria-describedby="fish-cleaning-help" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
                 <p id="fish-cleaning-help" className="mt-1 text-xs text-gray-500">Added once for this fish when the customer chooses &ldquo;Unclean&rdquo;. Leave empty for no charge.</p>
+              </div>
+              <div>
+                <label htmlFor="fish-processing" className="block text-sm font-medium text-gray-700 mb-1">Processing Charge per kg (AED)</label>
+                <div className="relative">
+                  <input id="fish-processing" type="number" min="0" max="10000" step="0.01" value={form.processing_charge} onChange={(e) => setForm({ ...form, processing_charge: e.target.value })} placeholder="Same as the cooking style" aria-describedby="fish-processing-help" className="w-full border border-gray-200 rounded-lg pl-4 pr-16 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                  <span aria-hidden className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400">/ kg</span>
+                </div>
+                <p id="fish-processing-help" className="mt-1 text-xs text-gray-500">Used for this fish instead of the cooking style&rsquo;s processing charge. Leave empty to use the cooking style&rsquo;s; type 0 for no charge.</p>
               </div>
               <div>
                 <span className="block text-sm font-medium text-gray-700 mb-1">Image</span>

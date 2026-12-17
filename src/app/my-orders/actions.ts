@@ -6,6 +6,7 @@ import type { Document, WithId } from 'mongodb'
 import { forgetPhone, verifiedPhone } from '@/lib/phone-verify'
 import { whatsappDigits, type BookingStatus, type BookingType } from '@/lib/bookings'
 import type { DeliveryStatus } from '@/lib/deliveries'
+import { needsWeighing } from '@/lib/fresh-catch'
 import type { KitchenStatus } from '@/lib/kitchen'
 import { dishImages, kitchenTickets, withImages } from '@/lib/kitchen-data'
 
@@ -25,7 +26,8 @@ export type MyBooking = {
   fish_type: string | null
   status: BookingStatus
   items: Item[]
-  items_total: number | null
+  items_total: number | null // null also while a fresh catch order waits for weighing
+  table_charge: number | null // added by the weight taker, included in items_total
   cooking_minutes: number | null
   kitchen: KitchenStatus | null // the pre-ordered food in the kitchen
   note: string | null // the restaurant's note, written when confirming
@@ -35,7 +37,7 @@ export type MyBooking = {
 export type MyDelivery = {
   id: string
   items: Item[]
-  items_total: number
+  items_total: number | null // null while a fresh catch order waits for weighing
   location: string
   status: DeliveryStatus
   cooking_minutes: number | null
@@ -92,7 +94,8 @@ export async function myOrders(): Promise<MyOrders> {
       fish_type: b.fish_type ?? null,
       status: b.status,
       items: items(b.items),
-      items_total: b.items_total ?? null,
+      items_total: needsWeighing(b.fresh_catch) ? null : (b.items_total ?? null),
+      table_charge: b.fresh_catch?.table_charge ?? null,
       cooking_minutes: b.cooking_minutes ?? null,
       kitchen: kitchenOf.get(`booking-${b._id}`) ?? null,
       // confirmed: the restaurant's note; cancelled: the reason given
@@ -102,7 +105,7 @@ export async function myOrders(): Promise<MyOrders> {
     deliveries: deliveries.map((d) => ({
       id: String(d._id),
       items: items(d.items),
-      items_total: d.items_total,
+      items_total: needsWeighing(d.fresh_catch) ? null : d.items_total,
       location: d.location,
       status: d.status,
       cooking_minutes: d.cooking_minutes ?? null,

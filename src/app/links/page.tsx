@@ -170,9 +170,9 @@ export default function LinksPage() {
               href="/menu"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-gradient-to-br from-[#C49A3C] to-[#8B6914] text-[#0A1628] font-medium tracking-wider shadow-[0_4px_20px_rgba(196,154,60,0.25),0_1px_3px_rgba(0,0,0,0.15)] hover:shadow-[0_6px_28px_rgba(196,154,60,0.35),0_2px_6px_rgba(0,0,0,0.2)] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-gradient-to-br from-[#C49A3C] to-[#8B6914] text-[#0A1628] font-medium tracking-wider shadow-[0_4px_20px_rgba(196,154,60,0.25),0_1px_3px_rgba(0,0,0,0.15)] hover:shadow-[0_6px_28px_rgba(196,154,60,0.35),0_2px_6px_rgba(0,0,0,0.2)] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 4h16v16H4z"/><path d="M4 10h16"/><path d="M10 4v16"/>
               </svg>
               {c.btn_menu}
@@ -189,9 +189,9 @@ export default function LinksPage() {
               href="/offer"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>
               </svg>
               {c.btn_offers}
@@ -208,9 +208,9 @@ export default function LinksPage() {
               href={c.review_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#A8C5B8]/10 text-[#A8C5B8] border border-[#A8C5B8]/20 backdrop-blur-md hover:border-[#A8C5B8]/40 hover:text-[#c2ddd2] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#A8C5B8]/10 text-[#A8C5B8] border border-[#A8C5B8]/20 backdrop-blur-md hover:border-[#A8C5B8]/40 hover:text-[#c2ddd2] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
               {c.btn_review}
@@ -227,9 +227,9 @@ export default function LinksPage() {
               href={c.visit_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
               </svg>
               {c.btn_visit}
@@ -246,9 +246,9 @@ export default function LinksPage() {
               href="/events"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
               </svg>
               {c.btn_events}
@@ -263,9 +263,9 @@ export default function LinksPage() {
           >
             <button
               onClick={saveContact}
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
               </svg>
               {c.btn_contact}
@@ -280,9 +280,9 @@ export default function LinksPage() {
           >
             <Link
               href="/your-fish"
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 3c.5 1.5-.5 1.5 0 3M12 2.5c.5 1.5-.5 1.5 0 3M15 3c.5 1.5-.5 1.5 0 3" />
                 <path d="M17 11.5l-13.6 1.8A2 2 0 002 15.3v.1A2 2 0 003.8 17.4l11.4 1A2 2 0 0017.3 16.6l1-5.1z" />
                 <path d="M18 11.5l5-1" />
@@ -299,9 +299,9 @@ export default function LinksPage() {
           >
             <button
               onClick={sharePage}
-              className="flex items-center justify-center gap-3 w-full p-4 rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
               </svg>
               {c.btn_share}
@@ -311,13 +311,13 @@ export default function LinksPage() {
 
         {/* Social Links, with WhatsApp, YouTube and Play & Win: on this page they are here instead of
             floating at the side (only the menu button floats here, src/components/FloatingActions.tsx).
-            Smaller on phones so all six fit in one row */}
+            Always one row: the circles shrink on narrow screens */}
         <motion.div
           id="socials"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 2.15 }}
-          className="flex flex-wrap items-center justify-center gap-3 mb-8"
+          className="w-full flex items-center justify-center gap-2 min-[360px]:gap-3 mb-8"
         >
           {([
             { id: "website", label: "Website", href: "/", icon: <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.92 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.987 7.987 0 0 1 5.08 16zm2.95-8H5.08a7.987 7.987 0 0 1 3.84-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm1.19 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-3.84 3.56zM16.48 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/> },
@@ -330,7 +330,7 @@ export default function LinksPage() {
             { id: "play", label: "Play & Win: Catbo Racing", href: REWARDS_HREF, internal: true },
           ] as { id: string; label: string; href: string; icon?: React.ReactNode; internal?: boolean }[]).map((social) => {
             const look =
-              "relative w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 hover:border-[#C49A3C]/35 hover:-translate-y-1 active:scale-[0.92] transition-all duration-300 group";
+              "relative flex-1 min-w-0 max-w-10 sm:max-w-12 aspect-square rounded-full flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 hover:border-[#C49A3C]/35 hover:-translate-y-1 active:scale-[0.92] transition-all duration-300 group";
             if (social.internal)
               return (
                 <Link key={social.id} href={social.href} aria-label={social.label} title="Play & Win" className={look}>

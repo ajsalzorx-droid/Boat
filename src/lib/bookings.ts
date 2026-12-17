@@ -326,7 +326,7 @@ export function confirmationMessage(b: {
   time: string
   items?: PreorderItem[] | null
   items_total?: number | null
-  fresh_catch?: { weighed_at?: string | Date | null } | null
+  fresh_catch?: { weighed_at?: string | Date | null; table_charge?: number | null } | null
 }, cookingTime?: string | null, note?: string | null) {
   const items = b.items ?? []
   // A fresh catch order: when its fish was weighed, under the fish and their prices (text only)
@@ -351,10 +351,12 @@ export function confirmationMessage(b: {
   const total = `AED ${formatPrice(b.items_total ?? Math.round(items.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100)}`
   const dishes = items.map((i) => `${i.quantity} x ${dishWithChoices(i)} (${lineTotal(i)})`).join(', ')
   const count = items.reduce((s, i) => s + i.quantity, 0)
+  // The weight taker's table charge: its own line, so the dishes and the total add up
+  const tableCharge = b.fresh_catch?.table_charge ? `AED ${formatPrice(b.fresh_catch.table_charge)}` : ''
   return {
     // Basic template only (no pre-order template set up): the dishes are mentioned briefly
     parts: [base[0], `${table} (${count} pre-ordered ${count === 1 ? 'dish' : 'dishes'}, total ${total})`, ...base.slice(2)],
-    preorderParts: [...base, dishes, total],
-    text: say(`\n\nYour pre-order:\n${items.map((i) => `• ${i.quantity} x ${dishWithChoices(i)} – ${lineTotal(i)}`).join('\n')}\nTotal: ${total}`),
+    preorderParts: [...base, tableCharge ? `${dishes}, Table charge (${tableCharge})` : dishes, total],
+    text: say(`\n\nYour pre-order:\n${items.map((i) => `• ${i.quantity} x ${dishWithChoices(i)} – ${lineTotal(i)}`).join('\n')}${tableCharge ? `\nTable charge: ${tableCharge}` : ''}\nTotal: ${total}`),
   }
 }
