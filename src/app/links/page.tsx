@@ -198,23 +198,23 @@ export default function LinksPage() {
             </Link>
           </motion.div>
 
-          {/* 3. Review Us */}
+          {/* 3. Fresh Catch */}
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 1.2 }}
           >
-            <a
-              href={c.review_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#A8C5B8]/10 text-[#A8C5B8] border border-[#A8C5B8]/20 backdrop-blur-md hover:border-[#A8C5B8]/40 hover:text-[#c2ddd2] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+            <Link
+              href="/your-fish"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
               <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                <path d="M9 3c.5 1.5-.5 1.5 0 3M12 2.5c.5 1.5-.5 1.5 0 3M15 3c.5 1.5-.5 1.5 0 3" />
+                <path d="M17 11.5l-13.6 1.8A2 2 0 002 15.3v.1A2 2 0 003.8 17.4l11.4 1A2 2 0 0017.3 16.6l1-5.1z" />
+                <path d="M18 11.5l5-1" />
               </svg>
-              {c.btn_review}
-            </a>
+              {c.btn_fresh}
+            </Link>
           </motion.div>
 
           {/* 4. Visit Us */}
@@ -272,23 +272,23 @@ export default function LinksPage() {
             </button>
           </motion.div>
 
-          {/* 7. Fresh Catch */}
+          {/* 7. Review Us */}
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 1.4 }}
           >
-            <Link
-              href="/your-fish"
-              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#D4C5A9]/5 text-[#D4C5A9] border border-[#D4C5A9]/15 backdrop-blur-md hover:border-[#D4C5A9]/30 hover:text-[#e4d5b9] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
+            <a
+              href={c.review_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-start text-left gap-3 w-full p-4 pl-[calc(50%-4rem)] rounded-lg bg-[#A8C5B8]/10 text-[#A8C5B8] border border-[#A8C5B8]/20 backdrop-blur-md hover:border-[#A8C5B8]/40 hover:text-[#c2ddd2] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-300"
             >
               <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 3c.5 1.5-.5 1.5 0 3M12 2.5c.5 1.5-.5 1.5 0 3M15 3c.5 1.5-.5 1.5 0 3" />
-                <path d="M17 11.5l-13.6 1.8A2 2 0 002 15.3v.1A2 2 0 003.8 17.4l11.4 1A2 2 0 0017.3 16.6l1-5.1z" />
-                <path d="M18 11.5l5-1" />
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
-              {c.btn_fresh}
-            </Link>
+              {c.btn_review}
+            </a>
           </motion.div>
 
           {/* 8. Share */}
