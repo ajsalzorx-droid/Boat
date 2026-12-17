@@ -6,6 +6,7 @@
 
 import { formatPrice } from '@/lib/offers'
 import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
+import { needsWeighing, type FreshCatchInfo } from '@/lib/fresh-catch'
 
 export type DeliveryStatus = 'new' | 'confirmed' | 'cancelled'
 
@@ -56,11 +57,14 @@ const lineTotal = (i: DeliveryItem) => `AED ${formatPrice(Math.round(i.price * i
 
 // Values for the WhatsApp templates (src/lib/whatsapp-api.ts). Template values can't hold line
 // breaks, so the dishes are one line, comma separated.
-export function deliveryMessageParams(d: { name: string; items: DeliveryItem[]; items_total: number; location: string }) {
+// A fresh catch order not weighed yet: no price on its fish (its first lines) and no total, as on
+// the order form; the confirmation has them once the weight taker has weighed the fish.
+export function deliveryMessageParams(d: { name: string; items: DeliveryItem[]; items_total: number; location: string; fresh_catch?: FreshCatchInfo | null }) {
+  const unpriced = needsWeighing(d.fresh_catch) ? d.fresh_catch!.fish!.length : 0
   return {
     customer_name: d.name,
-    dishes: d.items.map((i) => `${i.quantity} x ${dishWithChoices(i)} (${lineTotal(i)})`).join(', '),
-    total: `AED ${formatPrice(d.items_total)}`,
+    dishes: d.items.map((i, idx) => `${i.quantity} x ${dishWithChoices(i)}${idx < unpriced ? '' : ` (${lineTotal(i)})`}`).join(', '),
+    total: unpriced ? 'we will send it to you after weighing your fish' : `AED ${formatPrice(d.items_total)}`,
     location: d.location,
   }
 }

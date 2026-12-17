@@ -559,6 +559,9 @@ export const CONTENT_SECTIONS = [
       itemHeading('Style names', 'h3'),
       body('Explore some of the ways our chefs can prepare your fish — each method crafted to bring out the best in every catch.'),
       text('cta', 'Button', 'And Much More'),
+      // The note in a style's popup (src/components/StyleDetail.tsx), as on the printed menu
+      text('table_note_title', 'Table charge note – title', 'Complimentary Table Service', 'Shown when a style is opened.'),
+      area('table_note', 'Table charge note', 'Enjoy complimentary table seating with a minimum purchase of AED 15 per person. No additional table charges apply.'),
     ],
     list: {
       label: 'Styles',
@@ -567,7 +570,7 @@ export const CONTENT_SECTIONS = [
       fields: [
         { key: 'title', label: 'Name', type: 'text' },
         { key: 'description', label: 'Caption', type: 'text' },
-        { key: 'charge', label: 'Processing charge (AED)', type: 'text', hint: 'A number, e.g. 25. Shown on the card and its details; leave empty to hide.' },
+        { key: 'charge', label: 'Processing charge per kg (AED)', type: 'text', hint: 'A number, e.g. 25. Shown on the card and its details; leave empty to hide.' },
         ...listImage,
       ],
       default: [

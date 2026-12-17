@@ -350,6 +350,12 @@ export default function AdminBookingsPage() {
                         </li>
                       ))}
                     </ul>
+                    {b.fresh_catch?.table_charge ? (
+                      <p className="flex justify-between px-3 py-2 border-t border-gray-50 text-gray-500">
+                        <span>Table charge</span>
+                        <span>AED {formatPrice(b.fresh_catch.table_charge)}</span>
+                      </p>
+                    ) : null}
                     <p className="flex justify-between px-3 py-2 bg-gray-50 font-bold text-navy">
                       <span>Total</span>
                       <span>AED {formatPrice(b.items_total ?? 0)}</span>

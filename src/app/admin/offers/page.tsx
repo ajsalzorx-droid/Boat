@@ -59,13 +59,13 @@ export default function AdminOffersPage() {
   // The offers, searched on the server (title, description): debounced, and an older request is
   // aborted when a newer one starts (src/app/admin/use-admin-list.ts)
   const s = useDebouncedSearch();
-  const f = useAbortableFetch<{ offers: Offer[]; dishes: Dish[]; categories: string[]; fish?: { id: string; name: string; price: number }[]; broadcastReady: boolean; subscribers: number }>(
+  const f = useAbortableFetch<{ offers: Offer[]; dishes: Dish[]; categories: string[]; fish?: { id: string; name: string }[]; broadcastReady: boolean; subscribers: number }>(
     `/api/admin/offers?${new URLSearchParams({ q: s.query })}`
   );
   const offers = f.data?.offers ?? [];
   const dishes = f.data?.dishes ?? [];
   const menuCategories = f.data?.categories ?? [];
-  const fishList = f.data?.fish ?? []; // Admin -> Fish, for "Fresh catch fish" offers
+  const fishList = f.data?.fish ?? []; // Admin -> Fish, for the names in older "Fresh catch fish" offers
   const broadcast = { ready: f.data?.broadcastReady ?? false, subscribers: f.data?.subscribers ?? 0 };
   const loading = f.loading;
   const p = usePaged(offers, PAGE_SIZE, s.query); // newest added first, 8 a page
@@ -354,12 +354,11 @@ export default function AdminOffersPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Applies to *</label>
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {([["items", "Selected dishes"], ["categories", "Categories"], ["all", "Whole menu"], ["fish", "Fresh catch fish"]] as const).map(([value, label]) => (
+                  {([["items", "Selected dishes"], ["categories", "Categories"], ["all", "Whole menu"]] as const).map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
-                      // Dishes and fish share item_ids: moving between them starts the choice again
-                      onClick={() => setFormData({ ...formData, scope: value, ...((value === "fish") !== (formData.scope === "fish") && { item_ids: [] }) })}
+                      onClick={() => setFormData({ ...formData, scope: value, ...(formData.scope === "fish" && { item_ids: [] }) })}
                       className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
                         formData.scope === value ? "bg-navy text-white border-navy" : "border-gray-200 text-gray-600 hover:bg-gray-50"
                       }`}
@@ -439,36 +438,11 @@ export default function AdminOffersPage() {
                   <p className="text-sm text-gray-500 p-4 bg-gray-50 rounded-lg border border-gray-100">Every dish on the menu gets this discount.</p>
                 )}
 
-                {/* Fresh catch fish (Admin -> Fish): none ticked = every fish. Off the fish price only. */}
+                {/* An offer from when the fish itself was charged: it no longer does anything */}
                 {formData.scope === "fish" && (
-                  <div className="bg-gray-50 rounded-lg border border-gray-100">
-                    <p className="px-4 py-3 border-b border-gray-100 text-sm text-gray-500">
-                      Off the fish price on the fresh catch order form. The processing charge stays full. Tick fish, or none for every fish.
-                    </p>
-                    <div className="max-h-56 overflow-y-auto admin-scroll p-2">
-                      {fishList.length === 0 ? (
-                        <p className="p-3 text-sm text-gray-400 text-center">{f.pending ? "Loading fish..." : "No fish yet. Add them in Fish first."}</p>
-                      ) : (
-                        fishList.map((fish) => {
-                          const on = formData.item_ids.length === 0 || formData.item_ids.includes(fish.id);
-                          return (
-                            <label key={fish.id} className="flex items-center gap-3 px-2 py-2 rounded hover:bg-white cursor-pointer">
-                              <input type="checkbox" checked={formData.item_ids.includes(fish.id)} onChange={() => setFormData({ ...formData, item_ids: toggleIn(formData.item_ids, fish.id) })} className="w-4 h-4 text-ocean rounded border-gray-300 shrink-0" />
-                              <span className="text-sm text-navy flex-1 min-w-0 truncate">{fish.name}</span>
-                              <span className="text-xs font-bold text-navy whitespace-nowrap">
-                                AED {fish.price}
-                                {percent > 0 && percent <= MAX_OFFER_PERCENT && on && <span className="text-offer"> → {Math.round(fish.price * (100 - percent)) / 100}</span>}
-                                <span className="font-normal text-gray-500"> /kg</span>
-                              </span>
-                            </label>
-                          );
-                        })
-                      )}
-                    </div>
-                    <p className="px-4 py-2 border-t border-gray-100 text-xs text-gray-500">
-                      {formData.item_ids.length ? `${formData.item_ids.length} fish chosen` : "Every fish"}
-                    </p>
-                  </div>
+                  <p className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    This offer was for the fresh catch fish price, which is no longer charged, so it does nothing now. Choose dishes, categories or the whole menu, or delete it.
+                  </p>
                 )}
               </div>
 

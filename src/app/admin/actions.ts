@@ -27,17 +27,20 @@ import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/
 import {
   CATCH_STYLES,
   isCatchStyle,
+  isTableCharge,
   isWeighedKg,
   kgLabel,
   needsWeighing,
-  perKgOf,
   roundKg,
   STYLE_INGREDIENTS_MAX,
+  TABLE_CHARGE_MAX,
   weighCatch,
   WEIGH_MAX_KG,
   WEIGH_MIN_KG,
   type CatchCleaning,
   type FreshCatchInfo,
+  type StyleCharge,
+  type StyleCharges,
 } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
 import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
@@ -258,9 +261,10 @@ export async function moveMenuCategory(id: string, direction: 'up' | 'down') {
 
 // ---------- Fish (Admin -> Fish): the fish on the fresh catch order form (/fresh-catch) ----------
 
-// price: per kg; cleaning_charge: flat, added when the customer chooses "Unclean" (null = none)
-export type FishInput = { name: string; price: number; cleaning_charge: number | null; image_url: string }
-export type FishRow = Plain<{ name: string; price: number; cleaning_charge?: number | null; image_url: string; updated_at: string }>
+// cleaning_charge: flat, added when the customer chooses "Unclean" (null = none);
+// processing_charge: per kg, this fish's own, instead of the cooking style's (null = the style's, 0 = none)
+export type FishInput = { name: string; cleaning_charge: number | null; processing_charge: number | null; image_url: string }
+export type FishRow = Plain<{ name: string; cleaning_charge?: number | null; processing_charge?: number | null; image_url: string; updated_at: string }>
 
 export async function listFish() {
   return withAdmin(async (db) => {
@@ -272,14 +276,10 @@ export async function listFish() {
 
 export async function saveFish(id: string | null, input: FishInput) {
   return withAdmin(async (db) => {
-    // Cleaning charge: empty = none; otherwise AED 0 to 10,000
-    const raw = input?.cleaning_charge
-    const cleaning = raw === null || raw === undefined || (raw as unknown) === '' ? null : Number(raw)
-    if (cleaning !== null && (!Number.isFinite(cleaning) || cleaning < 0 || cleaning > 10000)) fail('Cleaning charge must be a number from 0 to 10,000, or empty.')
     const row = {
       name: text(input?.name, 'Fish name', 120, true),
-      price: price(input?.price),
-      cleaning_charge: cleaning === null ? null : Math.round(cleaning * 100) / 100,
+      cleaning_charge: chargeInput(input?.cleaning_charge, 'Cleaning charge'),
+      processing_charge: chargeInput(input?.processing_charge, 'Processing charge'),
       image_url: imageUrl(input?.image_url),
       updated_at: new Date(),
     }
@@ -300,8 +300,10 @@ export async function deleteFish(id: string) {
 // ---------- Cooking styles (Admin -> Fresh Catch -> Cooking Styles): Grilled, Tawa... on the Your Fish page ----------
 
 // cuisine: Indian or Arabic (CATCH_STYLES); ingredients: a short note shown on the Your Fish page
-export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null; cuisine: string; ingredients: string }
-export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; cuisine?: string; ingredients?: string; created_at: string }>
+// charge: the processing charge per kg of fish; style_charges: a separate charge for Indian and for Arabic, on top
+// of it, added by the style the customer picks (src/lib/fresh-catch.ts, styleChargesFor)
+export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null; style_charges: StyleCharges; cuisine: string; ingredients: string }
+export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; style_charges?: StyleCharges | null; cuisine?: string; ingredients?: string; created_at: string }>
 
 // Search ?q= (part of the name or the description): GET /api/admin/cooking-styles
 export async function listCookingStyles(search = '') {
@@ -312,12 +314,18 @@ export async function listCookingStyles(search = '') {
   })
 }
 
+// A charge typed on the fish or cooking style form: empty = none; otherwise AED 0 to 10,000
+function chargeInput(raw: unknown, field: string) {
+  if (raw === null || raw === undefined || raw === '') return null
+  const charge = Number(raw)
+  if (!Number.isFinite(charge) || charge < 0 || charge > 10000) fail(`${field} must be a number from 0 to 10,000, or empty.`)
+  return Math.round(charge * 100) / 100
+}
+
 export async function saveCookingStyle(id: string | null, input: CookingStyleInput) {
   return withAdmin(async (db) => {
-    // Processing charge: empty = none shown; otherwise AED 0 to 10,000
-    const raw = input?.charge
-    const charge = raw === null || raw === undefined || (raw as unknown) === '' ? null : Number(raw)
-    if (charge !== null && (!Number.isFinite(charge) || charge < 0 || charge > 10000)) fail('Processing charge must be a number from 0 to 10,000, or empty.')
+    const charge = chargeInput(input?.charge, 'Processing charge')
+    const styleCharges = Object.fromEntries(CATCH_STYLES.map((s) => [s, chargeInput(input?.style_charges?.[s], `${s} charge`)])) as StyleCharges
     if (!isCatchStyle(input?.cuisine)) fail(`Please choose the cooking style (${CATCH_STYLES.join(' or ')}).`)
     const row = {
       name: text(input?.name, 'Style name', 60, true),
@@ -325,7 +333,8 @@ export async function saveCookingStyle(id: string | null, input: CookingStyleInp
       cuisine: input.cuisine,
       ingredients: text(input?.ingredients, 'Ingredients', STYLE_INGREDIENTS_MAX),
       image_url: imageUrl(input?.image_url),
-      charge: charge === null ? null : Math.round(charge * 100) / 100,
+      charge,
+      style_charges: styleCharges,
       updated_at: new Date(),
     }
     const styles = db.collection<IdDoc>('cooking_styles')
@@ -372,15 +381,12 @@ export async function saveOffer(id: string | null, input: OfferInput) {
     if (!Number.isInteger(percent) || percent < 1 || percent > MAX_OFFER_PERCENT)
       fail(`Discount must be a whole number from 1 to ${MAX_OFFER_PERCENT} %.`)
     const scope = input?.scope
-    if (!['all', 'categories', 'items', 'fish'].includes(scope)) fail('Choose what the offer applies to.')
+    if (scope === 'fish') fail('The fish itself is no longer charged, so it can\'t have an offer. Please choose dishes, categories or the whole menu.')
+    if (!['all', 'categories', 'items'].includes(scope)) fail('Choose what the offer applies to.')
     const known = scope === 'categories' ? (await readMenuCategories(db)).map((c) => c.name) : []
     const categories = scope === 'categories' ? (Array.isArray(input.categories) ? input.categories : []).filter((c) => known.includes(c)) : []
     const picked = (Array.isArray(input?.item_ids) ? input.item_ids : []).map(String).slice(0, 200)
-    // Fresh catch fish: the chosen fish that still exist in Admin -> Fish (none chosen = every fish)
-    const fishIds = scope === 'fish' && picked.length
-      ? (await db.collection<IdDoc>('fish_list').find({ _id: { $in: picked } }, { projection: { _id: 1 } }).toArray()).map((f) => String(f._id))
-      : []
-    const itemIds = scope === 'items' ? picked : fishIds
+    const itemIds = scope === 'items' ? picked : []
     if (scope === 'categories' && !categories.length) fail('Choose at least one category.')
     if (scope === 'items' && !itemIds.length) fail('Choose at least one dish.')
     const startsAt = day(input?.start_day, 'Start date', 'start')
@@ -1278,12 +1284,12 @@ export async function listOffers(search = '') {
         .sort({ category: 1, name: 1 })
         .toArray(),
       readMenuCategories(db),
-      // For "Fresh catch fish" offers: Admin -> Fish
-      db.collection('fish_list').find({}, { projection: { name: 1, price: 1 } }).sort({ name: 1 }).toArray(),
+      // For older "Fresh catch fish" offers: the fish's names
+      db.collection('fish_list').find({}, { projection: { name: 1 } }).sort({ name: 1 }).toArray(),
     ])
     return {
       categories: categories.map((c) => c.name),
-      fish: fish.map((f) => ({ id: String(f._id), name: String(f.name), price: Number(f.price) })),
+      fish: fish.map((f) => ({ id: String(f._id), name: String(f.name) })),
       broadcastReady,
       subscribers, // the count only: numbers stay on the server
       offers: offers.map((d) => toPlain(d) as unknown as Offer),
@@ -1774,7 +1780,7 @@ export async function resendDeliveryConfirmation(id: string) {
 // ---------- Weight taker (/weight-taker): weighs fresh catch orders, then confirms them ----------
 // A fresh catch order with fish (a table booking or a take away from /fresh-catch) waits here as
 // "new" until a weight taker types each fish's actual weight. Then, in one step: the prices are
-// worked out again from the price per kg saved with the order (never from the browser), the order
+// worked out again from the charges saved with the order (never from the browser), the order
 // is confirmed, it goes to the kitchen screen, and the customer gets the WhatsApp confirmation with
 // the final weights and total. Admin and reception can't confirm these orders before (see
 // setBookingStatus / setDeliveryStatus). Weight takers see only what weighing needs: no phone
@@ -1800,11 +1806,10 @@ export type WeighFish = {
   name: string
   kg: number // weighed: the weight on the scale; waiting: the weight ordered
   ordered_kg: number
-  per_kg: number
   cleaning: CatchCleaning
   cleaning_charge: number | null
+  processing_per_kg: number | null // its processing charge per kg, for its weight in its price
   style: string
-  discount: number | null
   price: number
 } & DishChoices
 export type WeighOrder = {
@@ -1818,10 +1823,12 @@ export type WeighOrder = {
   due: string // when it is needed: the visit (table) or when it was ordered (take away)
   created_at: string
   cooking: string | null // the cooking style it was ordered from
-  charge: number | null // its processing charge, once per order
+  charge: number | null // older orders: its processing charge, once per order (now per kg, on each fish)
+  style_charges: StyleCharge[] // its separate charges for the styles ordered, each once per order
   note: string | null // the customer's note
   fish: WeighFish[]
-  total: number // the fish with the processing charge
+  table_charge: number | null // a table booking's table charge, typed here when confirming
+  total: number // the fish with the charges
   status: BookingStatus
   weighed_at: string | null
   weighed_by: string | null
@@ -1853,16 +1860,17 @@ function weighRow(kind: WeighKind, doc: WithId<Document>): WeighOrder {
     created_at: created,
     cooking: fc.cooking ?? null,
     charge: fc.charge ?? null,
+    style_charges: fc.style_charges ?? [],
+    table_charge: fc.table_charge ?? null,
     note: fc.note ?? null,
     fish: (fc.fish ?? []).map((f) => ({
       name: f.name,
       kg: f.kg,
       ordered_kg: f.ordered_kg ?? f.kg,
-      per_kg: perKgOf(f),
       cleaning: f.cleaning,
       cleaning_charge: f.cleaning_charge ?? null,
+      processing_per_kg: f.processing_per_kg ?? null,
       style: f.style,
-      discount: f.discount ?? null,
       price: f.price,
       ...savedChoices(f),
     })),
@@ -1903,8 +1911,9 @@ export async function weighOrders() {
   })
 }
 
-// "Confirm & send to kitchen": weights = each fish's actual weight in kg, in the order's fish order
-export async function weighAndConfirm(kind: WeighKind, id: string, weights: number[]) {
+// "Confirm & send to kitchen": weights = each fish's actual weight in kg, in the order's fish order;
+// tableCharge = added to a table booking's total (null = none)
+export async function weighAndConfirm(kind: WeighKind, id: string, weights: number[], tableCharge: number | null = null) {
   return withWeigher<BookingStatusResult & { total: number }>(async (db, user) => {
     if (kind !== 'booking' && kind !== 'delivery') fail('Invalid order.')
     const col = db.collection<IdDoc>(kind === 'booking' ? 'bookings' : 'deliveries')
@@ -1921,18 +1930,21 @@ export async function weighAndConfirm(kind: WeighKind, id: string, weights: numb
       if (!isWeighedKg(n)) fail(`Please enter ${f.name}'s weight (${WEIGH_MIN_KG} to ${WEIGH_MAX_KG} kg).`)
       return roundKg(n)
     })
+    if (tableCharge !== null && !isTableCharge(tableCharge)) fail(`Table charge must be a number from 0 to ${TABLE_CHARGE_MAX.toLocaleString('en-US')}, or empty.`)
+    if (tableCharge && kind !== 'booking') fail('Only table bookings can have a table charge.')
+    const table = tableCharge ? Math.round(tableCharge * 100) / 100 : 0
 
     // Each fish priced again for the weight on the scale (src/lib/fresh-catch.ts, weighCatch)
     const items = (doc.items ?? []) as ({ name: string; quantity: number; price: number } & DishChoices)[]
-    const result = weighCatch(fc, items, typeof doc.items_total === 'number' ? doc.items_total : null, kgs)
+    const result = weighCatch(fc, items, typeof doc.items_total === 'number' ? doc.items_total : null, kgs, table)
     if (!result) fail("This order's dishes don't match its fish. Please ask the admin.")
     const { fish: weighed, total, changed } = result
 
     // The customer is told when a weight differs from what they chose (in the WhatsApp message and My Orders)
     let note: string | null = changed.length
-      ? `Your fish was weighed: ${changed.map((f) => `${f.name} ${kgLabel(f.kg)} (you chose ${kgLabel(f.ordered_kg ?? f.kg)})`).join(', ')}. Prices are for the actual weight.`
+      ? `Your fish was weighed: ${changed.map((f) => `${f.name} ${kgLabel(f.kg)} (you chose ${kgLabel(f.ordered_kg ?? f.kg)})`).join(', ')}. Charges are for the actual weight.`
       : null
-    if (note && note.length > CUSTOMER_NOTE_MAX) note = 'Your fish was weighed: the weights and prices below are for the actual weight.'
+    if (note && note.length > CUSTOMER_NOTE_MAX) note = 'Your fish was weighed: the weights and charges below are for the actual weight.'
 
     const now = new Date()
     const set: Record<string, unknown> = {
@@ -1940,7 +1952,7 @@ export async function weighAndConfirm(kind: WeighKind, id: string, weights: numb
       updated_at: now,
       items: result.items,
       items_total: result.itemsTotal,
-      fresh_catch: { ...fc, fish: weighed, price: total, weighed_at: now, weighed_by: user.email },
+      fresh_catch: { ...fc, fish: weighed, price: total, table_charge: table || null, weighed_at: now, weighed_by: user.email },
       customer_note: note,
       ...(kind === 'delivery' && { cooking_minutes: null, ready_at: null }),
     }

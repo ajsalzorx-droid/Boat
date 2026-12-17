@@ -4,16 +4,17 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { CalendarDays, ChefHat, X } from "lucide-react";
+import { Asterisk, CalendarDays, ChefHat, X } from "lucide-react";
 import { whatsapp } from "@/lib/whatsapp";
 
-// charge: "AED 25", "" = none; cuisine: Indian or Arabic (the order form starts with it); ingredients: a short note
+// charge: "AED 25/kg", "" = none; cuisine: Indian or Arabic (the order form starts with it); ingredients: a short note
 export type CookingStyle = { title: string; description: string; image: string; alt?: string; charge?: string; cuisine?: string; ingredients?: string };
 
 // A preparation style (Fried, Grilled, Tawa...) from the Your Fish page, over the page: photo,
 // name, caption, then "Book" (the fresh catch order form) or "Ask on WhatsApp". Esc, the X or a
 // click outside closes it.
-export default function StyleDetail({ style, onClose }: { style: CookingStyle | null; onClose: () => void }) {
+// note: the table charge note (SEO Studio -> Your Fish -> Preparation Styles), as on the printed menu
+export default function StyleDetail({ style, note, onClose }: { style: CookingStyle | null; note?: { title: string; text: string }; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const isOpen = style !== null;
 
@@ -86,13 +87,22 @@ export default function StyleDetail({ style, onClose }: { style: CookingStyle | 
                 {style.ingredients}
               </p>
             )}
-            <p className="mb-8 text-[13px] leading-relaxed text-navy/55">
+            <p className="mb-6 text-[13px] leading-relaxed text-navy/55">
               Choose your fish from today&rsquo;s catch and tell us you would like it prepared {style.title} style. Our chefs will prepare it just the way you love it.
             </p>
+            {note?.text && (
+              <div role="note" className="mb-8 flex gap-2.5 rounded-xl border border-ocean/30 bg-ocean/10 px-4 py-3 text-navy">
+                <Asterisk size={18} className="mt-0.5 shrink-0" aria-hidden />
+                <div className="min-w-0">
+                  {note.title && <p className="font-playfair text-[15px] font-bold italic leading-snug">{note.title}</p>}
+                  <p className="mt-0.5 text-[13px] italic leading-relaxed text-navy/80">{note.text}</p>
+                </div>
+              </div>
+            )}
 
             <div className="mt-auto flex flex-col gap-3 lg:flex-row">
               <Link
-                href={`/fresh-catch?${new URLSearchParams({ cooking: style.title, ...(style.cuisine && { style: style.cuisine }) })}`} // the order adds this style's processing charge
+                href={`/fresh-catch?${new URLSearchParams({ cooking: style.title, ...(style.cuisine && { style: style.cuisine }) })}`} // the order adds this style's charges
                 className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-navy px-4 py-4 font-jost text-[11px] font-bold uppercase tracking-[2px] text-cream no-underline transition-colors hover:bg-ocean hover:text-navy"
               >
                 <CalendarDays size={16} aria-hidden /> Book
