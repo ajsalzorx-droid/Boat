@@ -93,7 +93,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
-                  placeholder={who ? `e.g. ${only === "weigher" ? "weigher" : who}` : "Email or username"}
+                  placeholder={who ? "Enter your username" : "Enter your email or username"}
                   required
                 />
               </div>
@@ -116,7 +116,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
                   required
                 />
               </div>
