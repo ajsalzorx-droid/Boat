@@ -84,7 +84,10 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
 
 // Delivery: where to bring the food. location = the address as typed; map = a pin from the
 // customer's phone ("Use my location"), optional
-export type DeliveryDetails = OrderCustomer & { location: string; map?: { lat: number; lng: number } | null }
+// takeaway: the cart's Take Away (collected at the restaurant): no location; shown in Admin -> Take Away
+export type DeliveryDetails = OrderCustomer & { location: string; map?: { lat: number; lng: number } | null; takeaway?: boolean }
+// What a take away's location says (the admin's card and the "we have your order" WhatsApp)
+const TAKEAWAY_LOCATION = 'Take away: collect at Boat Seafood'
 const DELIVERY_LOCATION_MAX = 200 // the form's maxLength matches (DishDetail.tsx)
 
 // catchChoice: a fresh catch takeaway (/fresh-catch): the fish is the order (menu dishes may be
@@ -95,11 +98,12 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
 
   const problem = customerProblem(details)
   if (problem) return { ok: false, error: problem }
-  const location = String(details?.location ?? '').trim().replace(/\s+/g, ' ')
+  const takeaway = details?.takeaway === true && !catchChoice
+  const location = takeaway ? TAKEAWAY_LOCATION : String(details?.location ?? '').trim().replace(/\s+/g, ' ')
   if (location.length < 5) return { ok: false, error: 'Please enter the delivery location (area, building, flat).' }
   if (location.length > DELIVERY_LOCATION_MAX || /[<>]/.test(location)) return { ok: false, error: 'Please enter a shorter location.' }
   let map: string | null = null
-  if (details.map) {
+  if (details.map && !takeaway) {
     const lat = Number(details.map.lat)
     const lng = Number(details.map.lng)
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return { ok: false, error: 'Could not read your location. Please type the address.' }
@@ -138,6 +142,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
       items: priced.items,
       items_total: priced.total,
       ...(fc?.ok && { fresh_catch: fc.info }),
+      ...(takeaway && { takeaway: true }),
       status: 'new',
       created_at: new Date(),
     })

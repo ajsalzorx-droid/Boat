@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, Scale, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, Scale, ShoppingBag, type LucideIcon } from "lucide-react";
 import { logout } from "./login/actions";
 import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
@@ -80,6 +80,12 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Fresh catch take aways (/fresh-catch -> Take Away), with the weight taker's status
+    title: "Take Away",
+    icon: ShoppingBag,
+    items: [{ name: "Take Away Orders", href: "/admin/take-away", icon: ShoppingBag }],
+  },
+  {
     title: "More",
     icon: SlidersHorizontal,
     items: [
@@ -143,7 +149,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   // Checked every few seconds, with the notifications: each new one (a booking, a delivery, a menu
   // order, a chef starting or completing an order) pops up with a chime, goes in the bell's list,
   // and the page on screen reloads its list at once (ADMIN_UPDATE_EVENT).
-  const [waiting, setWaiting] = useState({ bookings: 0, deliveries: 0 });
+  const [waiting, setWaiting] = useState({ bookings: 0, deliveries: 0, takeaways: 0 });
   const [events, setEvents] = useState<AdminEvent[]>([]);
   const told = useRef<Set<string> | null>(null); // the events already on screen (null = first check)
   const onLogin = pathname === "/admin/login";
@@ -162,7 +168,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       const res = await newOrderCounts().catch(() => null);
       if (stopped || !res?.ok || !res.data) return;
       const d = res.data;
-      setWaiting({ bookings: d.bookings, deliveries: d.deliveries });
+      setWaiting({ bookings: d.bookings, deliveries: d.deliveries, takeaways: d.takeaways });
       setEvents(d.events);
       const before = told.current;
       told.current = new Set(d.events.map((e) => e.key));
@@ -185,8 +191,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [onLogin, pathname, live]); // a page change checks at once (e.g. after confirming one)
-  const badgeFor: Record<string, number> = { "/admin/bookings": waiting.bookings, "/admin/deliveries": waiting.deliveries };
-  const waitingTotal = waiting.bookings + waiting.deliveries;
+  const badgeFor: Record<string, number> = { "/admin/bookings": waiting.bookings, "/admin/deliveries": waiting.deliveries, "/admin/take-away": waiting.takeaways };
+  const waitingTotal = waiting.bookings + waiting.deliveries + waiting.takeaways;
 
   // Deletes this browser's session cookie (other devices, e.g. the kitchen tablet, stay logged in)
   const handleLogout = async () => {

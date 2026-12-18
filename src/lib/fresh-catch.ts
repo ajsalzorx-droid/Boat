@@ -1,6 +1,6 @@
 // Fresh catch orders: one or more fish from Admin -> Fish, ordered on /fresh-catch (from a cooking
 // style's "Book", src/components/StyleDetail.tsx). The customer chooses a table booking (saved in
-// Admin -> Table Booking) or takeaway (saved in Admin -> Delivery); for each fish its weight,
+// Admin -> Table Booking) or takeaway (saved with the deliveries, shown in Admin -> Take Away); for each fish its weight,
 // cleaned or unclean, the style, how spicy and which ingredients to leave out; and can add a short
 // note. Both are tagged "Fresh Catch" there.
 // Safe in client components (no database here); the server check is src/lib/fresh-catch-data.ts.

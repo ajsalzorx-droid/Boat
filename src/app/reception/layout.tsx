@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, LayoutDashboard, LogOut, PanelLeft, Truck, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, LayoutDashboard, LogOut, PanelLeft, ShoppingBag, Truck, X, type LucideIcon } from "lucide-react";
 import { logout } from "../admin/login/actions";
 import Toaster, { toast } from "../admin/Toaster";
 import { newOrderCounts, type AdminEvent } from "../admin/actions";
@@ -22,6 +22,7 @@ const NAV: NavItem[] = [
   { name: "Dashboard", href: "/reception", icon: LayoutDashboard },
   { name: "Table Booking", href: "/reception/bookings", icon: CalendarDays },
   { name: "Delivery", href: "/reception/deliveries", icon: Truck },
+  { name: "Take Away", href: "/reception/take-away", icon: ShoppingBag }, // fresh catch take aways
 ];
 const AREA: DeskArea = { role: "reception", base: "/reception" };
 
@@ -30,7 +31,13 @@ const POLL_LIVE_MS = 30_000; // with live updates on: only a fallback
 
 // The notifications link to admin pages: here they open the desk's own page instead
 const deskHref = (href: string) =>
-  href.startsWith("/admin/bookings") ? "/reception/bookings" : href.startsWith("/admin/deliveries") ? "/reception/deliveries" : "/reception";
+  href.startsWith("/admin/bookings")
+    ? "/reception/bookings"
+    : href.startsWith("/admin/deliveries")
+      ? "/reception/deliveries"
+      : href.startsWith("/admin/take-away")
+        ? "/reception/take-away"
+        : "/reception";
 
 // A short two-note chime with each new notice (browsers allow it only after a click on the page)
 function chime() {
@@ -58,7 +65,7 @@ export default function ReceptionLayout({ children }: { children: ReactNode }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // New bookings and deliveries waiting for confirmation (red counts), and the notifications
-  const [waiting, setWaiting] = useState({ bookings: 0, deliveries: 0 });
+  const [waiting, setWaiting] = useState({ bookings: 0, deliveries: 0, takeaways: 0 });
   const [events, setEvents] = useState<AdminEvent[]>([]);
   const told = useRef<Set<string> | null>(null);
   const onLogin = pathname === "/reception/login";
@@ -75,7 +82,7 @@ export default function ReceptionLayout({ children }: { children: ReactNode }) {
       const res = await newOrderCounts().catch(() => null);
       if (stopped || !res?.ok || !res.data) return;
       const d = res.data;
-      setWaiting({ bookings: d.bookings, deliveries: d.deliveries });
+      setWaiting({ bookings: d.bookings, deliveries: d.deliveries, takeaways: d.takeaways });
       setEvents(d.events.map((e) => ({ ...e, href: deskHref(e.href) })));
       const before = told.current;
       told.current = new Set(d.events.map((e) => e.key));
@@ -98,8 +105,8 @@ export default function ReceptionLayout({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [onLogin, pathname, live]);
-  const badgeFor: Record<string, number> = { "/reception/bookings": waiting.bookings, "/reception/deliveries": waiting.deliveries };
-  const waitingTotal = waiting.bookings + waiting.deliveries;
+  const badgeFor: Record<string, number> = { "/reception/bookings": waiting.bookings, "/reception/deliveries": waiting.deliveries, "/reception/take-away": waiting.takeaways };
+  const waitingTotal = waiting.bookings + waiting.deliveries + waiting.takeaways;
 
   const handleLogout = async () => {
     setIsLoggingOut(true);

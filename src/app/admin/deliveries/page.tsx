@@ -3,6 +3,7 @@
 import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCatchTag";
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import LocationMap, { pinOf } from "../LocationMap";
@@ -19,6 +20,8 @@ import { SkeletonCards } from "../Skeleton";
 import { useDeskArea } from "../desk-role";
 
 // Admin -> Delivery: delivery orders from the website (a dish's "Add to order" -> Delivery).
+// Admin -> Take Away (/admin/take-away, /reception/take-away) is this same page for the take aways:
+// the cart's (/cart -> Take Away) and the fresh catch ones (with the weight taker's status).
 // Confirm asks for the cooking time, sends the food to the kitchen screen (src/lib/kitchen.ts) and the customer a WhatsApp
 // confirmation from Boat's number (with the cooking time and when it is ready).
 
@@ -59,11 +62,15 @@ type Data = { deliveries: DeliveryRow[]; total: number; counts: Record<DeliveryS
 export default function AdminDeliveriesPage() {
   // The reception desk (/reception/deliveries) uses this page too, without Delete
   const isAdmin = useDeskArea().role === "admin";
+  // On /admin/take-away and /reception/take-away: the fresh catch take aways instead of the deliveries
+  const takeaway = usePathname().endsWith("/take-away");
+  const kind = takeaway ? "takeaway" : "delivery";
+  const plural = takeaway ? "take away orders" : "deliveries";
   const [view, setView] = useState<View>({ status: "new", page: 0 });
   // Search on the server (name, phone, address, dish): debounced, and an older request is
   // aborted when a newer one starts (src/app/admin/use-admin-list.ts). A new search starts on page 1.
   const s = useDebouncedSearch(() => setView((v) => ({ ...v, page: 0 })));
-  const url = `/api/admin/deliveries?${new URLSearchParams({ page: String(view.page), size: String(PAGE_SIZE), status: view.status, q: s.query })}`;
+  const url = `/api/admin/deliveries?${new URLSearchParams({ page: String(view.page), size: String(PAGE_SIZE), status: view.status, q: s.query, kind })}`;
   const f = useAbortableFetch<Data>(url, {
     pollMs: POLL_MS, // new deliveries show up without reloading
     // This page has emptied (e.g. deliveries confirmed): go to the last page that still has some
@@ -218,8 +225,12 @@ export default function AdminDeliveriesPage() {
     <div className="space-y-6">
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
-          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Delivery</h1>
-          <p className="text-sm md:text-base text-gray-500">Delivery orders from the website. Confirm one to set its cooking time and send it to the kitchen.</p>
+          <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">{takeaway ? "Take Away" : "Delivery"}</h1>
+          <p className="text-sm md:text-base text-gray-500">
+            {takeaway
+              ? "Take away orders from the website, collected at the restaurant. A Fresh Catch take away is weighed by the weight taker first; confirm an order to send it to the kitchen."
+              : "Delivery orders from the website. Confirm one to set its cooking time and send it to the kitchen."}
+          </p>
         </div>
         <button
           onClick={load}
@@ -237,10 +248,10 @@ export default function AdminDeliveriesPage() {
         onClear={s.clearSearch}
         busy={s.typing || f.pending}
         placeholder="Search name, phone, address or dish"
-        label="Search deliveries"
+        label={`Search ${plural}`}
       />
 
-      <div aria-label="Delivery status" className="flex flex-wrap gap-2">
+      <div aria-label={takeaway ? "Take away status" : "Delivery status"} className="flex flex-wrap gap-2">
         {STATUSES.map((s) => (
           <button
             key={s.value}
@@ -276,12 +287,12 @@ export default function AdminDeliveriesPage() {
       )}
 
       {!loaded ? (
-        <SkeletonCards count={6} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6" label="Loading deliveries" />
+        <SkeletonCards count={6} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6" label={`Loading ${plural}`} />
       ) : rows.length === 0 ? (
         <div className="p-10 text-center bg-white rounded-xl border border-gray-100">
           <Truck size={40} className="mx-auto mb-3 text-gray-300" />
           <p className="font-playfair text-xl italic text-gray-400">
-            {s.query ? `No ${view.status === "all" ? "" : `${statusLabel} `}deliveries match “${s.query}”.` : `No ${view.status === "all" ? "" : `${statusLabel} `}deliveries.`}
+            {s.query ? `No ${view.status === "all" ? "" : `${statusLabel} `}${plural} match “${s.query}”.` : `No ${view.status === "all" ? "" : `${statusLabel} `}${plural}.`}
           </p>
         </div>
       ) : (
@@ -292,7 +303,7 @@ export default function AdminDeliveriesPage() {
               <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider mb-1 text-emerald-700">
-                    <Truck size={13} /> {d.fresh_catch ? "Take Away" : "Delivery"}
+                    <Truck size={13} /> {d.fresh_catch || d.takeaway ? "Take Away" : "Delivery"}
                   </span>
                   {d.fresh_catch && <span className="ml-2 align-top"><FreshCatchTag /></span>}
                   <p className="font-playfair text-xl font-bold text-navy leading-tight">AED {formatPrice(d.items_total)}</p>

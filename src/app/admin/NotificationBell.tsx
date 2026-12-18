@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarDays, ChefHat, CheckCircle2, Gift, Truck, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, ChefHat, CheckCircle2, Gift, ShoppingBag, Truck, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import type { AdminEvent, AdminEventKind } from "./actions";
 import { dubaiClock } from "@/lib/deliveries";
 
@@ -24,6 +24,7 @@ const readSeen = () => {
 const LOOK: Record<AdminEventKind, { icon: LucideIcon; tone: string }> = {
   booking: { icon: CalendarDays, tone: "bg-amber-100 text-amber-700" },
   delivery: { icon: Truck, tone: "bg-emerald-100 text-emerald-700" },
+  takeaway: { icon: ShoppingBag, tone: "bg-sky-100 text-sky-700" },
   order: { icon: UtensilsCrossed, tone: "bg-ocean/20 text-navy" },
   started: { icon: ChefHat, tone: "bg-orange-100 text-orange-700" },
   done: { icon: CheckCircle2, tone: "bg-green-100 text-green-700" },
@@ -40,6 +41,8 @@ export function eventText(e: AdminEvent) {
       return `📅 New table booking${from}`;
     case "delivery":
       return `🛵 New delivery order${from}`;
+    case "takeaway":
+      return `🛍️ New ${e.detail === "Take away" ? "take away order" : "Fresh Catch take away"}${from}`;
     case "order":
       return `🍽️ New order${from} (${e.detail})`;
     case "started":
