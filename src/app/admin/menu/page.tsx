@@ -23,6 +23,7 @@ export default function AdminMenuPage() {
   const [formData, setFormData] = useState({
     name: "",
     category: "",
+    subcategory: "",
     price: "",
     description: "",
     tag: "",
@@ -34,17 +35,24 @@ export default function AdminMenuPage() {
     spice_choice: true
   });
 
-  // The categories from the database (Admin -> Categories), for the Category dropdown
+  // The categories from the database (Admin -> Categories), for the Category dropdown, and each
+  // one's sub categories, for the Sub category dropdown
   const [categories, setCategories] = useState<string[]>([]);
+  const [subsOf, setSubsOf] = useState<Record<string, string[]>>({});
   const loadCategories = async () => {
     const res = await listMenuCategories();
-    if (res.ok) setCategories((res.data ?? []).map((c) => c.name));
+    if (!res.ok) return;
+    setCategories((res.data ?? []).map((c) => c.name));
+    setSubsOf(Object.fromEntries((res.data ?? []).map((c) => [c.name, c.subs])));
   };
   useEffect(() => {
     loadCategories();
   }, []);
   // A dish whose category was renamed elsewhere still shows its own one in the list
   const categoryOptions = formData.category && !categories.includes(formData.category) ? [formData.category, ...categories] : categories;
+  // The chosen category's sub categories (a dish's own one stays listed until it is changed)
+  const categorySubs = subsOf[formData.category] ?? [];
+  const subOptions = formData.subcategory && !categorySubs.includes(formData.subcategory) ? [formData.subcategory, ...categorySubs] : categorySubs;
 
   // Server-side pages + debounced, abortable search (GET /api/admin/menu-items)
   const list = useAdminList<MenuItemRow>("/api/admin/menu-items", PAGE_SIZE);
@@ -57,6 +65,7 @@ export default function AdminMenuPage() {
       setFormData({
         name: item.name,
         category: item.category,
+        subcategory: item.subcategory || "",
         price: item.price.toString(),
         description: item.description || "",
         tag: item.tag || "",
@@ -71,7 +80,7 @@ export default function AdminMenuPage() {
     } else {
       setEditingId(null);
       setFormData({
-        name: "", category: categories[0] ?? "", price: "", description: "", tag: "", image_url: "", dietary: "", ingredients: "", is_tall: false, is_wide: false, spice_choice: true
+        name: "", category: categories[0] ?? "", subcategory: "", price: "", description: "", tag: "", image_url: "", dietary: "", ingredients: "", is_tall: false, is_wide: false, spice_choice: true
       });
     }
     setIsModalOpen(true);
@@ -99,6 +108,7 @@ export default function AdminMenuPage() {
     const payload = {
       name: formData.name,
       category: formData.category,
+      subcategory: formData.subcategory,
       price: parseFloat(formData.price),
       description: formData.description,
       tag: formData.tag,
@@ -212,7 +222,7 @@ export default function AdminMenuPage() {
                     )}
                   </td>
                   <td className="p-4 font-medium text-navy">{item.name}</td>
-                  <td className="p-4 text-gray-500 text-sm">{item.category}</td>
+                  <td className="p-4 text-gray-500 text-sm">{item.category}{item.subcategory && <span className="block text-xs text-gray-400">{item.subcategory}</span>}</td>
                   <td className="p-4 text-navy font-bold">AED {item.price}</td>
                   <td className="p-4 text-right">
                     <button onClick={() => handleOpenModal(item)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
@@ -260,11 +270,18 @@ export default function AdminMenuPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Category *</label>
-                  <select required value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none">
+                  <select required value={formData.category} onChange={e => setFormData({...formData, category: e.target.value, subcategory: ""})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none">
                     {!formData.category && <option value="" disabled>Choose a category</option>}
                     {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                   <Link href="/admin/menu-categories" className="inline-block mt-1 text-xs text-navy/70 hover:text-navy hover:underline">Manage categories</Link>
+                </div>
+                <div>
+                  <label htmlFor="dish-subcategory" className="block text-sm font-medium text-gray-700 mb-1">Sub category</label>
+                  <select id="dish-subcategory" value={formData.subcategory} disabled={subOptions.length === 0} onChange={e => setFormData({...formData, subcategory: e.target.value})} className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none disabled:bg-gray-50 disabled:text-gray-400">
+                    <option value="">{subOptions.length ? "None" : "No sub categories"}</option>
+                    {subOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Tag (e.g., Signature)</label>

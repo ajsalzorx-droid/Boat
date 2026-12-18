@@ -18,6 +18,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { SkeletonCards } from "./Skeleton";
 import { useDeskArea } from "./desk-role";
+import { useBusy } from "./use-busy";
+import Spinner from "@/components/Spinner";
 
 
 // Orders per page (2 rows of 4 on wide screens)
@@ -125,8 +127,11 @@ export default function AdminDashboard() {
 
   const show = (filter: Tab, page: number) => setView({ filter, page });
 
+  // Complete and Cancel: a spinner on the button while the server works
+  const busy = useBusy();
   const completeOrder = async (id: string) => {
-    if (actionFailed(await completeOrderAction(id))) return;
+    const res = await busy.run(`${id}:complete`, () => completeOrderAction(id));
+    if (!res || actionFailed(res)) return;
     toast("Order marked as completed");
     loadData();
   };
@@ -193,8 +198,8 @@ export default function AdminDashboard() {
       confirmText: "Yes, cancel order",
     });
     if (reason === null) return;
-    const res = await cancelOrderAction(order.id, reason);
-    if (actionFailed(res)) return;
+    const res = await busy.run(`${order.id}:cancel`, () => cancelOrderAction(order.id, reason));
+    if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
     toast("Order cancelled");
     if (wa?.whatsapp === "sent") toast(`${order.name || "The customer"} was told on WhatsApp`);
@@ -508,7 +513,8 @@ export default function AdminDashboard() {
                         )}
                         <OrderActions
                           order={order}
-                          busy={sending === order.id}
+                          busy={sending === order.id || busy.anyFor(order.id)}
+                          doing={sending === order.id ? "move" : busy.is(`${order.id}:complete`) ? "complete" : busy.is(`${order.id}:cancel`) ? "cancel" : null}
                           onMove={() => sendToKitchen(order)}
                           onComplete={() => completeOrder(order.id)}
                           onCancel={() => cancelOrder(order)}
@@ -652,7 +658,7 @@ function TellCustomer({ order, busy, onTell }: { order: Order; busy: boolean; on
       disabled={busy}
       className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 py-2 text-[11px] font-bold uppercase tracking-wide transition-colors disabled:opacity-60"
     >
-      <Send size={13} aria-hidden /> Tell customer: cooking started
+      {busy ? <><Spinner size={13} /> Sending...</> : <><Send size={13} aria-hidden /> Tell customer: cooking started</>}
     </button>
   );
 }
@@ -662,6 +668,7 @@ function TellCustomer({ order, busy, onTell }: { order: Order; busy: boolean; on
 function OrderActions({
   order,
   busy,
+  doing,
   onMove,
   onComplete,
   onCancel,
@@ -669,6 +676,7 @@ function OrderActions({
 }: {
   order: Order;
   busy: boolean;
+  doing: "move" | "complete" | "cancel" | null; // which button shows the spinner
   onMove: () => void;
   onComplete: () => void;
   onCancel: () => void;
@@ -691,15 +699,15 @@ function OrderActions({
     );
   const k = order.kitchen && order.kitchen.status !== "cancelled" ? order.kitchen : null;
   const cancel = (
-    <button onClick={onCancel} aria-label={`Cancel ${who} order`} title="Cancel order" className={iconBtn}>
-      <X size={14} aria-hidden /> <span className="hidden min-[400px]:inline">Cancel</span>
+    <button onClick={onCancel} disabled={busy} aria-label={`Cancel ${who} order`} title="Cancel order" className={iconBtn}>
+      {doing === "cancel" ? <Spinner size={14} /> : <X size={14} aria-hidden />} <span className="hidden min-[400px]:inline">{doing === "cancel" ? "Cancelling..." : "Cancel"}</span>
     </button>
   );
   if (!k)
     return (
       <div className="flex gap-2">
         <button onClick={onMove} disabled={busy} className={`${btn} flex-1 bg-ocean text-navy hover:bg-navy hover:text-white`}>
-          <CookingPot size={15} aria-hidden /> {busy ? "Moving..." : "Move to kitchen"}
+          {doing === "move" ? <><Spinner /> Moving...</> : <><CookingPot size={15} aria-hidden /> Move to kitchen</>}
         </button>
         {cancel}
       </div>
@@ -707,8 +715,8 @@ function OrderActions({
   if (k.status === "done")
     return (
       <div className="flex gap-2">
-        <button onClick={onComplete} className={`${btn} flex-1 bg-green-500 text-white shadow-sm hover:bg-green-600`}>
-          <Check size={15} aria-hidden /> Complete Order
+        <button onClick={onComplete} disabled={busy} className={`${btn} flex-1 bg-green-500 text-white shadow-sm hover:bg-green-600`}>
+          {doing === "complete" ? <><Spinner /> Completing...</> : <><Check size={15} aria-hidden /> Complete Order</>}
         </button>
         {cancel}
       </div>

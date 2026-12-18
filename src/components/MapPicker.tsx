@@ -27,7 +27,9 @@ export default function MapPicker({ start, onPick, onClose }: { start: LatLng | 
   const [center, setCenter] = useState<LatLng>(start ?? RESTAURANT_PIN);
   const [address, setAddress] = useState<string | null>(null);
   const [looking, setLooking] = useState(true);
-  const [locating, setLocating] = useState(false);
+  // Finding the customer: Confirm waits for it. No spot chosen yet: it starts at once (locate() below),
+  // so it is on from the first moment, before the map has even loaded
+  const [locating, setLocating] = useState(!start);
   const [accuracy, setAccuracy] = useState<number | null>(null); // metres, of the best reading so far
   const [note, setNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -72,7 +74,10 @@ export default function MapPicker({ start, onPick, onClose }: { start: LatLng | 
   useEffect(() => stopWatching, []);
 
   const locate = () => {
-    if (!navigator.geolocation) return setNote("This browser can't share its location. Move the map to your place.");
+    if (!navigator.geolocation) {
+      setLocating(false);
+      return setNote("This browser can't share its location. Move the map to your place.");
+    }
     stopWatching();
     setLocating(true);
     setNote(null);
@@ -217,10 +222,12 @@ export default function MapPicker({ start, onPick, onClose }: { start: LatLng | 
               const found = await addressAt(center).catch(() => null);
               onPick({ ...center, address: found });
             }}
-            disabled={confirming}
-            className="flex items-center justify-center gap-2 rounded-lg bg-navy py-3.5 font-jost text-[11px] font-bold uppercase tracking-[3px] text-cream transition-colors hover:bg-ocean hover:text-navy"
+            // Not while the location is still being found: the pin would be confirmed in the wrong place
+            disabled={confirming || locating}
+            className="flex items-center justify-center gap-2 rounded-lg bg-navy py-3.5 font-jost text-[11px] font-bold uppercase tracking-[3px] text-cream transition-colors hover:bg-ocean hover:text-navy disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-navy disabled:hover:text-cream"
           >
-            <Check size={16} aria-hidden /> {confirming ? "Adding..." : "Confirm location"}
+            {locating ? <LocateFixed size={16} aria-hidden className="animate-pulse" /> : <Check size={16} aria-hidden />}
+            {confirming ? "Adding..." : locating ? "Finding your location..." : "Confirm location"}
           </button>
         </div>
       </div>

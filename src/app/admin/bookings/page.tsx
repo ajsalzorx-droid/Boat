@@ -16,6 +16,8 @@ import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitDate, type 
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { SkeletonCards } from "../Skeleton";
 import { useDeskArea } from "../desk-role";
+import { useBusy } from "../use-busy";
+import Spinner from "@/components/Spinner";
 
 // Bookings per page (2 rows of 3 on wide screens)
 const PAGE_SIZE = 9;
@@ -89,6 +91,8 @@ export default function AdminBookingsPage() {
   // The booking's messages, step by step like a delivery's: "cooking started" (once a chef started
   // the pre-order: when it is ready and a short note) and "table ready" (a short note)
   const [telling, setTelling] = useState<string | null>(null);
+  // Confirm, Cancel and Send WhatsApp: a spinner on the button while the server works
+  const busy = useBusy();
   const tellCooking = async (b: BookingRow) => {
     const picked = await confirmWithCookingTime({
       title: `Tell ${b.name} their dishes are being prepared?`,
@@ -166,8 +170,8 @@ export default function AdminBookingsPage() {
     }
     // The confirmation goes only from Boat's WhatsApp number (Wati), never from the staff
     // member's own phone. If it can't go yet, the card says so and "Send WhatsApp" tries again
-    const res = await setBookingStatus(b.id, status, cooking, status === "cancelled" ? reason : note);
-    if (actionFailed(res)) return;
+    const res = await busy.run(`${b.id}:${status}`, () => setBookingStatus(b.id, status, cooking, status === "cancelled" ? reason : note));
+    if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
     toast(status === "confirmed" ? `Booking for ${b.name} confirmed` : status === "cancelled" ? `Booking for ${b.name} cancelled` : `Booking for ${b.name} updated`);
     if (wa?.whatsapp === "sent") setNotice(`Confirmed. WhatsApp message sent to ${b.name} (${b.phone}) from Boat's number.`);
@@ -176,8 +180,8 @@ export default function AdminBookingsPage() {
   };
 
   const resend = async (b: BookingRow) => {
-    const res = await resendBookingConfirmation(b.id);
-    if (actionFailed(res)) return;
+    const res = await busy.run(`${b.id}:resend`, () => resendBookingConfirmation(b.id));
+    if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
     if (wa?.whatsapp === "sent") setNotice(`WhatsApp message sent to ${b.name} (${b.phone}) from Boat's number.`);
     else toast(`WhatsApp message not sent: ${wa?.error ?? "please try again"}`, "error");
@@ -395,17 +399,18 @@ export default function AdminBookingsPage() {
                 {/* Fresh catch with fish: the weight taker confirms it after weighing (/weight-taker) */}
                 {b.status === "new" && needsWeighing(b.fresh_catch) && <WaitingForWeighing />}
                 {b.status !== "confirmed" && !needsWeighing(b.fresh_catch) && (
-                  <button onClick={() => changeStatus(b, "confirmed")} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors">
-                    <Check size={15} /> Confirm
+                  <button onClick={() => changeStatus(b, "confirmed")} disabled={busy.anyFor(b.id)} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait">
+                    {busy.is(`${b.id}:confirmed`) ? <><Spinner /> Confirming...</> : <><Check size={15} /> Confirm</>}
                   </button>
                 )}
                 {b.status === "confirmed" && !b.whatsapp_sent_at && (
                   <button
                     onClick={() => resend(b)}
+                    disabled={busy.anyFor(b.id)}
                     title="Send the confirmation from Boat's WhatsApp number"
-                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait"
                   >
-                    <MessageCircle size={15} /> Send WhatsApp
+                    {busy.is(`${b.id}:resend`) ? <><Spinner /> Sending...</> : <><MessageCircle size={15} /> Send WhatsApp</>}
                   </button>
                 )}
                 {/* Step 3: the pre-order is being cooked (a chef pressed Start) */}
@@ -417,7 +422,7 @@ export default function AdminBookingsPage() {
                     </span>
                   ) : (
                     <button onClick={() => tellCooking(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
-                      <Send size={14} /> {telling === b.id ? "Sending..." : "Send: cooking started"}
+                      {telling === b.id ? <><Spinner size={14} /> Sending...</> : <><Send size={14} /> Send: cooking started</>}
                     </button>
                   )
                 )}
@@ -430,7 +435,7 @@ export default function AdminBookingsPage() {
                     </span>
                   ) : (
                     <button onClick={() => tellReady(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-navy text-white hover:bg-ocean hover:text-navy py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
-                      <CalendarDays size={14} /> {telling === b.id ? "Sending..." : "Send: table ready"}
+                      {telling === b.id ? <><Spinner size={14} /> Sending...</> : <><CalendarDays size={14} /> Send: table ready</>}
                     </button>
                   )
                 )}
@@ -443,13 +448,13 @@ export default function AdminBookingsPage() {
                     </span>
                   ) : (
                     <button onClick={() => tellComplete(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
-                      <Heart size={14} /> {telling === b.id ? "Sending..." : "Send: visit complete"}
+                      {telling === b.id ? <><Spinner size={14} /> Sending...</> : <><Heart size={14} /> Send: visit complete</>}
                     </button>
                   )
                 )}
                 {b.status !== "cancelled" && (
-                  <button onClick={() => changeStatus(b, "cancelled")} title="Cancel booking" aria-label={`Cancel booking for ${b.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">
-                    <X size={16} />
+                  <button onClick={() => changeStatus(b, "cancelled")} disabled={busy.anyFor(b.id)} title="Cancel booking" aria-label={`Cancel booking for ${b.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-70 disabled:cursor-wait">
+                    {busy.is(`${b.id}:cancelled`) ? <Spinner size={16} /> : <X size={16} />}
                   </button>
                 )}
                 {isAdmin && <button onClick={() => remove(b)} title="Delete booking" aria-label={`Delete booking for ${b.name}`} className="p-2.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors">

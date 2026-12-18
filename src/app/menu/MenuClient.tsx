@@ -31,7 +31,7 @@ const MENU_PAGE_SIZE = 9;
 // Dishes come from the server (page.tsx), so they are in the HTML Google reads.
 // tableNumber = ?table= from the QR code on the restaurant table. openOffers = ?offers (from the
 // homepage offers popup): start on the Offers tab.
-export default function MenuClient({ initialItems, menuCategories = MENU_CATEGORIES, tableNumber, openOffers = false, openDish = null, tables = [] }: { initialItems: MenuItem[]; menuCategories?: string[]; tableNumber: string | null; openOffers?: boolean; openDish?: string | null; tables?: Table[] }) {
+export default function MenuClient({ initialItems, menuCategories = MENU_CATEGORIES, subcategories = {}, tableNumber, openOffers = false, openDish = null, tables = [] }: { initialItems: MenuItem[]; menuCategories?: string[]; subcategories?: Record<string, string[]>; tableNumber: string | null; openOffers?: boolean; openDish?: string | null; tables?: Table[] }) {
   const { cart, addToCart, updateQuantity, clearCart, cartTotal, cartCount, isCartOpen, setIsCartOpen, setAtTable } = useCart();
   // At a table its order bar shows at the bottom (the floating buttons move up for it)
   useEffect(() => {
@@ -69,11 +69,17 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
 
   const dbMenuItems = initialItems;
 
+  // The open tab's sub categories that have dishes (Admin -> Categories), as chips under the tabs;
+  // activeSub: the chosen one ("" = all of the tab's dishes)
+  const [activeSub, setActiveSub] = useState("");
+  const tabSubs = (subcategories[activeCategory] ?? []).filter((sub) => dbMenuItems.some((item) => item.category === activeCategory && item.subcategory === sub));
+  const sub = tabSubs.includes(activeSub) ? activeSub : "";
+
   const filteredItems = activeCategory === "All"
     ? dbMenuItems
     : activeCategory === OFFERS_TAB
       ? dbMenuItems.filter(item => item.discount)
-      : dbMenuItems.filter(item => item.category === activeCategory);
+      : dbMenuItems.filter(item => item.category === activeCategory && (!sub || item.subcategory === sub));
 
   // Pages of dishes. For Google every dish stays in the page's HTML (the others are only hidden
   // from view), and the pages are buttons, not ?page= addresses: one /menu page holds the whole
@@ -83,6 +89,11 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
   const currentPage = Math.min(page, pageCount - 1);
   const showCategory = (cat: string) => {
     setActiveCategory(cat);
+    setActiveSub("");
+    setPage(0);
+  };
+  const showSub = (name: string) => {
+    setActiveSub(name);
     setPage(0);
   };
   const goToPage = (p: number) => {
@@ -238,11 +249,29 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
             ))}
           </div>
           </TabScroller>
+          {/* The open tab's sub categories: All, then each one */}
+          {tabSubs.length > 0 && (
+            <div role="group" aria-label={`${activeCategory}: sub categories`} className="tab-scroll mt-3 md:mt-4 flex gap-2 overflow-x-auto">
+              {["", ...tabSubs].map((name) => (
+                <button
+                  key={name || "all"}
+                  type="button"
+                  aria-pressed={sub === name}
+                  onClick={() => showSub(name)}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[11px] font-semibold tracking-[1.5px] uppercase transition-colors ${
+                    sub === name ? "border-navy bg-navy text-white" : "border-navy/15 bg-white text-navy/60 hover:border-navy/40 hover:text-navy"
+                  }`}
+                >
+                  {name || "All"}
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
 
         {/* Menu Grid */}
         <section className="px-8 md:px-20 py-20 min-h-[50vh]" aria-labelledby="menu-dishes-title">
-          <h2 id="menu-dishes-title" className="sr-only">{activeCategory === "All" ? "All dishes" : activeCategory}</h2>
+          <h2 id="menu-dishes-title" className="sr-only">{activeCategory === "All" ? "All dishes" : sub ? `${activeCategory}: ${sub}` : activeCategory}</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12">
             <AnimatePresence mode="popLayout">
             {filteredItems.map((item, i) => {

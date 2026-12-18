@@ -125,6 +125,7 @@ function found(res: { matchedCount?: number; deletedCount?: number }) {
 export type MenuItemInput = {
   name: string
   category: string
+  subcategory: string // one of the category's sub categories, or "" for none
   price: number
   description: string
   tag: string
@@ -141,6 +142,7 @@ export async function saveMenuItem(id: string | null, input: MenuItemInput) {
     const row = {
       name: text(input?.name, 'Name', 120, true),
       category: text(input?.category, 'Category', 60, true),
+      subcategory: text(input?.subcategory, 'Sub category', SUB_NAME_MAX),
       price: price(input?.price),
       description: text(input?.description, 'Description', 1000),
       tag: text(input?.tag, 'Tag', 40),
@@ -157,8 +159,10 @@ export async function saveMenuItem(id: string | null, input: MenuItemInput) {
       is_wide: !!input?.is_wide,
       spice_choice: !!input?.spice_choice,
     }
-    if (!(await readMenuCategories(db)).some((c) => c.name === row.category))
-      fail(`"${row.category}" is not a category. Add it under Menu & Content -> Categories first.`)
+    const category = (await readMenuCategories(db)).find((c) => c.name === row.category)
+    if (!category) fail(`"${row.category}" is not a category. Add it under Menu & Content -> Categories first.`)
+    if (row.subcategory && !category.subs.includes(row.subcategory))
+      fail(`"${row.subcategory}" is not a sub category of ${row.category}. Add it under Menu & Content -> Categories first.`)
 
     const items = db.collection<IdDoc>('menu_items')
     if (id) found(await items.updateOne({ _id: String(id) }, { $set: row }))
@@ -177,9 +181,31 @@ export async function deleteMenuItem(id: string) {
 // ---------- Menu categories ----------
 // Stored in menu_categories ({ name, sort }); the menu tabs and the dish form's dropdown read them.
 
-export type MenuCategoryRow = { id: string; name: string; sort: number; dishes: number }
+export type MenuCategoryRow = { id: string; name: string; sort: number; subs: string[]; dishes: number }
 
 const CATEGORY_NAME_MAX = 60
+const SUB_NAME_MAX = 60
+const SUBS_MAX = 30
+
+// A category's sub categories as typed in its form: from = the name it had (null = new), name = now
+export type SubCategoryEdit = { from: string | null; name: string }
+
+// The sub categories, checked: names tidied, none twice (any case), at most SUBS_MAX
+function cleanSubs(list: unknown): SubCategoryEdit[] {
+  const rows = (Array.isArray(list) ? list : []).map((r) => ({
+    from: typeof r?.from === 'string' && r.from ? r.from : null,
+    name: text(r?.name, 'Sub category name', SUB_NAME_MAX).replace(/\s+/g, ' '),
+  }))
+  const out: SubCategoryEdit[] = []
+  for (const r of rows) {
+    if (!r.name) continue
+    if (/[<>]/.test(r.name)) fail('A sub category name can not contain < or >.')
+    if (out.some((o) => o.name.toLowerCase() === r.name.toLowerCase())) fail(`"${r.name}" is in the list twice.`)
+    out.push(r)
+  }
+  if (out.length > SUBS_MAX) fail(`At most ${SUBS_MAX} sub categories in a category.`)
+  return out
+}
 
 // Every category in display order, with how many dishes use each. search: part of the name,
 // searched in the database (Admin -> Categories reads it through GET /api/admin/menu-categories,
@@ -207,25 +233,41 @@ async function uniqueCategoryName(db: Db, value: unknown, exceptId?: string) {
   return name
 }
 
-export async function addMenuCategory(name: string) {
+export async function addMenuCategory(name: string, subs: SubCategoryEdit[] = []) {
   return withAdmin(async (db) => {
     const clean = await uniqueCategoryName(db, name)
+    const subNames = cleanSubs(subs).map((r) => r.name)
     const last = (await readMenuCategories(db)).at(-1)
-    await db.collection<IdDoc>('menu_categories').insertOne({ _id: newId(), name: clean, sort: (last?.sort ?? -1) + 1, created_at: new Date() })
+    await db.collection<IdDoc>('menu_categories').insertOne({ _id: newId(), name: clean, sort: (last?.sort ?? -1) + 1, subs: subNames, created_at: new Date() })
     refreshSite(MENU_TAG)
   })
 }
 
-// Renaming also moves its dishes and the offers that name it to the new name
-export async function renameMenuCategory(id: string, name: string) {
+// Edit: the name and the sub categories. A new name moves its dishes and the offers that name it.
+// A renamed sub category takes its dishes along; a removed one leaves its dishes in the category,
+// with no sub category.
+export async function saveMenuCategory(id: string, name: string, subs: SubCategoryEdit[]) {
   return withAdmin(async (db) => {
     const current = (await readMenuCategories(db)).find((c) => c.id === String(id))
     if (!current) fail('This category no longer exists. Please refresh.')
     const clean = await uniqueCategoryName(db, name, current.id)
-    if (clean === current.name) return
-    await db.collection<IdDoc>('menu_categories').updateOne({ _id: current.id }, { $set: { name: clean } })
-    await db.collection('menu_items').updateMany({ category: current.name }, { $set: { category: clean } })
-    await db.collection('offers').updateMany({ categories: current.name }, { $set: { 'categories.$[c]': clean } }, { arrayFilters: [{ c: current.name }] })
+    const rows = cleanSubs(subs).map((r) => ({ ...r, from: r.from && current.subs.includes(r.from) ? r.from : null }))
+    const subNames = rows.map((r) => r.name)
+    const dishes = db.collection('menu_items')
+    await db.collection<IdDoc>('menu_categories').updateOne({ _id: current.id }, { $set: { name: clean, subs: subNames } })
+    if (clean !== current.name) {
+      await dishes.updateMany({ category: current.name }, { $set: { category: clean } })
+      await db.collection('offers').updateMany({ categories: current.name }, { $set: { 'categories.$[c]': clean } }, { arrayFilters: [{ c: current.name }] })
+    }
+    // Renamed sub categories first (in two steps, so two that swap names don't mix their dishes),
+    // then the dishes of removed ones lose theirs
+    const renamed = rows.filter((r) => r.from && r.from !== r.name)
+    const parked = (i: number) => `\u0000renaming:${current.id}:${i}`
+    for (const [i, r] of renamed.entries()) await dishes.updateMany({ category: clean, subcategory: r.from }, { $set: { subcategory: parked(i) } })
+    for (const [i, r] of renamed.entries()) await dishes.updateMany({ category: clean, subcategory: parked(i) }, { $set: { subcategory: r.name } })
+    const kept = new Set(rows.map((r) => r.from).filter(Boolean))
+    const removed = current.subs.filter((sub) => !kept.has(sub) && !subNames.includes(sub))
+    if (removed.length) await dishes.updateMany({ category: clean, subcategory: { $in: removed } }, { $set: { subcategory: '' } })
     refreshSite(MENU_TAG)
   })
 }
@@ -1259,6 +1301,7 @@ export type MenuItemRow = Plain<{
   is_tall: boolean | null
   is_wide: boolean | null
   spice_choice?: boolean | null
+  subcategory?: string | null
   is_active: boolean
   created_at: string
 }>

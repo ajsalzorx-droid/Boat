@@ -15,6 +15,7 @@ import type { Chef } from "@/lib/kitchen";
 import { kitchenCompleteOrder, kitchenDeleteDone, kitchenOrders, kitchenStartOrder, type KitchenOrder } from "./actions";
 import { useLive } from "@/lib/use-live";
 import { SkeletonCards } from "@/app/admin/Skeleton";
+import Spinner from "@/components/Spinner";
 
 // The kitchen screen: only confirmed food (deliveries and booking pre-orders once the admin confirms
 // them; a table's order once the admin presses Move to kitchen, src/lib/kitchen.ts).
@@ -366,7 +367,7 @@ export default function KitchenPage() {
                             title="Delete (admin)"
                             className="shrink-0 flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-3 text-[11px] font-bold uppercase tracking-[1px] text-red-600 hover:bg-red-50 disabled:opacity-60"
                           >
-                            <Trash2 size={14} aria-hidden /> Delete
+                            {busy === order.id ? <Spinner size={14} /> : <Trash2 size={14} aria-hidden />} Delete
                           </button>
                         )}
                       </div>
@@ -376,7 +377,7 @@ export default function KitchenPage() {
                         disabled={busy === order.id}
                         className="w-full bg-green-500 hover:bg-green-600 text-white py-4 rounded-lg shadow-sm flex items-center justify-center gap-2 transition-all font-bold text-[11px] tracking-[2px] uppercase disabled:opacity-60"
                       >
-                        <Check size={18} /> {busy === order.id ? "Completing..." : "Complete"}
+                        {busy === order.id ? <><Spinner size={18} /> Completing...</> : <><Check size={18} /> Complete</>}
                       </button>
                     ) : (
                       <button
@@ -384,7 +385,7 @@ export default function KitchenPage() {
                         disabled={busy === order.id}
                         className="w-full bg-ocean hover:bg-navy hover:text-white text-navy py-4 rounded-lg flex items-center justify-center gap-2 transition-all font-bold text-[11px] tracking-[2px] uppercase disabled:opacity-60"
                       >
-                        <Flame size={18} /> {busy === order.id ? "Starting..." : "Start processing"}
+                        {busy === order.id ? <><Spinner size={18} /> Starting...</> : <><Flame size={18} /> Start processing</>}
                       </button>
                     )}
                   </div>

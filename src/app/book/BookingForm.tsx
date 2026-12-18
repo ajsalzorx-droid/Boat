@@ -40,6 +40,7 @@ import {
 } from "@/lib/bookings";
 import { createBooking, takenTables } from "./actions";
 import PreorderPicker, { type PreorderDish } from "./PreorderPicker";
+import Spinner from "@/components/Spinner";
 import TablePicker from "./TablePicker";
 import PhoneVerify from "@/components/PhoneVerify";
 import Toaster, { toast } from "@/app/admin/Toaster";
@@ -461,7 +462,7 @@ export default function BookingForm({
                       disabled={status === "sending"}
                       className="w-full bg-navy text-white rounded-lg py-4 font-jost text-[10px] sm:text-[11px] font-bold tracking-[3px] uppercase hover:bg-ocean hover:text-navy transition-colors disabled:opacity-60"
                     >
-                      {status === "sending" ? "Sending..." : type === "fish" ? "Send Fish Request" : "Request Table"}
+                      {status === "sending" ? <span className="inline-flex items-center justify-center gap-2"><Spinner size={14} /> Sending...</span> : type === "fish" ? "Send Fish Request" : "Request Table"}
                     </button>
 
                     <p className="text-[12px] text-navy/50 text-center leading-relaxed">

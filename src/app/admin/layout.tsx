@@ -224,14 +224,14 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         key={item.name}
         href={item.href}
         onClick={closeSidebar}
-        className={`flex items-center gap-3 rounded-lg transition-colors ${nested ? "pl-6 pr-4 py-2.5" : "px-4 py-3"} ${
+        className={`flex items-center gap-3 rounded-lg transition-colors ${nested ? "pl-4 pr-3 py-2.5" : "px-4 py-3"} ${
           isActive
             ? "bg-ocean/20 text-ocean font-semibold"
             : "text-white/60 hover:bg-white/5 hover:text-white"
         }`}
       >
         <Icon size={nested ? 18 : 20} />
-        <span className="text-sm tracking-wide">{item.name}</span>
+        <span className="text-sm tracking-wide whitespace-nowrap">{item.name}</span>
         {badgeFor[item.href] ? (
           <span
             className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center"
@@ -315,7 +315,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                   className={`grid transition-[grid-template-rows] duration-200 ease-out ${isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
                 >
                   <div className="overflow-hidden" inert={!isOpen}>
-                    <div className="ml-6 mt-1 mb-2 border-l border-white/10 flex flex-col gap-1">
+                    <div className="ml-4 mt-1 mb-2 border-l border-white/10 flex flex-col gap-1">
                       {group.items.map((item) => renderLink(item, true))}
                     </div>
                   </div>
