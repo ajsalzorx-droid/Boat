@@ -15,6 +15,7 @@ import { actionFailed, confirmDialog } from "@/app/admin/client-helpers";
 import Toaster, { toast } from "@/app/admin/Toaster";
 import { SkeletonCards } from "@/app/admin/Skeleton";
 import Pagination from "@/app/admin/Pagination";
+import Spinner from "@/components/Spinner";
 import { resendWeighedConfirmation, weighAndConfirm, weighOrders, type WeighOrder } from "@/app/admin/actions";
 
 // The weight taker screen: only fresh catch orders (/fresh-catch) that wait for their fish to be
@@ -503,7 +504,7 @@ function WeighForm({
         >
           {busy ? (
             <>
-              <RefreshCw size={16} className="animate-spin" aria-hidden /> Confirming...
+              <Spinner size={16} /> Confirming...
             </>
           ) : (
             <>
@@ -580,7 +581,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
                 disabled={busy}
                 className="flex items-center gap-1.5 bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 disabled:opacity-50 px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors"
               >
-                <MessageCircle size={13} aria-hidden /> {busy ? "Sending..." : "Send WhatsApp again"}
+                {busy ? <><Spinner size={13} /> Sending...</> : <><MessageCircle size={13} aria-hidden /> Send WhatsApp again</>}
               </button>
             </div>
           ))}

@@ -21,7 +21,7 @@ export function WaitingForWeighing() {
       title="The weight taker confirms this order after weighing the fish"
       className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-100 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider"
     >
-      <Scale size={15} aria-hidden /> Waiting for weighing
+      <Scale size={15} aria-hidden /> Awaiting weight
     </span>
   );
 }

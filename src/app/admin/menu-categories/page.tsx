@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Edit, Tags, Trash2, X } from "lucide-react";
-import { addMenuCategory, deleteMenuCategory, moveMenuCategory, renameMenuCategory, type MenuCategoryRow } from "../actions";
+import { ArrowDown, ArrowUp, Edit, Plus, Tags, Trash2, X } from "lucide-react";
+import { addMenuCategory, deleteMenuCategory, moveMenuCategory, saveMenuCategory, type MenuCategoryRow, type SubCategoryEdit } from "../actions";
 import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import { SkeletonRows } from "../Skeleton";
@@ -12,7 +12,29 @@ import Pagination from "../Pagination";
 import AddButton from "../AddButton";
 
 const NAME_MAX = 60;
+const SUB_MAX = 60;
+const SUBS_MAX = 30;
 const PAGE_SIZE = 8;
+
+// The form: a new category (id null) or one being edited; subs: its sub categories, each with the
+// name it had (from: null = new), so a renamed one takes its dishes along
+type SubRow = SubCategoryEdit & { key: string };
+type Form = { id: string | null; name: string; subs: SubRow[] };
+let subKey = 0;
+// The sub category rows that repeat a name above them (any case, spaces ignored): shown in red and
+// Save stays off until they are changed (the server refuses them too)
+const repeatedSubs = (subs: SubRow[]) => {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const r of subs) {
+    const name = r.name.trim().replace(/\s+/g, " ").toLowerCase();
+    if (!name) continue;
+    if (seen.has(name)) repeated.add(r.key);
+    seen.add(name);
+  }
+  return repeated;
+};
+const subRow = (name: string, from: string | null): SubRow => ({ key: `sub-${++subKey}`, name, from });
 
 // The list with rows i and j changed places (a category moved up or down)
 const swap = <T,>(list: T[], i: number, j: number) => {
@@ -34,8 +56,7 @@ export default function AdminMenuCategoriesPage() {
   // In menu order (the order the arrows set, not newest first: it is the order of the menu tabs)
   const p = usePaged(rows, PAGE_SIZE, s.query);
   const [busy, setBusy] = useState(false);
-  // The form: a new category (id null) or renaming one
-  const [form, setForm] = useState<{ id: string | null; name: string } | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
 
   // Runs one change: shown on screen at once (show), then saved; a reload follows. Refused: the
   // list goes back as it was
@@ -60,14 +81,16 @@ export default function AdminMenuCategoriesPage() {
     e.preventDefault();
     if (!form) return;
     const name = form.name.trim();
-    if (!name) return;
+    if (!name || repeatedSubs(form.subs).size) return;
+    const subs = form.subs.map(({ from, name }) => ({ from, name: name.trim() })).filter((r) => r.name);
+    const subNames = subs.map((r) => r.name);
     const current = form.id ? rows.find((r) => r.id === form.id) : null;
-    if (current && current.name === name) return setForm(null);
+    if (current && current.name === name && subNames.join("\n") === current.subs.join("\n") && subs.every((r) => r.from === null || r.from === r.name)) return setForm(null);
     const typed = form;
     setForm(null); // closed at once; opens again as it was if the server refuses
     const ok = typed.id
-      ? await run(() => renameMenuCategory(typed.id!, name), `Renamed to "${name}"`, (list) => list.map((r) => (r.id === typed.id ? { ...r, name } : r)))
-      : await run(() => addMenuCategory(name), `"${name}" added`, (list) => [...list, { id: pendingId(), name, sort: list.length, dishes: 0 }]);
+      ? await run(() => saveMenuCategory(typed.id!, name, subs), `"${name}" saved`, (list) => list.map((r) => (r.id === typed.id ? { ...r, name, subs: subNames } : r)))
+      : await run(() => addMenuCategory(name, subs), `"${name}" added`, (list) => [...list, { id: pendingId(), name, sort: list.length, subs: subNames, dishes: 0 }]);
     if (ok && !typed.id) p.goToPage(Math.floor(rows.length / PAGE_SIZE)); // a new category goes last: show its page
     if (!ok) setForm(typed);
   };
@@ -87,9 +110,9 @@ export default function AdminMenuCategoriesPage() {
       <div className="shrink-0 flex flex-col items-end md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Menu Categories</h1>
-          <p className="text-sm md:text-base text-gray-500">The sections of your menu: the tabs on the menu page and the Category dropdown when you add a dish.</p>
+          <p className="text-sm md:text-base text-gray-500">The sections of your menu: the tabs on the menu page and the Category dropdown when you add a dish. Each can have sub categories (e.g. Starters: Hot, Cold).</p>
         </div>
-        <AddButton onClick={() => setForm({ id: null, name: "" })}>Add Category</AddButton>
+        <AddButton onClick={() => setForm({ id: null, name: "", subs: [] })}>Add Category</AddButton>
       </div>
 
       <div className="shrink-0 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
@@ -149,10 +172,20 @@ export default function AdminMenuCategoriesPage() {
                       </button>
                     </div>
                   </td>
-                  <td className="p-4 font-medium text-navy">{row.name}</td>
+                  <td className="p-4">
+                    <p className="font-medium text-navy">{row.name}</p>
+                    {/* Its sub categories, as small chips */}
+                    {row.subs.length > 0 && (
+                      <p className="mt-1.5 flex flex-wrap gap-1.5">
+                        {row.subs.map((sub, j) => (
+                          <span key={`${j}-${sub}`} className="rounded-full bg-ocean/10 px-2 py-0.5 text-xs text-navy/80">{sub}</span>
+                        ))}
+                      </p>
+                    )}
+                  </td>
                   <td className="p-4 text-gray-500 text-sm">{row.dishes}</td>
                   <td className="p-4 text-right whitespace-nowrap">
-                    <button type="button" aria-label={`Edit ${row.name}`} onClick={() => setForm({ id: row.id, name: row.name })} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
+                    <button type="button" aria-label={`Edit ${row.name}`} onClick={() => setForm({ id: row.id, name: row.name, subs: row.subs.map((sub) => subRow(sub, sub)) })} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
                       <Edit size={16} />
                     </button>
                     <button
@@ -178,7 +211,7 @@ export default function AdminMenuCategoriesPage() {
         <Pagination page={p.page} pageSize={p.size} total={p.total} onPage={p.goToPage} disabled={f.loading} noun={p.total === 1 ? "category" : "categories"} label="Categories pages" />
       </div>
 
-      {form &&<CategoryForm form={form} busy={busy} onChange={(name) => setForm({ ...form, name })} onSave={save} onClose={() => setForm(null)} />}
+      {form && <CategoryForm form={form} busy={busy} onChange={setForm} onSave={save} onClose={() => setForm(null)} />}
     </div>
   );
 }
@@ -191,24 +224,38 @@ function CategoryForm({
   onSave,
   onClose,
 }: {
-  form: { id: string | null; name: string };
+  form: Form;
   busy: boolean;
-  onChange: (name: string) => void;
+  onChange: (form: Form) => void;
   onSave: (e: React.FormEvent) => void;
   onClose: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  // The name field gets the cursor once, when the form opens (not on every key typed: that would
+  // pull the cursor out of a sub category field)
   useEffect(() => {
     input.current?.focus();
+  }, []);
+  // Esc closes it
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const editing = !!form.id;
+  const repeated = repeatedSubs(form.subs);
+  const setSub = (key: string, name: string) => onChange({ ...form, subs: form.subs.map((r) => (r.key === key ? { ...r, name } : r)) });
+  const removeSub = (key: string) => onChange({ ...form, subs: form.subs.filter((r) => r.key !== key) });
+  const subsBox = useRef<HTMLDivElement>(null);
+  const addSub = () => {
+    onChange({ ...form, subs: [...form.subs, subRow("", null)] });
+    // the new field gets the cursor
+    window.setTimeout(() => [...(subsBox.current?.querySelectorAll<HTMLInputElement>("input") ?? [])].at(-1)?.focus(), 0);
+  };
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="category-form-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col">
         <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100">
           <h2 id="category-form-title" className="flex items-center gap-2 text-xl font-bold text-navy">
             <Tags size={20} className="text-ocean" aria-hidden /> {editing ? "Edit Category" : "Add Category"}
@@ -217,7 +264,7 @@ function CategoryForm({
             <X size={22} />
           </button>
         </div>
-        <form onSubmit={onSave} className="p-6 space-y-4">
+        <form onSubmit={onSave} data-lenis-prevent className="p-6 space-y-4 overflow-y-auto overscroll-contain admin-scroll">
           <div>
             <label htmlFor="category-name" className="block text-sm font-medium text-gray-700 mb-1">Category name *</label>
             <input
@@ -227,7 +274,7 @@ function CategoryForm({
               type="text"
               value={form.name}
               maxLength={NAME_MAX}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={(e) => onChange({ ...form, name: e.target.value })}
               placeholder="e.g. Lunch"
               className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean focus:border-ocean outline-none"
             />
@@ -236,9 +283,53 @@ function CategoryForm({
               <span>{form.name.length}/{NAME_MAX}</span>
             </p>
           </div>
+          {/* Sub categories: chips under this category's tab on the menu, and a dropdown in the dish form */}
+          <div>
+            <p className="block text-sm font-medium text-gray-700 mb-1">Sub categories</p>
+            <div ref={subsBox} className="space-y-2">
+              {form.subs.map((r, i) => (
+                <div key={r.key}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label={`Sub category ${i + 1}`}
+                    aria-invalid={repeated.has(r.key) || undefined}
+                    aria-describedby={repeated.has(r.key) ? `${r.key}-error` : undefined}
+                    value={r.name}
+                    maxLength={SUB_MAX}
+                    onChange={(e) => setSub(r.key, e.target.value)}
+                    onKeyDown={(e) => {
+                      // Enter in the last field adds the next one (instead of saving the form)
+                      if (e.key === "Enter" && r.name.trim() && !repeated.has(r.key) && i === form.subs.length - 1 && form.subs.length < SUBS_MAX) {
+                        e.preventDefault();
+                        addSub();
+                      }
+                    }}
+                    placeholder="e.g. Hot Starters"
+                    className={`flex-1 min-w-0 border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none ${repeated.has(r.key) ? "border-red-400 focus:ring-red-200 focus:border-red-400" : "border-gray-200 focus:ring-ocean focus:border-ocean"}`}
+                  />
+                  <button type="button" onClick={() => removeSub(r.key)} aria-label={`Remove ${r.name || "this sub category"}`} className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+                {repeated.has(r.key) && (
+                  <p id={`${r.key}-error`} className="mt-1 text-xs text-red-500">&ldquo;{r.name.trim()}&rdquo; is already in the list. Change or remove it.</p>
+                )}
+                </div>
+              ))}
+            </div>
+            {form.subs.length < SUBS_MAX && (
+              <button type="button" onClick={addSub} className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ocean hover:text-navy">
+                <Plus size={16} aria-hidden /> Add sub category
+              </button>
+            )}
+            <p className="mt-1 text-xs text-gray-400">
+              {editing ? "Optional. A renamed one keeps its dishes; a removed one leaves its dishes in this category without a sub category." : "Optional. Choose one for each dish in the dish form."}
+            </p>
+          </div>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-5 py-2 text-gray-600 hover:bg-gray-100 rounded-lg font-medium transition-colors">Cancel</button>
-            <button type="submit" disabled={busy || !form.name.trim()} className="px-5 py-2 bg-navy text-white rounded-lg font-medium hover:bg-navy-light transition-colors disabled:opacity-50">
+            <button type="submit" disabled={busy || !form.name.trim() || repeated.size > 0} className="px-5 py-2 bg-navy text-white rounded-lg font-medium hover:bg-navy-light transition-colors disabled:opacity-50">
               {busy ? "Saving..." : editing ? "Save Changes" : "Add Category"}
             </button>
           </div>

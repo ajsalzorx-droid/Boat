@@ -9,6 +9,7 @@ import { placeDeliveryOrder } from "@/app/menu/actions";
 import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
 import PhoneVerify from "./PhoneVerify";
 import MapPicker, { type PickedLocation } from "./MapPicker";
+import Spinner from "./Spinner";
 
 // The delivery form: name, WhatsApp number, location (typed, and the pin chosen on the map). Used by
 // the cart (/cart).
@@ -254,7 +255,7 @@ export default function DeliveryCheckout({
       </div>
 
       <button type="submit" disabled={sending || !lines.length} className={`${bigButton} mt-5 !py-3.5 bg-navy text-cream hover:bg-ocean hover:text-navy disabled:opacity-60`}>
-        {sending ? "Sending..." : `Place ${takeaway ? "take away" : "delivery"} order · AED ${formatPrice(total)}`}
+        {sending ? <span className="inline-flex items-center justify-center gap-2"><Spinner size={14} /> Sending...</span> : `Place ${takeaway ? "take away" : "delivery"} order · AED ${formatPrice(total)}`}
       </button>
       {extra}
       <p className="mt-2 text-center text-[12px] text-navy/50">We will confirm your order on WhatsApp, with the cooking time.</p>

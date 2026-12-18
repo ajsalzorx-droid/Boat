@@ -63,6 +63,7 @@ import { createBooking, takenTables } from "@/app/book/actions";
 import { placeDeliveryOrder } from "@/app/menu/actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
 import TablePicker from "@/app/book/TablePicker";
+import Spinner from "@/components/Spinner";
 
 // cleaningCharge: added when "Unclean"
 // (null = none); processingCharge: its own per kg, instead of the cooking style's (null = the style's, 0 = none).
@@ -665,7 +666,7 @@ export default function FreshCatchForm({
                     className="w-full bg-navy text-white rounded-lg py-4 font-jost text-[10px] sm:text-[11px] font-bold tracking-[3px] uppercase hover:bg-ocean hover:text-navy transition-colors disabled:opacity-60"
                   >
                     {status === "sending"
-                      ? "Sending..."
+                      ? <span className="inline-flex items-center justify-center gap-2"><Spinner size={14} /> Sending...</span>
                       : `${orderType === "table" ? "Book Table" : "Place Take Away Order"}`}
                   </button>
 

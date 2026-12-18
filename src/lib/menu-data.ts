@@ -11,9 +11,10 @@ import type { StyleCharges } from '@/lib/fresh-catch'
 // staff changes show on the next visit (no publish step, unlike the SEO Studio).
 export const MENU_TAG = 'menu'
 
-export type MenuCategory = { id: string; name: string; sort: number }
+// subs: its sub categories, in display order (Admin -> Categories); a dish may be in one of them
+export type MenuCategory = { id: string; name: string; sort: number; subs: string[] }
 
-type CategoryDoc = { _id: string; name: string; sort: number; created_at: Date }
+type CategoryDoc = { _id: string; name: string; sort: number; subs?: string[]; created_at: Date }
 
 // The menu categories (menu tabs, the admin dish form's dropdown), in display order.
 // An empty collection is filled with the starting list (src/data/menu.ts) first.
@@ -41,7 +42,7 @@ export async function readMenuCategories(db: Db): Promise<MenuCategory[]> {
       seen.add(key)
       return true
     })
-    .map((d) => ({ id: String(d._id), name: d.name, sort: d.sort }))
+    .map((d) => ({ id: String(d._id), name: d.name, sort: d.sort, subs: Array.isArray(d.subs) ? d.subs.filter((x) => typeof x === 'string' && x) : [] }))
 }
 
 export const getMenuCategories = safeCache(
@@ -50,6 +51,16 @@ export const getMenuCategories = safeCache(
   ['menu-categories'],
   { tags: [MENU_TAG] },
   'menu categories'
+)
+
+// Each category's sub categories (only those that have some), for the menu page's sub category chips
+export const getMenuSubcategories = safeCache(
+  async (): Promise<Record<string, string[]>> =>
+    Object.fromEntries((await readMenuCategories(await getDb())).filter((c) => c.subs.length).map((c) => [c.name, c.subs])),
+  () => ({}),
+  ['menu-subcategories'],
+  { tags: [MENU_TAG] },
+  'menu sub categories'
 )
 
 export const getActiveMenuItems = safeCache(

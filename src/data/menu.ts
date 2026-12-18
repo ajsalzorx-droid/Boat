@@ -23,6 +23,7 @@ export interface MenuItem {
   image: string;
   price: string;
   category: string;
+  subcategory?: string; // one of its category's sub categories (Admin -> Categories); none = ""
   dietary?: string[];
   ingredients?: string[];
   // The customer can pick a spice level (Admin -> Menu); unset = on, except desserts and drinks
