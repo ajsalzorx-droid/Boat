@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Check, ChevronDown, LocateFixed, Minus, Plus, Truck } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, LocateFixed, Minus, Plus, ShoppingBag, Truck } from "lucide-react";
 import { formatPrice } from "@/lib/offers";
 import type { DishChoices } from "@/lib/dish-options";
 import { placeDeliveryOrder } from "@/app/menu/actions";
@@ -13,6 +13,7 @@ import MapPicker, { type PickedLocation } from "./MapPicker";
 // The delivery form: name, WhatsApp number, location (typed, and the pin chosen on the map). Used by
 // the cart (/cart).
 // Saved as a delivery order (Admin -> Delivery); the customer hears back on WhatsApp.
+// takeaway: the cart's Take Away tab: no location, collected at the restaurant (Admin -> Take Away).
 
 export type DeliveryLine = { id: string; name: string; quantity: number; price: number } & DishChoices; // price = one portion, offer applied; choices: spice, ingredients left out
 
@@ -67,6 +68,7 @@ export default function DeliveryCheckout({
   doneLabel = "Done",
   extra,
   showTitle = true,
+  takeaway = false,
 }: {
   lines: DeliveryLine[];
   summary?: ReactNode; // what is ordered, shown above the fields
@@ -77,6 +79,7 @@ export default function DeliveryCheckout({
   doneLabel?: string;
   extra?: ReactNode; // under the order button
   showTitle?: boolean; // the "Delivery" heading (the cart's tab already says it)
+  takeaway?: boolean; // take away: no location field
 }) {
   const [form, setForm] = useState(() => ({ ...savedCustomer(), location: "" }));
   // The number with its country code (UAE first), so the WhatsApp messages reach it: an Indian
@@ -120,7 +123,7 @@ export default function DeliveryCheckout({
       res = await placeDeliveryOrder(
         lines.map((l) => ({ id: l.id, quantity: l.quantity, spice: l.spice, without: l.without })),
         { hp: website, ms: Date.now() - openedAt.current },
-        { name: form.name, phone, location: form.location, map: pin }
+        takeaway ? { name: form.name, phone, location: "", takeaway: true } : { name: form.name, phone, location: form.location, map: pin }
       );
     } catch {
       res = { ok: false, error: "Could not send your order. Please try again." };
@@ -145,7 +148,7 @@ export default function DeliveryCheckout({
     if (form.name.trim().length < 2) return setError("Please enter your name.");
     if (form.phone.replace(/\D/g, "").length < 7) return setError("Please enter your phone number.");
     if (countryNumberProblem(phone)) return setError(countryNumberProblem(phone));
-    if (form.location.trim().length < 5) return setError("Please enter the delivery location (area, building, flat).");
+    if (!takeaway && form.location.trim().length < 5) return setError("Please enter the delivery location (area, building, flat).");
     await send();
   };
 
@@ -157,7 +160,8 @@ export default function DeliveryCheckout({
         </motion.div>
         <h2 id={titleId} className="font-playfair text-3xl font-bold mb-3">Order received!</h2>
         <p role="status" className="mb-8 text-[15px] text-navy/70 leading-relaxed">
-          {sent.what} for delivery. We will confirm it on WhatsApp (<span className="font-semibold text-navy whitespace-nowrap">{phone}</span>) with the cooking time.
+          {sent.what} {takeaway ? "for take away" : "for delivery"}. We will confirm it on WhatsApp (<span className="font-semibold text-navy whitespace-nowrap">{phone}</span>) with the cooking time
+          {takeaway ? ", then collect it at the restaurant." : "."}
         </p>
         <button type="button" onClick={onDone} className={`${bigButton} w-full bg-navy text-cream hover:bg-ocean hover:text-navy`}>
           {doneLabel}
@@ -175,7 +179,7 @@ export default function DeliveryCheckout({
       {onBack && <BackButton onClick={onBack} />}
       {showTitle && (
         <h2 id={titleId} className="font-playfair text-3xl font-bold leading-tight mb-5 pr-10 flex items-center gap-3">
-          <Truck size={26} className="text-ocean" aria-hidden /> Delivery
+          {takeaway ? <ShoppingBag size={26} className="text-ocean" aria-hidden /> : <Truck size={26} className="text-ocean" aria-hidden />} {takeaway ? "Take Away" : "Delivery"}
         </h2>
       )}
 
@@ -205,6 +209,9 @@ export default function DeliveryCheckout({
             <input id="d-phone" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="e.g. 50 123 4567" className={`${inputClass} flex-1 min-w-0`} />
           </div>
         </div>
+        {takeaway ? (
+          <p className="text-[13px] text-navy/60 leading-relaxed">You collect your order at Boat Seafood, Waterfront Market. We tell you on WhatsApp when it is ready.</p>
+        ) : (
         <div>
           {/* "Use my location" sits beside the label, so the field takes one row */}
           <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -240,13 +247,14 @@ export default function DeliveryCheckout({
           )}
           {picking && <MapPicker start={pin} onPick={picked} onClose={() => setPicking(false)} />}
         </div>
+        )}
         {/* Spam check: people never see or fill this */}
         <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
         {error && <p role="alert" className="text-[13px] font-semibold text-offer">{error}</p>}
       </div>
 
       <button type="submit" disabled={sending || !lines.length} className={`${bigButton} mt-5 !py-3.5 bg-navy text-cream hover:bg-ocean hover:text-navy disabled:opacity-60`}>
-        {sending ? "Sending..." : `Place delivery order · AED ${formatPrice(total)}`}
+        {sending ? "Sending..." : `Place ${takeaway ? "take away" : "delivery"} order · AED ${formatPrice(total)}`}
       </button>
       {extra}
       <p className="mt-2 text-center text-[12px] text-navy/50">We will confirm your order on WhatsApp, with the cooking time.</p>

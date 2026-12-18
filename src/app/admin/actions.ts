@@ -1596,6 +1596,7 @@ export type DeliveryRow = Plain<{
   items: (DeliveryItem & { image?: string | null })[] // image: the dish photo, added for the cards
   items_total: number
   fresh_catch?: FreshCatchInfo | null // a fresh catch take away (/fresh-catch): tagged "Fresh Catch"
+  takeaway?: boolean // a take away from the cart (/cart -> Take Away): collected at the restaurant
   status: DeliveryStatus
   kitchen?: KitchenInfo | null // on the kitchen screen: waiting, cooking (by whom), done
   cooking_minutes?: number | null // set when confirmed
@@ -1609,16 +1610,25 @@ export type DeliveryRow = Plain<{
 }>
 
 export type DeliveryStatusFilter = 'all' | DeliveryStatus
+// Admin -> Delivery lists the delivery orders; Admin -> Take Away the take aways: fresh catch take
+// aways (/fresh-catch -> Take Away, they carry fresh_catch) and the cart's (/cart -> Take Away,
+// takeaway: true). Both are saved with the deliveries.
+export type DeliveryKind = 'delivery' | 'takeaway'
+const KIND_QUERY: Record<DeliveryKind, Filter<Document>> = {
+  delivery: { fresh_catch: null, takeaway: { $ne: true } }, // fresh_catch missing or null
+  takeaway: { $or: [{ fresh_catch: { $ne: null } }, { takeaway: true }] },
+}
 
-// One page of deliveries, newest first, plus counts for the filters
+// One page of deliveries (or take aways), newest first, plus counts for the filters
 // search: name, phone, address, dish (the counts follow it)
-export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter, search = '') {
+export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter, search = '', kind: DeliveryKind = 'delivery') {
   return withDesk(async (db) => {
     if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
+    if (!Object.hasOwn(KIND_QUERY, kind)) fail('Invalid order type.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 9, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const deliveries = db.collection('deliveries')
-    const find = await smartSearch(deliveries, search, ['name', 'phone', 'location', 'items.name'])
+    const find = { $and: [await smartSearch(deliveries, search, ['name', 'phone', 'location', 'items.name']), KIND_QUERY[kind]] }
     const query = status === 'all' ? find : { ...find, status }
     const [docs, total, byStatus] = await Promise.all([
       deliveries.find(query).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
@@ -2407,7 +2417,7 @@ export async function deleteTable(id: string) {
 // Everything new in the last day, newest first, for the admin's notifications (the bell in the
 // top bar, src/app/admin/NotificationBell.tsx, and a pop-up for each new one): a new table booking,
 // delivery or menu order (table / takeaway), and the kitchen's "Start processing" and "Complete".
-export type AdminEventKind = 'booking' | 'delivery' | 'order' | 'started' | 'done' | 'claim'
+export type AdminEventKind = 'booking' | 'delivery' | 'takeaway' | 'order' | 'started' | 'done' | 'claim'
 export type AdminEvent = {
   key: string // the same event always has the same key (so it is never told twice)
   kind: AdminEventKind
@@ -2425,11 +2435,12 @@ const EVENTS_MAX = 40
 export async function newOrderCounts() {
   return withDesk(async (db) => {
     const since = new Date(Date.now() - EVENTS_HOURS * 3_600_000)
-    const [bookings, deliveries, newBookings, newDeliveries, newOrders, tickets, claimsAsked] = await Promise.all([
+    const [bookings, deliveries, takeaways, newBookings, newDeliveries, newOrders, tickets, claimsAsked] = await Promise.all([
       db.collection('bookings').countDocuments({ status: 'new' }),
-      db.collection('deliveries').countDocuments({ status: 'new' }),
+      db.collection('deliveries').countDocuments({ status: 'new', ...KIND_QUERY.delivery }),
+      db.collection('deliveries').countDocuments({ status: 'new', ...KIND_QUERY.takeaway }),
       db.collection('bookings').find({ created_at: { $gte: since } }, { projection: { name: 1, date: 1, time: 1, created_at: 1, type: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
-      db.collection('deliveries').find({ created_at: { $gte: since } }, { projection: { name: 1, created_at: 1, items_total: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
+      db.collection('deliveries').find({ created_at: { $gte: since } }, { projection: { name: 1, created_at: 1, items_total: 1, fresh_catch: 1, takeaway: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
       // Menu orders only (a delivery's or booking's kitchen order is told as the delivery / booking)
       db.collection('orders').find({ timestamp: { $gte: since }, source: { $in: [null] } }, { projection: { name: 1, table: 1, timestamp: 1 } }).sort({ timestamp: -1 }).limit(EVENTS_MAX).toArray(),
       kitchenTickets(db)
@@ -2458,15 +2469,19 @@ export async function newOrderCounts() {
         detail: b.date && b.time ? `${formatDate(visitDate(String(b.date), String(b.time)))} at ${formatTime(String(b.time))}` : b.type === 'fish' ? 'Fish preparation' : 'Table booking',
         href: '/admin/bookings',
       })),
-      ...newDeliveries.map((d) => ({
-        key: `delivery:${d._id}`,
-        kind: 'delivery' as const,
-        at: iso(d.created_at),
-        name: String(d.name ?? ''),
-        chef: '',
-        detail: typeof d.items_total === 'number' ? `AED ${d.items_total}` : 'Delivery',
-        href: '/admin/deliveries',
-      })),
+      ...newDeliveries.map((d) =>
+        d.fresh_catch || d.takeaway
+          ? { key: `delivery:${d._id}`, kind: 'takeaway' as const, at: iso(d.created_at), name: String(d.name ?? ''), chef: '', detail: d.fresh_catch ? 'Fresh Catch take away' : 'Take away', href: '/admin/take-away' }
+          : {
+              key: `delivery:${d._id}`,
+              kind: 'delivery' as const,
+              at: iso(d.created_at),
+              name: String(d.name ?? ''),
+              chef: '',
+              detail: typeof d.items_total === 'number' ? `AED ${d.items_total}` : 'Delivery',
+              href: '/admin/deliveries',
+            },
+      ),
       ...claimsAsked.map((c) => ({
         key: `claim:${c._id}:${iso(c.redeem_requested_at)}`,
         kind: 'claim' as const,
@@ -2487,7 +2502,7 @@ export async function newOrderCounts() {
     ]
       .sort((x, y) => (x.at < y.at ? 1 : -1))
       .slice(0, EVENTS_MAX)
-    return { bookings, deliveries, events }
+    return { bookings, deliveries, takeaways, events }
   })
 }
 

@@ -85,7 +85,7 @@ const labelClass ="block text-[9px] sm:text-[10px] tracking-[2px] uppercase font
 
 // The fresh catch order form (/fresh-catch): Table Booking (date, time, guests, tables, optional
 // pre-order: as /book) or Take Away (location, as the delivery form), then one or more fish, each
-// with its weight, cleaned or unclean, and how it is cooked. Table Booking is saved in Admin -> Table Booking, Take Away in Admin -> Delivery, both
+// with its weight, cleaned or unclean, and how it is cooked. Table Booking is saved in Admin -> Table Booking, Take Away in Admin -> Take Away, both
 // tagged "Fresh Catch" (src/lib/fresh-catch.ts).
 export default function FreshCatchForm({
   fish,

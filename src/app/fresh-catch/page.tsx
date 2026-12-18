@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Order Fresh Catch | Boat Seafood Dub
 // Order a fish (Admin -> Fish), opened from a cooking style's "Book" on the Your Fish page
 // (src/components/StyleDetail.tsx). ?fish=<id or name> starts with that fish chosen; ?cooking=<style
 // name> is the cooking style booked from, whose charges are added to the fish.
-// Table Booking -> Admin -> Table Booking; Take Away -> Admin -> Delivery (both tagged "Fresh Catch").
+// Table Booking -> Admin -> Table Booking; Take Away -> Admin -> Take Away (both tagged "Fresh Catch").
 export default async function FreshCatchPage({ searchParams }: { searchParams: Promise<{ fish?: string | string[]; cooking?: string | string[]; style?: string | string[] }> }) {
   const [{ fish, cooking, style: cuisine }, business, catches, tables, menuItems, offers, cookingStyles] = await Promise.all([
     searchParams,

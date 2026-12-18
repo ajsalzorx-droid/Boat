@@ -8,6 +8,7 @@ import Image from "next/image";
 import { useSection } from "@/context/ContentContext";
 import { Heading, StyledHeading } from "@/components/ContentText";
 import StyleDetail, { type CookingStyle } from "@/components/StyleDetail";
+import ProcessingCharges from "@/components/ProcessingCharges";
 import { useState } from "react";
 import { scrollPageTo } from "@/components/SmoothScroll";
 import { whatsapp } from "@/lib/whatsapp";
@@ -72,6 +73,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
     : stylesSection.items;
   const [showAllStyles, setShowAllStyles] = useState(false);
   const [viewingStyle, setViewingStyle] = useState<CookingStyle | null>(null);
+  const [showCharges, setShowCharges] = useState(false); // the Preparation Charges card
 
   const steps = how.items.map((step, i) => ({
     title: step.title,
@@ -237,6 +239,14 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
               <p className="font-jost text-[14.5px] text-[#0E2A47]/55 font-light max-w-lg mx-auto leading-relaxed">
                 {stylesSection.fields.body}
               </p>
+              {/* The preparation charges card (like the printed price list: src/lib/preparation-charges.ts) */}
+              <button
+                type="button"
+                onClick={() => setShowCharges(true)}
+                className="mt-8 inline-flex items-center gap-2 border-2 border-[#0E2A47]/20 text-[#0E2A47] font-jost text-[11px] font-semibold tracking-[3px] uppercase px-9 py-4 max-md:px-6 rounded-lg transition-all duration-300 hover:border-[#C89B4B] hover:text-[#C89B4B] hover:-translate-y-0.5"
+              >
+                Preparation Charges
+              </button>
             </motion.div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 mb-14">
@@ -307,6 +317,11 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
               </motion.div>
             )}
           </div>
+          <ProcessingCharges
+            open={showCharges}
+            note={{ title: stylesSection.fields.table_note_title, text: stylesSection.fields.table_note }}
+            onClose={() => setShowCharges(false)}
+          />
           <StyleDetail style={viewingStyle} note={{ title: stylesSection.fields.table_note_title, text: stylesSection.fields.table_note }} onClose={() => setViewingStyle(null)} />
         </section>
 

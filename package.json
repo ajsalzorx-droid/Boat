@@ -8,7 +8,8 @@
     "postbuild": "echo BUILD DONE",
     "start": "node server.js",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "postinstall": "node scripts/link-swc-wasm.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.87",
@@ -32,6 +33,7 @@
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@next/swc-wasm-nodejs": "16.5.3",
     "@tailwindcss/postcss": "^4",
     "@types/leaflet": "^1.9.20",
     "@types/node": "^20",

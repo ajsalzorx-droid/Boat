@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ShoppingCart, Trash2, Truck, UtensilsCrossed } from "lucide-react";
+import { CalendarDays, ShoppingBag, ShoppingCart, Trash2, Truck, UtensilsCrossed } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import DeliveryCheckout, { bigButton, Stepper } from "@/components/DeliveryCheckout";
@@ -11,10 +11,11 @@ import { MAX_CART_QTY, useCart } from "@/context/CartContext";
 import { formatPrice, unitPrice } from "@/lib/offers";
 import { CartLineChoicePanel, CartLineChoices } from "@/components/DishChoicePicker";
 
-type Way = "delivery" | "booking";
+type Way = "delivery" | "takeaway" | "booking";
 
 const WAYS: { value: Way; label: string; icon: typeof Truck }[] = [
   { value: "delivery", label: "Delivery", icon: Truck },
+  { value: "takeaway", label: "Take Away", icon: ShoppingBag }, // collected at the restaurant
   { value: "booking", label: "Table Booking", icon: CalendarDays },
 ];
 
@@ -22,7 +23,7 @@ export default function CartClient() {
   const router = useRouter();
   const { cart, updateQuantity, removeFromCart, clearCart, cartTotal, cartCount } = useCart();
   const [way, setWay] = useState<Way>("delivery");
-  const [placed, setPlaced] = useState(false); // a delivery went out: its thank-you stays on screen
+  const [placed, setPlaced] = useState(false); // a delivery or take away went out: its thank-you stays on screen
   const [editing, setEditing] = useState<string | null>(null); // the line (uid) whose choices are open
   // The cart is read from this device after the first render: until then, nothing is "empty"
   const [ready, setReady] = useState(false);
@@ -106,10 +107,10 @@ export default function CartClient() {
                 </section>
               )}
 
-              {/* How: delivery (the form is here) or a table booking (the booking form, with these dishes) */}
+              {/* How: delivery or take away (the form is here), or a table booking (the booking form, with these dishes) */}
               <section aria-label="Checkout" className={`rounded-2xl bg-white shadow-sm overflow-hidden ${placed ? "lg:col-span-2 max-w-xl w-full mx-auto" : ""}`}>
                 {!placed && (
-                  <div role="tablist" aria-label="How would you like it?" className="grid grid-cols-2 border-b border-navy/10">
+                  <div role="tablist" aria-label="How would you like it?" className="grid grid-cols-3 border-b border-navy/10">
                     {WAYS.map((w) => (
                       <button
                         key={w.value}
@@ -117,7 +118,7 @@ export default function CartClient() {
                         role="tab"
                         aria-selected={way === w.value}
                         onClick={() => setWay(w.value)}
-                        className={`flex items-center justify-center gap-2 py-4 text-[10px] font-bold uppercase tracking-[2px] border-b-2 transition-colors ${
+                        className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 py-4 text-[10px] font-bold uppercase tracking-[1.5px] sm:tracking-[2px] text-center border-b-2 transition-colors ${
                           way === w.value ? "border-navy text-navy bg-cream/40" : "border-transparent text-navy/50 hover:text-navy"
                         }`}
                       >
@@ -127,8 +128,10 @@ export default function CartClient() {
                   </div>
                 )}
                 <div className="p-4 sm:p-6">
-                  {way === "delivery" || placed ? (
+                  {way !== "booking" || placed ? (
                     <DeliveryCheckout
+                      key={way} // its own form (and thank-you) for delivery and take away
+                      takeaway={way === "takeaway"}
                       showTitle={false}
                       lines={lines}
                       onPlaced={() => {

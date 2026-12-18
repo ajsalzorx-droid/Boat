@@ -189,6 +189,28 @@ html::-webkit-scrollbar-button {
   display: none;
 }
 
+/* Preparation charges card (src/components/ProcessingCharges.tsx): thin, in the card's teal */
+.charges-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.charges-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.charges-scroll::-webkit-scrollbar-thumb {
+  background: rgba(166, 217, 218, 0.6);
+  border-radius: 9999px;
+}
+
+.charges-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(166, 217, 218, 0.9);
+}
+
+.charges-scroll::-webkit-scrollbar-button {
+  display: none;
+}
+
 /* Firefox (Chrome ignores ::-webkit-scrollbar when these are set, so keep them Firefox-only) */
 @supports not selector(::-webkit-scrollbar) {
   html {
@@ -204,6 +226,11 @@ html::-webkit-scrollbar-button {
   .studio * {
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .charges-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(166, 217, 218, 0.6) transparent;
   }
 
   .contents-scroll {
