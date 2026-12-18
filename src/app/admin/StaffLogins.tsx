@@ -164,10 +164,10 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   maxLength={200}
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder={form.role === "kitchen" ? "e.g. kitchen" : form.role === "weigher" ? "e.g. weigher1" : "e.g. reception"}
+                  placeholder="Enter your username"
                   className={`${INPUT} mt-1`}
                 />
-                <span className="mt-1 block text-xs text-gray-400">3 to 40 letters or numbers (. _ - allowed, no spaces), or an email.</span>
+                <span className="mt-1 block text-xs text-gray-400">3 to 40 letters or numbers. Dots, underscores and hyphens are allowed, but no spaces. An email address also works.</span>
               </label>
               <label className="block text-sm font-medium text-gray-700">
                 Password
@@ -178,7 +178,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                     minLength={4}
                     maxLength={200}
                     autoComplete="new-password"
-                    placeholder={form.existing ? "Leave empty to keep the password" : undefined}
+                    placeholder={form.existing ? "Leave empty to keep the current password" : "Enter your password"}
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
                     className={`${INPUT} pr-10`}
