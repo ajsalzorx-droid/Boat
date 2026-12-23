@@ -5,8 +5,10 @@ import { LIVE_TOPICS, STAFF_TOPICS, subscribeLive, type LiveTopic } from '@/lib/
 // GET /api/live?topics=orders,tables,site: a Server-Sent Events stream of the topics that
 // changed (src/lib/live-bus.ts). Each message says only which topic ("orders"), never any data:
 // the screen then loads what it shows through its usual, checked request. "orders" needs a staff
-// login (admin, kitchen, reception or weight taker); "tables" and "site" are public. A comment every 25 s keeps proxies
-// from closing an idle stream; the browser's EventSource reconnects by itself when it drops.
+// login (admin, kitchen, reception or weight taker); "tables" and "site" are public. A "ping" message
+// every 25 s keeps proxies from closing an idle stream AND shows the screen that data really is
+// coming through: a proxy that buffers lets the connection open but delivers nothing, and then the
+// screen must keep its fast timed check. EventSource reconnects by itself when the stream drops.
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
@@ -49,11 +51,11 @@ export async function GET(req: Request) {
       }
       counter.liveStreams = (counter.liveStreams ?? 0) + 1
       byIp.set(ip, (byIp.get(ip) ?? 0) + 1)
-      send(`retry: 5000\n: connected\n\n`)
+      send(`retry: 5000\nevent: ready\ndata: ok\n\n`)
       const unsubscribe = subscribeLive((topic: LiveTopic) => {
         if (topics.includes(topic)) send(`event: change\ndata: ${topic}\n\n`)
       })
-      const beat = setInterval(() => send(`: ping\n\n`), HEARTBEAT_MS)
+      const beat = setInterval(() => send(`event: ping\ndata: ${Date.now()}\n\n`), HEARTBEAT_MS)
       const limit = setTimeout(() => {
         cleanup()
         try {

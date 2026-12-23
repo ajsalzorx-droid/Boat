@@ -19,7 +19,7 @@ import { useDeskArea } from "./desk-role";
 // cancelling is done in Admin -> Bookings (it also sends the WhatsApp confirmation).
 
 const PAGE_SIZE = 8;
-const POLL_MS = 15000;
+const POLL_MS = 8_000; // the fallback when the live stream is not coming through
 
 const STATUS_STYLE: Record<string, string> = {
   new: "bg-orange-50 text-orange-700",

@@ -1,21 +1,20 @@
 'use server'
 
-import type { Db } from 'mongodb'
 import { after } from 'next/server'
-import { getDb, newId, toPlain, type IdDoc } from '@/lib/mongodb'
+import { getDb, newId, type IdDoc } from '@/lib/mongodb'
 import { whatsappDigits } from '@/lib/bookings'
 import { countryNumberProblem } from '@/lib/phone-countries'
-import { deliveryMessageParams, type DeliveryItem } from '@/lib/deliveries'
+import { deliveryMessageParams } from '@/lib/deliveries'
 import { sendDeliveryReceived } from '@/lib/whatsapp-api'
 import { giveBackFreshCode, hasFreshCode, spendFreshCode, verifiedPhone, VERIFY_FIRST } from '@/lib/phone-verify'
-import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
-import { choiceKey, cleanChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
+import { savedChoices } from '@/lib/dish-options'
+// Pricing lives in one place, shared with the desk's own table orders (src/lib/order-pricing.ts)
+import { priceLines, type OrderLine, type Priced } from '@/lib/order-pricing'
 import { freshCatchLines } from '@/lib/fresh-catch-data'
+import { bookingAtTable } from '@/lib/tables-data'
 import type { CatchChoice } from '@/lib/fresh-catch'
 
-// choices (spice level, ingredients left out) are checked against the dish (src/lib/dish-options.ts)
-export type OrderLine = { id: string; quantity: number } & DishChoices
 // Who ordered: shown on the Admin and Kitchen order cards
 export type OrderCustomer = { name: string; phone: string }
 
@@ -169,73 +168,20 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
   return { ok: true }
 }
 
-type Priced = { ok: true; items: DeliveryItem[]; total: number } | { ok: false; error: string }
-
-type DishDoc = { _id: string; name: string; price: number; category: string; ingredients?: string[]; spice_choice?: boolean }
-
-// One item per dish and choices, in the order the lines came. quantity is summed (max 50).
-function mergeLines(lines: OrderLine[], menu: DishDoc[], priceOf: (m: DishDoc) => number): DeliveryItem[] {
-  const byId = new Map(menu.map((m) => [m._id, m]))
-  const merged = new Map<string, DeliveryItem>()
-  for (const line of lines) {
-    const m = byId.get(String(line.id))!
-    const choices = cleanChoices(line, m)
-    const key = `${m._id}#${choiceKey(choices)}`
-    const same = merged.get(key)
-    if (same) same.quantity = Math.min(50, same.quantity + Number(line.quantity))
-    else merged.set(key, { name: m.name, quantity: Number(line.quantity), price: priceOf(m), ...choices })
-  }
-  return [...merged.values()]
-}
-
-// The dishes with their names and prices from the database (offers running now applied), never
-// from the browser. The choices (spice, ingredients left out) are kept only where the dish allows
-// them. Same dish with the same choices is merged; dishes no longer on the menu are refused.
-async function priceLines(db: Db, lines: OrderLine[]): Promise<Priced> {
-  if (!Array.isArray(lines) || lines.length === 0 || lines.length > 50) {
-    return { ok: false, error: 'Your cart is empty or too large.' }
-  }
-
-  // Validate quantities
-  const ids = new Set<string>()
-  for (const line of lines) {
-    const id = String(line?.id ?? '')
-    const qty = Number(line?.quantity)
-    if (!id || !Number.isInteger(qty) || qty < 1 || qty > 50) {
-      return { ok: false, error: 'Invalid item quantity.' }
-    }
-    ids.add(id)
-  }
-
-  const [menu, offerDocs] = await Promise.all([
-    db
-      .collection<DishDoc>('menu_items')
-      .find({ is_active: true, _id: { $in: [...ids] } }, { projection: { name: 1, price: 1, category: 1, ingredients: 1, spice_choice: 1 } })
-      .toArray(),
-    db.collection('offers').find({ is_active: true }).toArray(),
-  ])
-
-  if (menu.length !== ids.size) {
-    return { ok: false, error: 'Some items in your cart are no longer available. Please refresh the menu.' }
-  }
-
-  // Offers running right now (read fresh, not from the page cache)
-  const now = Date.now()
-  const offers = offerDocs.map((d) => toPlain(d) as unknown as Offer).filter((o) => offerStatus(o, now) === 'live')
-  const items = mergeLines(lines, menu, (m) => unitPrice({ price: m.price, discount: bestOffer(offers, { id: m._id, category: m.category })?.percent }))
-  const total = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
-  return { ok: true, items, total }
-}
-
 // A table / takeaway order from the menu's order form: straight to the kitchen screen
 async function saveOrder(lines: OrderLine[], fields: Record<string, unknown>): Promise<PlaceOrderResult> {
   try {
     const db = await getDb()
     const priced = await priceLines(db, lines)
     if (!priced.ok) return priced
+    // Ordered from a table a booking is sitting at: the order is filed under that booking too, so
+    // the visit and what the guests spent belong together (the desk's own table order does the same)
+    const tableNow = String(fields.table ?? '')
+    const booking = tableNow && tableNow !== 'Takeaway' ? await bookingAtTable(db, tableNow) : null
     await db.collection<IdDoc>('orders').insertOne({
       _id: newId(),
       ...fields,
+      ...(booking && { booking_id: booking.id }),
       items: priced.items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })),
       total: priced.total,
       status: 'pending',

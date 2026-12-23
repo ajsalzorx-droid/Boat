@@ -13,8 +13,8 @@ export const generateMetadata = () => pageMetadata("/book");
 // the WhatsApp number (NEXT_PUBLIC_WHATSAPP_NUMBER).
 // ?dish=<id>&qty=<n> (from a dish's "Add to order" -> Table Booking) starts with that dish pre-ordered.
 // ?cart (from the cart, /cart): the cart's dishes are pre-ordered, and the cart empties once it is sent.
-export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[]; cart?: string | string[]; table?: string | string[] }> }) {
-  const [{ type, dish, qty, cart, table }, business, menuItems, offers, tables] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers(), getPublicTables()]);
+export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[]; cart?: string | string[]; table?: string | string[]; date?: string | string[]; time?: string | string[] }> }) {
+  const [{ type, dish, qty, cart, table, date, time }, business, menuItems, offers, tables] = await Promise.all([searchParams, getBusinessInfo(), getActiveMenuItems(), getLiveOffers(), getPublicTables()]);
   // Dishes to pre-order (same name listed twice in the menu shows once), with offer prices
   const seen = new Set<string>();
   const dishes = withOffers(menuItems, offers)
@@ -36,6 +36,9 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
       tables={tables}
       // ?table=in-3: a free table tapped on Our Tables (/tables) starts chosen
       initialTable={typeof table === "string" && tables.some((t) => t.id === table && t.status === "available") ? table : ""}
+      // ?date=2026-12-03&time=16:00: the date and time the table was free at on Our Tables
+      initialDate={typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""}
+      initialTime={typeof time === "string" && /^\d{2}:\d{2}$/.test(time) ? time : ""}
       initialType={type === "fish" ? "fish" : "table"}
       hours={{ opens: business.opens, closes: business.closes }}
       // Bookings use the restaurant mobile (calls and WhatsApp), not the landline

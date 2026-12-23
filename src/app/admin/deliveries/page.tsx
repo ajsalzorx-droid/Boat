@@ -30,7 +30,7 @@ import Spinner from "@/components/Spinner";
 // Deliveries per page (3 rows of 3 on wide screens)
 const PAGE_SIZE = 9;
 // New deliveries show up without reloading
-const POLL_MS = 20_000;
+const POLL_MS = 8_000; // the fallback when the live stream is not coming through
 
 const STATUSES: { value: DeliveryStatusFilter; label: string }[] = [
   { value: "new", label: "New" },

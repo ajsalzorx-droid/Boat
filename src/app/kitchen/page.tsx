@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, Clock, Utensils, AlertCircle, RefreshCw, LogOut, BellOff, User, CalendarDays, LayoutDashboard, Truck, ChefHat, Flame, ChevronDown, Trash2, X } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
+import { tableLabel } from "@/lib/bookings";
 import { cookingLabel, dubaiClock } from "@/lib/deliveries";
 import DubaiNow from "@/components/DubaiNow";
 import Link from "next/link";
@@ -308,7 +309,7 @@ export default function KitchenPage() {
                         )}
                         {order.table && order.table !== "Takeaway" && order.table !== "Delivery" && order.source !== "delivery" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
-                            <Utensils size={11} aria-hidden /> Table {order.table}
+                            <Utensils size={11} aria-hidden /> {tableLabel(order.table)}
                           </span>
                         )}
                       </div>

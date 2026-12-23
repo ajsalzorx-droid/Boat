@@ -6,12 +6,12 @@ import { sendBookingReceived } from '@/lib/whatsapp-api'
 import { giveBackFreshCode, hasFreshCode, spendFreshCode, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { getBusinessInfo } from '@/lib/seo-data'
-import { getTables, reserveTables } from '@/lib/tables-data'
+import { getTables } from '@/lib/tables-data'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices } from '@/lib/dish-options'
 import { freshCatchLines } from '@/lib/fresh-catch-data'
 import type { CatchChoice, FreshCatchInfo } from '@/lib/fresh-catch'
-import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
+import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, TABLE_HOLDING_STATUSES, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
 
 // verify: the number isn't proved on this device yet: the form asks for the WhatsApp code
 export type CreateBookingResult = { ok: true } | { ok: false; error: string; verify?: true }
@@ -30,7 +30,7 @@ async function tablesTaken(date: string, time: string) {
   const db = await getDb()
   const same = await db
     .collection<{ _id: string; table?: string | null; time: string }>('bookings')
-    .find({ type: 'table', date, status: { $in: ['new', 'confirmed'] }, table: { $nin: [null, ANY_TABLE] } }, { projection: { table: 1, time: 1 } })
+    .find({ type: 'table', date, status: { $in: TABLE_HOLDING_STATUSES }, table: { $nin: [null, ANY_TABLE] } }, { projection: { table: 1, time: 1 } })
     .toArray()
   // A booking with several tables ("in-3,in-4") takes each of them
   return [...new Set(same.filter((b) => b.table && clashes(b.time, time)).flatMap((b) => tableIds(b.table)))]
@@ -155,8 +155,9 @@ export async function createBooking(input: BookingInput, guard?: FormGuard, catc
       created_at: new Date(),
     })
     codeUsed = false
-    // The chosen tables (when still available) are now reserved for this booking (Admin -> Tables)
-    if (table && table !== ANY_TABLE) await reserveTables(db, tableIds(table), id).catch((e) => console.error('Reserving tables failed:', e))
+    // The booking holds its tables for its own date and time only: nothing lasting is written on
+    // the table itself, so the same table is free to book at another time that day (tablesTaken).
+    // Only a status the restaurant sets by hand in Admin -> Tables takes a table out of use.
 
     // "We have your request" on WhatsApp from Boat's number, sent after the customer already sees
     // the thank-you screen (a slow or failed send never holds up or fails the booking)

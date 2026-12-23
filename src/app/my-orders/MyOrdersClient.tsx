@@ -8,7 +8,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import PhoneVerify from "@/components/PhoneVerify";
 import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
-import { formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
+import { canOrderAtTable, formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { formatPrice } from "@/lib/offers";
 import type { KitchenStatus } from "@/lib/kitchen";
@@ -31,6 +31,8 @@ const KITCHEN_TEXT: Record<KitchenStatus, string> = {
 // One status line for a booking or delivery: confirmed by the restaurant, then the kitchen
 function statusOf(status: string, kitchen: KitchenStatus | null, kind: Tab) {
   if (status === "cancelled") return { text: "Cancelled", tone: "bg-gray-100 text-gray-600", icon: null };
+  // The visit is over (the restaurant finished it): no longer "Confirmed"
+  if (status === "completed") return { text: kind === "bookings" ? "Visit complete" : "Completed", tone: "bg-gray-100 text-gray-600", icon: Check };
   if (status === "new") return { text: kind === "bookings" ? "Waiting for confirmation" : "Received · waiting for confirmation", tone: "bg-amber-50 text-amber-800", icon: Clock };
   if (kitchen && kitchen !== "cancelled") {
     if (kitchen === "done") return { text: kind === "deliveries" ? "Ready · on its way soon" : "Your food is ready", tone: "bg-green-50 text-green-800", icon: Check };
@@ -254,6 +256,8 @@ function Dishes({ items, total, tableCharge }: { items: MyBooking["items"]; tota
 }
 
 function BookingCard({ b, updated, onRemoved }: { b: MyBooking; updated: boolean; onRemoved: () => void }) {
+  // The table to order against while the guests are there, or null (src/lib/bookings.ts)
+  const orderTable = canOrderAtTable(b);
   return (
     <li className={`rounded-2xl bg-white p-5 shadow-sm flex flex-col gap-3 ${b.status === "cancelled" ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -281,7 +285,17 @@ function BookingCard({ b, updated, onRemoved }: { b: MyBooking; updated: boolean
       </div>
       {b.note && <RestaurantNote text={b.note} />}
       <Dishes items={b.items} total={b.items_total} tableCharge={b.table_charge} />
-      <CardFooter text={`Booked ${when(b.created_at)}`} kind="booking" id={b.id} removable={b.status === "cancelled" || b.kitchen === "done"} onRemoved={onRemoved} />
+      {orderTable && (
+        // The guests are at their table now: they can order more food themselves, under this table.
+        // The menu opens in table mode, exactly as the QR code on the table opens it.
+        <Link
+          href={`/menu?table=${encodeURIComponent(orderTable)}`}
+          className="flex items-center justify-center gap-2 rounded-lg bg-navy px-5 py-3 font-jost text-[10px] font-bold uppercase tracking-[3px] text-cream no-underline transition-colors hover:bg-ocean hover:text-navy"
+        >
+          <UtensilsCrossed size={14} aria-hidden /> Order food at {tableLabel(orderTable)}
+        </Link>
+      )}
+      <CardFooter text={`Booked ${when(b.created_at)}`} kind="booking" id={b.id} removable={b.status === "cancelled" || b.status === "completed" || b.kitchen === "done"} onRemoved={onRemoved} />
     </li>
   );
 }

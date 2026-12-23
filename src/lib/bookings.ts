@@ -8,7 +8,10 @@ import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
 import { weighedLine } from '@/lib/deliveries'
 
 export type BookingType = 'table' | 'fish'
-export type BookingStatus = 'new' | 'confirmed' | 'cancelled'
+// completed: the guests have been and gone (the thank-you went, or the desk marked it).
+// It is the booking's last step: it frees the table for the next booking (tablesTaken counts only
+// 'new' and 'confirmed').
+export type BookingStatus = 'new' | 'confirmed' | 'completed' | 'cancelled'
 
 export type BookingInput = {
   type: BookingType
@@ -86,8 +89,14 @@ export const DEFAULT_TABLES: Table[] = TABLE_AREAS.flatMap(({ area, count }) =>
 )
 // "Any table": no longer offered on the form; kept so older bookings that chose it still read right
 export const ANY_TABLE = 'any'
-// A booked table is kept this long: another booking can't take it within this many minutes
-export const TABLE_HOLD_MIN = 120
+// The booking statuses that still hold a table. A completed or cancelled booking holds nothing,
+// so its table is free for the next booking at that time (see tablesTaken in src/app/book/actions.ts).
+// Add a new status here only if a booking in it should keep its table.
+export const TABLE_HOLDING_STATUSES: BookingStatus[] = ['new', 'confirmed']
+// A booked table is kept this long either side of the booking time: another booking can not take
+// the same table within this many minutes. One hour, so a table booked for 4 PM is free to book
+// again at 5 PM the same day, while 4:30 PM is still too close to it.
+export const TABLE_HOLD_MIN = 60
 // A booking can take several tables: they are saved together, comma separated ("in-3,in-4")
 export const MAX_TABLES_PER_BOOKING = 6
 export const tableIds = (value: string | null | undefined) =>
@@ -360,3 +369,30 @@ export function confirmationMessage(b: {
     text: say(`\n\nYour pre-order:\n${items.map((i) => `• ${i.quantity} x ${dishWithChoices(i)} – ${lineTotal(i)}`).join('\n')}${tableCharge ? `\nTable charge: ${tableCharge}` : ''}\nTotal: ${total}`),
   }
 }
+
+// Can the guests at this booking order food themselves, from their own phone, against their table?
+// Yes while the visit is on: the booking is a confirmed table booking for a real table (not "any
+// table"), today, within the hold either side of its time — the same window in which an order placed
+// against that table is filed under this booking (bookingAtTable in src/lib/tables-data.ts). So the
+// button in My Orders is there exactly when the order would reach the right table and booking.
+export function canOrderAtTable(
+  b: { type: string; status: string; table: string | null; date: string; time: string },
+  now = Date.now(),
+): string | null {
+  if (b.type !== 'table' || b.status !== 'confirmed') return null
+  const ids = tableIds(b.table)
+  if (!ids.length || b.table === ANY_TABLE) return null
+  const { date, minutes } = dubaiNow(now)
+  if (date !== b.date) return null
+  const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  if (!clashes(b.time, clock)) return null
+  return ids[0] // one table to order against; a booking of several is ordered under its first
+}
+
+// What a table is at one chosen date and time, for Our Tables (/tables).
+// A status the restaurant set by hand in Admin -> Tables (reserved, occupied, not available) takes
+// the table out of use at EVERY time, so it wins. Otherwise the table is booked only if a booking
+// holds it at this moment (takenTables), and free at every other time that day.
+export type ShownTableStatus = TableStatus | 'booked'
+export const shownTableStatus = (status: TableStatus, id: string, takenNow: string[]): ShownTableStatus =>
+  status !== 'available' ? status : takenNow.includes(id) ? 'booked' : 'available'

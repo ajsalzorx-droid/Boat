@@ -1,7 +1,7 @@
 import 'server-only'
 import type { Db } from 'mongodb'
 import { getDb } from '@/lib/mongodb'
-import { DEFAULT_TABLES, TABLE_AREAS, type Table, type TableArea, type TableStatus } from '@/lib/bookings'
+import { clashes, DEFAULT_TABLES, dubaiNow, TABLE_AREAS, tableIds, type Table, type TableArea, type TableStatus } from '@/lib/bookings'
 
 // The restaurant's tables in the database (Admin -> Tables). The first read copies in the tables the
 // restaurant started with (Inside 1-10, Outside 1-36), so the booking form never starts empty.
@@ -57,4 +57,35 @@ export async function getTables(db?: Db): Promise<Table[]> {
 // public facts only. Which booking reserved a table stays out of the page (staff only).
 export async function getPublicTables(db?: Db): Promise<Table[]> {
   return (await getTables(db)).map(({ id, area, number, seats, status }) => ({ id, area, number, seats: seats ?? null, status }))
+}
+
+// The booking sitting at this table right now: today, within the hold either side of its time (the
+// same window a booking blocks the table for, src/app/book/actions.ts). Used when an order is placed
+// against a table — by the guest from the table itself, or by the desk — so the order is filed under
+// the guest who booked it and the visit and what they spent belong together.
+export async function bookingAtTable(db: Db, tableIdValue: string): Promise<{ id: string; name: string } | null> {
+  const { date, minutes } = dubaiNow()
+  const now = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  const rows = await db
+    .collection<{ _id: string; name?: string; time?: string; table?: string }>('bookings')
+    .find({ type: 'table', date, status: 'confirmed' }, { projection: { name: 1, time: 1, table: 1 } })
+    .toArray()
+  const found = rows.find((b) => tableIds(String(b.table ?? '')).includes(tableIdValue) && clashes(String(b.time ?? '00:00'), now))
+  return found ? { id: String(found._id), name: String(found.name ?? '') } : null
+}
+
+// Every table with a booking sitting at it right now, as { "in-3": "Sam" }
+export async function guestsAtTables(db: Db): Promise<Record<string, string>> {
+  const { date, minutes } = dubaiNow()
+  const now = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  const rows = await db
+    .collection<{ _id: string; name?: string; time?: string; table?: string }>('bookings')
+    .find({ type: 'table', date, status: 'confirmed' }, { projection: { name: 1, time: 1, table: 1 } })
+    .toArray()
+  const guestOf: Record<string, string> = {}
+  for (const b of rows) {
+    if (!clashes(String(b.time ?? '00:00'), now)) continue
+    for (const t of tableIds(String(b.table ?? ''))) guestOf[t] = String(b.name ?? '')
+  }
+  return guestOf
 }

@@ -6,6 +6,7 @@ import { cancelOrder as cancelOrderAction, completeOrder as completeOrderAction,
 import { FreshCatchDetails, FreshCatchTag } from "./FreshCatchTag";
 import SearchBox from "./SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "./use-admin-list";
+import { tableLabel } from "@/lib/bookings";
 import type { KitchenInfo, KitchenItem } from "@/lib/kitchen";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason } from "./client-helpers";
 import { toast } from "./Toaster";
@@ -416,7 +417,7 @@ export default function AdminDashboard() {
                       )}
                       {order.table && order.table !== "Takeaway" && !delivery && (
                         <span className={`${chip} bg-navy text-white`}>
-                          <Utensils size={11} aria-hidden /> Table {order.table}
+                          <Utensils size={11} aria-hidden /> {tableLabel(order.table)}
                         </span>
                       )}
                       {order.table === "Takeaway" && !delivery && <span className={`${chip} border border-gray-200 text-gray-600`}>Takeaway</span>}

@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, Settings, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, Scale, ShoppingBag, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Menu as MenuIcon, CookingPot, Percent, PartyPopper, CalendarDays, Armchair, ChefHat, UsersRound, Gamepad2, Bike, Truck, LogOut, PanelLeft, X, ArrowLeft, ChevronDown, BookOpen, UtensilsCrossed, Flame, Package, SlidersHorizontal, Tags, KeyRound, Waves, ConciergeBell, Scale, ShoppingBag, type LucideIcon } from "lucide-react";
 import { logout } from "./login/actions";
 import Toaster, { toast } from "./Toaster";
 import { newOrderCounts, type AdminEvent } from "./actions";
@@ -11,6 +11,7 @@ import NotificationBell, { eventText } from "./NotificationBell";
 import { ADMIN_UPDATE_EVENT } from "./use-admin-list";
 import { reloadIfStale } from "./client-helpers";
 import DubaiNow from "@/components/DubaiNow";
+import LiveDot from "@/components/LiveDot";
 import { useLive } from "@/lib/use-live";
 
 type NavItem = { name: string; href: string; icon: LucideIcon };
@@ -83,15 +84,16 @@ const NAV_GROUPS: NavGroup[] = [
     // Fresh catch take aways (/fresh-catch -> Take Away), with the weight taker's status
     title: "Take Away",
     icon: ShoppingBag,
-    items: [{ name: "Take Away Orders", href: "/admin/take-away", icon: ShoppingBag }],
+    items: [
+      { name: "Take Away Orders", href: "/admin/take-away", icon: ShoppingBag },
+      // The desk takes an order for guests already at a table
+      { name: "Table Order", href: "/admin/table-order", icon: UtensilsCrossed },
+    ],
   },
   {
     title: "More",
     icon: SlidersHorizontal,
-    items: [
-      { name: "Game Claims", href: "/admin/game-claims", icon: Gamepad2 },
-      { name: "Settings", href: "/admin/settings", icon: Settings },
-    ],
+    items: [{ name: "Game Claims", href: "/admin/game-claims", icon: Gamepad2 }],
   },
 ];
 
@@ -365,6 +367,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </button>
           <span className="font-playfair text-lg font-bold tracking-widest uppercase whitespace-nowrap">Boat Admin</span>
           <span className="ml-auto">
+            <LiveDot live={live} dark />
             <NotificationBell events={events} dark />
           </span>
         </div>
@@ -372,6 +375,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         {/* Desktop top bar: the Dubai clock every time here is on, and the notifications */}
         <div className="hidden md:flex h-14 shrink-0 items-center justify-end gap-3 border-b border-gray-100 bg-white px-8">
           <DubaiNow />
+          <LiveDot live={live} />
           <NotificationBell events={events} />
         </div>
 

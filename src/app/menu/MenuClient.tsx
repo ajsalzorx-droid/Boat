@@ -204,7 +204,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 </Link>
                 {tableNumber && (
                   <div className="flex items-center gap-2 bg-ocean text-navy px-4 py-1.5 rounded-full text-[10px] font-bold tracking-[2px] uppercase">
-                    <Utensils size={12} /> Table {tableNumber}
+                    <Utensils size={12} /> {tableLabel(tableNumber)}
                   </div>
                 )}
               </div>
@@ -467,7 +467,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 <div className="p-8 flex items-center justify-between border-b border-navy/10">
                   <div className="flex flex-col">
                     <h2 className="font-playfair text-3xl font-bold">{tableNumber ? "Dine-in Order" : "Order"}</h2>
-                    {tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1">Table {tableNumber}</span>}
+                    {tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1">{tableLabel(tableNumber)}</span>}
                     {!tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1 flex items-center gap-1"><Truck size={10} /> Express Delivery</span>}
                   </div>
                   <button onClick={() => setIsCartOpen(false)} className="text-navy/50 hover:text-navy transition-colors">
