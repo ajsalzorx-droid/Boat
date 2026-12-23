@@ -6,7 +6,7 @@ import { Users } from "lucide-react";
 import { TABLE_AREAS, dubaiNow, formatTime, shownTableStatus, timeSlots, type ShownTableStatus, type Table } from "@/lib/bookings";
 import { useLiveTables } from "@/lib/use-live-tables";
 import { takenTables } from "@/app/book/actions";
-import TablePicker, { dayLabel, dubaiDates } from "./TablePicker";
+import TablePicker, { dayLabel } from "./TablePicker";
 
 // Our Tables, live: starts with the tables the page was built with, then checks every few seconds
 // (src/lib/use-live-tables.ts), so a status changed in Admin -> Tables shows here within seconds.
@@ -65,7 +65,6 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
     return () => clearTimeout(t);
   }, [hours.opens, hours.closes]);
 
-  const dates = useMemo(() => (now === null ? [] : dubaiDates(now)), [now]);
   const slots = useMemo(() => (now === null || !date ? [] : timeSlots(hours.opens, hours.closes, date, now)), [now, date, hours.opens, hours.closes]);
 
   // The chosen time is gone from the list (the day changed, or it has passed): the first one left
@@ -110,7 +109,7 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
         {/* Pick the date and time: the tables below are shown as they are at that moment */}
         {now !== null && (
           <div className="mb-6 max-w-xl">
-            <TablePicker date={date} time={at} dates={dates} slots={slots} onDate={setDate} onTime={setTime} now={now} />
+            <TablePicker date={date} time={at} slots={slots} onDate={setDate} onTime={setTime} now={now} />
           </div>
         )}
 
