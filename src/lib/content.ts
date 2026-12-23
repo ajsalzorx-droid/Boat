@@ -516,15 +516,17 @@ export const CONTENT_SECTIONS = [
     label: 'Top section',
     fields: [
       eyebrow('Your Fish, We Prepare'),
-      ...heading('At Boat Seafood, your catch becomes your', 'perfect meal.', 'h1'),
-      body('Bring your fresh fish directly from the market or the sea, and our chefs will prepare it exactly the way you love it — full of authentic flavor, fresh ingredients, and coastal tradition.'),
+      ...heading('Bring your fish — we clean it, cook it and', 'serve it at your table.', 'h1'),
+      body('Pick a fish at the Waterfront Market or bring your own catch to us. Tell us how you want it cooked — grilled, fried, tawa, curry and more — and our chefs clean it, prepare it and serve it hot at your table. You pay only for the preparation, charged by the kilo.'),
       // The main button is fixed: "Talk to Us" -> WhatsApp (src/app/your-fish/YourFishClient.tsx)
       text('cta2', 'Second button', 'View Styles'),
-      text('pill1', 'Badge 1', 'Fresh from the market'),
-      text('pill2', 'Badge 2', 'Prepared to your taste'),
-      text('pill3', 'Badge 3', 'Family-friendly dining'),
+      // The three badges read left to right as the three steps of the process
+      text('pill1', 'Badge 1', 'You bring the fish'),
+      text('pill2', 'Badge 2', 'We clean & cook it'),
+      text('pill3', 'Badge 3', 'You pay only for cooking'),
       text('badge', 'Floating badge text', 'Fresh Catch + Expert Preparation'),
-      ...image(`${FISH}/02-hero-grilled-fish-closeup.webp`, 'Perfectly grilled fish — Boat Seafood'),
+      // The hero background: the fish counter the catch is picked at
+      ...image(cdn('/images/rate-card-wall.jpg'), 'Our fishmonger holding a fresh catch at the Waterfront Market counter'),
     ],
   },
   {
