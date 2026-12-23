@@ -3,13 +3,13 @@
 import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCatchTag";
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
-import { notifyBookingComplete, notifyBookingCooking, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
+import { notifyBookingComplete, notifyBookingCooking, notifyBookingInKitchen, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, Send, Heart } from "lucide-react";
+import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, CookingPot, Send, Heart } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
 import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitDate, type BookingStatus } from "@/lib/bookings";
@@ -91,6 +91,27 @@ export default function AdminBookingsPage() {
   // The booking's messages, step by step like a delivery's: "cooking started" (once a chef started
   // the pre-order: when it is ready and a short note) and "table ready" (a short note)
   const [telling, setTelling] = useState<string | null>(null);
+
+  // "Send: in the kitchen" (the pre-order reached the kitchen, before a chef presses Start): the
+  // guest hears that it moved on. This is the step right after the weight taker confirms a weighed
+  // fresh catch; "Send: cooking started" is the next message.
+  const tellInKitchen = async (b: BookingRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${b.name} the order is in the kitchen?`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message that the booking is confirmed and the pre-ordered dishes have gone to our kitchen, and that we will tell them when the cooking starts.`,
+      confirmText: "Send WhatsApp",
+      withNote: true,
+      withTime: false,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(b.id);
+    const res = await notifyBookingInKitchen(b.id, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${b.name}: the order is in the kitchen`);
+    load();
+  };
   // Confirm, Cancel and Send WhatsApp: a spinner on the button while the server works
   const busy = useBusy();
   const tellCooking = async (b: BookingRow) => {
@@ -412,6 +433,19 @@ export default function AdminBookingsPage() {
                   >
                     {busy.is(`${b.id}:resend`) ? <><Spinner /> Sending...</> : <><MessageCircle size={15} /> Send WhatsApp</>}
                   </button>
+                )}
+                {/* In the kitchen, no chef has started yet: tell the guest the pre-order moved on */}
+                {b.status === "confirmed" && b.kitchen?.status === "waiting" && (
+                  b.kitchen.in_kitchen_notified_at ? (
+                    <span className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> In-the-kitchen message sent · {dubaiClock(b.kitchen.in_kitchen_notified_at)}
+                      <button type="button" onClick={() => tellInKitchen(b)} disabled={telling === b.id} className="ml-1 underline hover:text-navy disabled:opacity-50">Send again</button>
+                    </span>
+                  ) : (
+                    <button onClick={() => tellInKitchen(b)} disabled={telling === b.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
+                      {telling === b.id ? <><Spinner size={14} /> Sending...</> : <><CookingPot size={14} /> Send: in the kitchen</>}
+                    </button>
+                  )
                 )}
                 {/* Step 3: the pre-order is being cooked (a chef pressed Start) */}
                 {b.status === "confirmed" && b.kitchen && (b.kitchen.status === "cooking" || b.kitchen.status === "done") && (

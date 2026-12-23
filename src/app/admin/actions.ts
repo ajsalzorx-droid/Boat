@@ -750,6 +750,7 @@ async function queueInKitchen(db: Db, id: string): Promise<'queued' | 'already' 
       started_at: null,
       completed_at: null,
       customer_notified_at: null,
+      in_kitchen_notified_at: null,
     },
     { upsert: true }
   )
@@ -864,6 +865,44 @@ Team Boat Seafood Restaurant`
 // The same from Admin -> Delivery (the delivery's kitchen record is "delivery-<id>")
 export async function notifyDeliveryCooking(deliveryId: string, minutes?: number, note?: string) {
   return notifyCookingStarted(`delivery-${String(deliveryId)}`, minutes, note)
+}
+
+// "Send: in the kitchen" (Admin and Reception): the order has reached the kitchen and cooking will
+// start shortly. This is the step right after the weight taker confirms a weighed fresh catch, or
+// after the desk sends an order on, so the guest hears from us then and not only once a chef presses
+// Start ("Send: cooking started" is the next message). Can be sent again.
+export async function notifySentToKitchen(id: string, note?: string) {
+  return withDesk(async (db) => {
+    const extraNote = customerNoteText(note)
+    const ticket = await kitchenTickets(db).findOne({ _id: String(id) })
+    if (!ticket || ticket.status === 'cancelled') fail('This order has not gone to the kitchen yet.')
+    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1 } })
+    const phone = whatsappDigits(String(order?.phone ?? ''))
+    if (phone.length < 8) fail('This order has no WhatsApp number.')
+    if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
+    const dishes = ticket.items.map((i) => `${i.quantity} x ${dishWithChoices(i)}`).join(', ')
+    const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
+    const hello = order?.name ? `Dear ${order.name},` : 'Dear guest,'
+    // A table booking's pre-order: worded for the visit, like the other booking messages
+    const visit = ticket.booking_date ? ` for your visit on ${ticket.booking_date}${ticket.booking_time ? ` at ${ticket.booking_time}` : ''}` : ' for your visit'
+    const message =
+      order?.source === 'booking'
+        ? `${hello}\n\nYour order is confirmed, and your pre-ordered dishes (${dishes}) have gone to our kitchen${visit}. Our chefs will start preparing them shortly, and we will let you know as soon as the cooking begins.${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+        : `${hello}\n\nYour order is confirmed and has gone to our kitchen (${dishes}). Our chefs will start preparing it shortly, and we will let you know as soon as the cooking begins.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const sent = await sendText(phone, message)
+    if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
+    await kitchenTickets(db).updateOne({ _id: String(id) }, { $set: { in_kitchen_notified_at: new Date() } })
+  })
+}
+
+// The same from Admin/Reception -> Table Booking (the booking's kitchen record is "booking-<id>")
+export async function notifyBookingInKitchen(bookingId: string, note?: string) {
+  return notifySentToKitchen(`booking-${String(bookingId)}`, note)
+}
+
+// The same from Admin/Reception -> Delivery and -> Take Away
+export async function notifyDeliveryInKitchen(deliveryId: string, note?: string) {
+  return notifySentToKitchen(`delivery-${String(deliveryId)}`, note)
 }
 
 // "Send: on its way" (Admin -> Delivery), once the kitchen has finished it: the order is ready and
@@ -1451,7 +1490,7 @@ export async function listBookings(page: number, pageSize: number, type: Booking
           ...row,
           ...(row.items && { items: withImages(row.items, images) }),
           kitchen: t
-            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at) }
+            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), in_kitchen_notified_at: iso(t.in_kitchen_notified_at) }
             : null,
         }
       }),
@@ -1699,7 +1738,7 @@ export async function listDeliveries(page: number, pageSize: number, status: Del
           ...row,
           items: withImages(row.items, images),
           kitchen: t
-            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
+            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), in_kitchen_notified_at: iso(t.in_kitchen_notified_at), ready_notified_at: iso(t.ready_notified_at) }
             : null,
         }
       }),
@@ -2160,7 +2199,7 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
     for (const s of byStatus) {
       if (s._id === 'pending' || s._id === 'completed' || s._id === 'cancelled') counts[s._id] = s.count
       counts.all += s.count
-      if (s._id !== 'cancelled') revenue += s.revenue // a cancelled order earns nothing
+      if (s._id === 'completed') revenue += s.revenue // earned only once the order is served; pending is not revenue yet
     }
     // Each order's kitchen record and the dish photos
     const ids = rows.map((d) => String(d._id))
@@ -2188,7 +2227,7 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
         origin: src ?? null,
         items: withImages(row.items ?? [], images),
         kitchen: t
-          ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), ready_notified_at: iso(t.ready_notified_at) }
+          ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), in_kitchen_notified_at: iso(t.in_kitchen_notified_at), ready_notified_at: iso(t.ready_notified_at) }
           : null,
       }
     })
