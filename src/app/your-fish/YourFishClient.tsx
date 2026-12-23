@@ -96,28 +96,55 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
             1. HERO
         ══════════════════════════════════════════════════════════ */}
         <section className="relative min-h-screen flex items-center">
-          {/* cream bg left, image right */}
-          <div className="absolute inset-0 grid grid-cols-1 md:grid-cols-2">
-            <div className="bg-[#F7F3EA] hidden md:block" />
+          {/* From lg: cream left, photo right. Below lg the hero's right half would be a tall,
+              narrow slot — the photo is wide, so a cover crop there can hold the fish or the
+              fishmonger but never both. Phones and tablets get the photo whole instead, as a band
+              above the text (further down). */}
+          <div className="absolute inset-0 hidden lg:grid lg:grid-cols-2">
+            <div className="bg-[#F7F3EA]" />
             <div className="relative overflow-hidden">
               <Image
                 src={hero.image}
                 alt={hero.image_alt}
                 fill
-                className="object-cover"
+                // 30% keeps the fish and the fishmonger in frame and off the cream blend
+                className="object-cover object-[30%_center]"
                 priority
-                sizes="(min-width: 768px) 50vw, 100vw"
+                // The crop is driven by the hero's height, not its width (a wide photo in a tall
+                // box), so this asks for about viewport-height x 1.4 of image: ~1280px. Below lg
+                // the element is display:none but still loads, so ask for the smallest file there.
+                sizes="(min-width: 1024px) 1280px, 1px"
               />
               {/* left-edge blend */}
-              <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-[#F7F3EA] to-transparent hidden md:block" />
-              {/* cream veil on mobile: image fills the whole hero, text stays readable */}
-              <div className="absolute inset-0 bg-[#F7F3EA]/85 md:hidden" />
+              <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-[#F7F3EA] to-transparent" />
             </div>
           </div>
 
           {/* Content */}
-          <div className="relative z-10 w-full px-8 md:px-20 pt-40 pb-28">
-            <div className="max-w-[580px]">
+          {/* At lg the hero splits in two but half a 1024 screen is narrower than this column, so
+              the text is held in until xl, where it fits the cream half again */}
+          <div className="relative z-10 w-full px-8 md:px-20 lg:px-14 xl:px-20 pt-40 pb-28">
+            {/* Below lg: the whole photo, full width, above the text — the fishmonger and his
+                catch both in frame, which no crop of a tall slot can manage */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8 }}
+              className="lg:hidden -mx-8 md:-mx-20 -mt-20 mb-11 overflow-hidden"
+            >
+              <Image
+                src={hero.image}
+                alt={hero.image_alt}
+                width={1847}
+                height={1310}
+                priority
+                className="w-full h-auto"
+                // Hidden from lg, where the background photo above takes over
+                sizes="(min-width: 1024px) 1px, 100vw"
+              />
+            </motion.div>
+
+            <div className="max-w-[580px] lg:max-w-[430px] xl:max-w-[580px]">
               {/* Eyebrow */}
               <motion.div
                 initial={{ opacity: 0, x: -20 }}
@@ -201,7 +228,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
               initial={{ opacity: 0, scale: 0.85, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.6 }}
-              className="hidden md:block absolute right-16 lg:right-24 bottom-24 z-20"
+              className="hidden lg:block absolute right-24 bottom-24 z-20"
             >
               <div className="bg-[#0E2A47] text-white rounded-2xl px-7 py-5 shadow-2xl shadow-[#0E2A47]/30 max-w-[220px] text-center border border-[#C89B4B]/20">
                 <div className="w-10 h-10 rounded-full bg-[#C89B4B]/15 border border-[#C89B4B]/30 flex items-center justify-center mx-auto mb-3">
