@@ -235,7 +235,7 @@ export default function AdminDashboard() {
             <DollarSign size={24} />
           </div>
           <div>
-            <p className="text-sm text-gray-500 font-medium">Total Revenue</p>
+            <p className="text-sm text-gray-500 font-medium">Revenue <span className="text-gray-400 font-normal">(completed orders)</span></p>
             <p className="text-2xl font-bold text-navy">AED {stats.revenue}</p>
           </div>
         </div>}

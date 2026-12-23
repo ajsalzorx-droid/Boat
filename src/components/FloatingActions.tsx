@@ -72,11 +72,16 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
   const f = useSection("floating").fields;
   const isMenuPage = pathname === "/menu";
   // Customer shortcuts (and Catbo) are never shown on staff screens: they cover the controls
-  const isStaffPage = pathname.startsWith("/admin") || pathname.startsWith("/kitchen") || pathname.startsWith("/reception");
+  const isStaffPage =
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/kitchen") ||
+    pathname.startsWith("/reception") ||
+    pathname.startsWith("/weight-taker") ||
+    pathname.startsWith("/seo");
   // Not on the SEO Studio itself (they would cover the editor); its live preview still shows them.
   // Also not on the standalone flipbook viewer, or the booking page (only the form shows there)
   const hidden =
-    isStaffPage || pathname.startsWith("/seo") || pathname === "/profile" || pathname === "/menu-book" || pathname === "/book" || pathname === "/360-view" || pathname === "/get-otp";
+    isStaffPage || pathname === "/profile" || pathname === "/menu-book" || pathname === "/book" || pathname === "/360-view" || pathname === "/get-otp";
   // On the fresh catch order form they cover the fields on a phone (upright or on its side): hidden
   // there, shown on bigger screens. Catbo stays away by himself while the menu button is not shown
   const phoneHidden = pathname === "/fresh-catch" ? "max-md:hidden short:hidden" : "";

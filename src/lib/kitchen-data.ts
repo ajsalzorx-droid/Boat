@@ -26,6 +26,7 @@ export type KitchenDoc = {
   sent_at: Date
   started_at: Date | null
   completed_at: Date | null
+  in_kitchen_notified_at?: Date | null // "in the kitchen" sent
   customer_notified_at: Date | null
   ready_notified_at?: Date | null // delivery: "ready and on its way" sent
   hidden_in_kitchen?: boolean // a completed order an admin deleted from the kitchen screen (the record stays)

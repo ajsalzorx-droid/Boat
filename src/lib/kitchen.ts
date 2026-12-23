@@ -29,6 +29,7 @@ export type KitchenInfo = {
   sent_at: string
   started_at: string | null
   completed_at: string | null
+  in_kitchen_notified_at?: string | null // "in the kitchen" sent to the customer on WhatsApp
   customer_notified_at: string | null // "cooking started" sent to the customer on WhatsApp
   ready_notified_at?: string | null // delivery: "ready and on its way" sent on WhatsApp
 }

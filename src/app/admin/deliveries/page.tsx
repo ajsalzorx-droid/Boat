@@ -4,7 +4,7 @@ import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCa
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
+import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryInKitchen, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import LocationMap, { pinOf } from "../LocationMap";
 import { RESTAURANT_PIN } from "@/lib/address-lookup";
@@ -131,6 +131,27 @@ export default function AdminDeliveriesPage() {
   // "Send: cooking started" (after a chef pressed Start): the time it will take and a short note,
   // both in the customer's WhatsApp message
   const [telling, setTelling] = useState<string | null>(null);
+
+  // "Send: in the kitchen" (the order has reached the kitchen, before a chef presses Start): the
+  // guest hears that it moved on, with a short note. This is the step right after the weight taker
+  // confirms a weighed fresh catch.
+  const tellInKitchen = async (d: DeliveryRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${d.name} the order is in the kitchen?`,
+      text: `${d.name} (${d.phone}) gets a WhatsApp message that the order is confirmed and has gone to our kitchen, and that we will tell them when the cooking starts.`,
+      confirmText: "Send WhatsApp",
+      withNote: true,
+      withTime: false,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(d.id);
+    const res = await notifyDeliveryInKitchen(d.id, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${d.name}: the order is in the kitchen`);
+    load();
+  };
   const tellCooking = async (d: DeliveryRow) => {
     const picked = await confirmWithCookingTime({
       title: `Tell ${d.name} cooking has started?`,
@@ -437,6 +458,26 @@ export default function AdminDeliveriesPage() {
                   <button onClick={() => confirm(d)} disabled={busy.anyFor(d.id)} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait">
                     {busy.is(`${d.id}:confirm`) ? <><Spinner /> Confirming...</> : <><Check size={15} /> Confirm</>}
                   </button>
+                )}
+                {/* In the kitchen, no chef has started yet: tell the customer it moved on */}
+                {d.status === "confirmed" && d.kitchen?.status === "waiting" && (
+                  d.kitchen.in_kitchen_notified_at ? (
+                    <span className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-semibold text-[#128C7E]">
+                      <Check size={14} /> Sent · {dubaiClock(d.kitchen.in_kitchen_notified_at)}
+                      <button type="button" onClick={() => tellInKitchen(d)} disabled={telling === d.id} className="ml-1 underline hover:text-navy disabled:opacity-50">
+                        {telling === d.id ? "Sending..." : "Send again"}
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => tellInKitchen(d)}
+                      disabled={telling === d.id}
+                      title="Send the customer a WhatsApp message that the order has gone to the kitchen"
+                      className="flex-1 min-w-0 flex items-center justify-center gap-1.5 whitespace-nowrap bg-[#25D366] text-white hover:bg-[#1ebe5b] px-3 py-2.5 rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-wide transition-colors disabled:opacity-60"
+                    >
+                      {telling === d.id ? <Spinner size={14} /> : <CookingPot size={14} className="shrink-0" />} <span className="truncate">{telling === d.id ? "Sending..." : "Send: in the kitchen"}</span>
+                    </button>
+                  )
                 )}
                 {/* Once a chef pressed Start: tell the customer, with the time it takes and a short note */}
                 {d.status === "confirmed" && d.kitchen && (d.kitchen.status === "cooking" || d.kitchen.status === "done") && (
