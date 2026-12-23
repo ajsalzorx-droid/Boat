@@ -92,10 +92,14 @@ export default function BookingForm({
   initialItems = [],
   fromCart = false,
   initialTable = "",
+  initialDate = "",
+  initialTime = "",
   tables: initialTables,
 }: {
   tables: Table[]; // the restaurant's tables, with their status (Admin -> Tables)
   initialTable?: string; // a table tapped on Our Tables (/tables): chosen from the start
+  initialDate?: string; // the date and time that table was free at on Our Tables
+  initialTime?: string;
   initialType: BookingType;
   initialItems?: BookingInput["items"];
   fromCart?: boolean; // from the cart (/book?cart): its dishes are the pre-order, and it empties once sent
@@ -106,7 +110,7 @@ export default function BookingForm({
   const styles = useSection("fish_styles").items.map((s) => s.title).filter(Boolean);
   const [type, setType] = useState<BookingType>(FISH_PREP_ENABLED ? initialType : "table");
   const [country, setCountry] = useState<string>(COUNTRIES[0][0]); // the phone number's country code (UAE first)
-  const [form, setForm] = useState({ ...EMPTY, items: initialItems, table: initialTable });
+  const [form, setForm] = useState({ ...EMPTY, items: initialItems, table: initialTable, date: initialDate, time: initialTime });
   const { cart, clearCart } = useCart();
   // The tables, kept current while the form is open (a table the admin marks reserved or occupied
   // stops being choosable within seconds, and drops out of the choice if it was picked)

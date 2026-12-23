@@ -16,8 +16,8 @@ import { EVENT_LIMITS, EVENT_VIDEO_PLAY, EVENT_VIDEO_POSTER, EVENTS_TAG, isEvent
 import { newestFirst, toEvent } from '@/lib/events-data'
 import { deliveryAppProblem, DELIVERY_LIMITS, DELIVERY_TAG, type DeliveryApp } from '@/lib/delivery'
 import { DELIVERY_DOC, savedApps, type DeliverySettings } from '@/lib/delivery-data'
-import { FISH_TAG, MENU_TAG, STYLES_TAG, readMenuCategories } from '@/lib/menu-data'
-import { dubaiDay, MAX_OFFER_PERCENT, type Offer, type OfferScope } from '@/lib/offers'
+import { FISH_TAG, MENU_TAG, STYLES_TAG, getActiveMenuItems, getLiveOffers, readMenuCategories, withOffers } from '@/lib/menu-data'
+import { dubaiDay, MAX_OFFER_PERCENT, unitPrice, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
 import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
@@ -43,12 +43,13 @@ import {
   type StyleCharges,
 } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
-import { getTables, releaseTables, tablesCollection } from '@/lib/tables-data'
+import { bookingAtTable, getTables, guestsAtTables, releaseTables, tablesCollection } from '@/lib/tables-data'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
 import { formatPercent, type ClaimStatus, type RaceScore } from '@/lib/game-claims'
 import { formatPrice } from '@/lib/offers'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
 import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
+import { priceLines, type OrderLine } from '@/lib/order-pricing'
 import { claimRow, queryGameClaims, queryMenuItems, smartSearch } from '@/lib/admin-lists'
 import { cleanSearch, searchList } from '@/lib/search-match'
 
@@ -834,7 +835,7 @@ export async function notifyBookingComplete(bookingId: string, note?: string) {
     const extraNote = customerNoteText(note)
     const b = await db.collection<IdDoc>('bookings').findOne({ _id: String(bookingId) })
     if (!b) fail('This booking no longer exists. Please refresh.')
-    if (b.status !== 'confirmed') fail('Confirm the booking first.')
+    if (b.status !== 'confirmed' && b.status !== 'completed') fail('Confirm the booking first.')
     if (!b.ready_notified_at) fail('Send the table-ready message first.')
     const phone = whatsappDigits(String(b.phone ?? ''))
     if (phone.length < 8) fail('This booking has no WhatsApp number.')
@@ -858,7 +859,10 @@ Warm regards,
 Team Boat Seafood Restaurant`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
-    await db.collection<IdDoc>('bookings').updateOne({ _id: b._id }, { $set: { complete_notified_at: new Date() } })
+    // The visit is over: the booking is completed and the tables it reserved are free again, so the
+    // next booking can take them (a resend of this message leaves it completed)
+    await db.collection<IdDoc>('bookings').updateOne({ _id: b._id }, { $set: { complete_notified_at: new Date(), status: 'completed' } })
+    await releaseTables(db, String(b._id))
   })
 }
 
@@ -1452,7 +1456,7 @@ export type BookingStatusFilter = 'all' | BookingStatus
 export async function listBookings(page: number, pageSize: number, type: BookingTypeFilter, status: BookingStatusFilter, search = '') {
   return withDesk(async (db) => {
     if (!['all', 'table', 'fish'].includes(type)) fail('Invalid booking type.')
-    if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
+    if (!['all', 'new', 'confirmed', 'completed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const bookings = db.collection('bookings')
@@ -1468,7 +1472,7 @@ export async function listBookings(page: number, pageSize: number, type: Booking
         ])
         .toArray(),
     ])
-    const counts = { all: 0, new: 0, confirmed: 0, cancelled: 0 }
+    const counts = { all: 0, new: 0, confirmed: 0, completed: 0, cancelled: 0 }
     for (const s of byStatus) {
       if (s._id in counts) counts[s._id] = s.count
       counts.all += s.count
@@ -1547,7 +1551,7 @@ async function refuseUnweighed(col: Collection<IdDoc>, id: string) {
 // customerNote: a short note for the customer, typed when confirming: in the WhatsApp confirmation and My Orders
 export async function setBookingStatus(id: string, status: BookingStatus, cookingMinutes?: number, customerNote?: string) {
   return withDesk<BookingStatusResult>(async (db) => {
-    if (!['new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid booking status.')
+    if (!['new', 'confirmed', 'completed', 'cancelled'].includes(status)) fail('Invalid booking status.')
     if (cookingMinutes !== undefined && !isCookingTime(cookingMinutes)) fail('Please choose the cooking time.')
     const cooking = status === 'confirmed' && cookingMinutes !== undefined
     const bookings = db.collection<IdDoc>('bookings')
@@ -1572,8 +1576,8 @@ export async function setBookingStatus(id: string, status: BookingStatus, cookin
     if (status === 'cancelled')
       await db.collection('orders').updateMany({ booking_id: row.id, status: 'pending' }, { $set: { status: 'cancelled' } })
     if (status === 'cancelled') await cancelKitchen(db, { booking_id: row.id })
-    // Cancelled: the tables it reserved are available again (Admin -> Tables)
-    if (status === 'cancelled') await releaseTables(db, row.id)
+    // Cancelled, or the visit is over: the tables it reserved are free for the next booking
+    if (status === 'cancelled' || status === 'completed') await releaseTables(db, row.id)
 
     // Cancelled now (not before): the customer is told on WhatsApp, with the reason
     if (status === 'cancelled' && before.status !== 'cancelled') {
@@ -2673,5 +2677,79 @@ export async function removeStaffAccount(usernameTyped: string) {
     const gone = await db.collection('admin_users').deleteOne({ email, role: { $in: STAFF_ROLES } })
     if (!gone.deletedCount) fail('This login no longer exists. Please refresh.')
     await deleteSessionsFor(email)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Reception / Admin -> Table Order
+// ---------------------------------------------------------------------------
+// The desk takes an order for guests sitting at a table: they came without ordering from the QR
+// code at the table, or asked a waiter instead. It is saved exactly like a guest's own table order
+// (src/app/menu/actions.ts), priced from the menu in the database through the same shared helper
+// (src/lib/order-pricing.ts), so it reaches the kitchen screen and counts in the day's orders the
+// same way. If the table is being used by a booking right now, the order carries that guest's name
+// and the booking's id, so the visit and what they spent belong together.
+
+export type TableOrderResult = { total: number; table: string; name: string }
+
+export async function placeTableOrder(table: string, lines: OrderLine[]): Promise<ActionResult<TableOrderResult>> {
+  return withDesk(async (db) => {
+    const id = String(table ?? '').trim()
+    // The same shape a QR code at the table sends (src/app/menu/actions.ts), so both kinds of order
+    // read alike on the Admin and Kitchen cards
+    if (!/^[A-Za-z0-9 -]{1,10}$/.test(id)) fail('Please choose a table.')
+    const known = await tablesCollection(db).findOne({ _id: id }, { projection: { _id: 1 } })
+    if (!known) fail('That table is not on the list. Please refresh.')
+
+    const priced = await priceLines(db, lines)
+    if (!priced.ok) fail(priced.error)
+
+    const booking = await bookingAtTable(db, id)
+    const name = booking?.name ? String(booking.name) : tableLabel(id)
+    const orderId = newId()
+    await db.collection<IdDoc>('orders').insertOne({
+      _id: orderId,
+      table: id,
+      name,
+      ...(booking && { booking_id: booking.id }),
+      taken_at_desk: true, // the desk took it, not the guest's own phone
+      items: priced.items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })),
+      total: priced.total,
+      status: 'pending',
+      timestamp: new Date(),
+    })
+    // Straight onto the kitchen screen, like a guest's own table order
+    await queueInKitchen(db, orderId)
+    return { total: priced.total, table: tableLabel(id), name }
+  })
+}
+
+// The tables and the live menu for the desk's Table Order screen
+export async function tableOrderSetup() {
+  return withDesk(async (db) => {
+    const tables = await getTables(db)
+    const [menuItems, offers] = await Promise.all([getActiveMenuItems(), getLiveOffers()])
+    const seen = new Set<string>()
+    const dishes = withOffers(menuItems, offers)
+      .filter((d) => {
+        const key = d.name.trim().toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        category: d.category,
+        image: d.image,
+        price: Number(d.price) || 0,
+        offerPrice: unitPrice(d),
+        discount: d.discount ?? 0,
+        ingredients: d.ingredients ?? [],
+        spice_choice: d.spice_choice,
+      }))
+    // Which tables have guests from a booking right now: the desk sees whose table it is
+    const guestOf = await guestsAtTables(db)
+    return { tables, dishes, guestOf }
   })
 }

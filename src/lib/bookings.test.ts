@@ -8,7 +8,7 @@
 // എങ്ങനെ run ചെയ്യാം: npm test
 
 import { describe, expect, it } from "vitest";
-import { ANY_TABLE, MAX_TABLES_PER_BOOKING, extraTable, joinTables, minGuests, seatsOf, tableChoiceProblem, tableIds, tableLabel, tablesFor, tooBigFor, type Table } from "./bookings";
+import { ANY_TABLE, canOrderAtTable, clashes, shownTableStatus, SLOT_MINUTES, TABLE_HOLD_MIN, MAX_TABLES_PER_BOOKING, TABLE_HOLDING_STATUSES, extraTable, joinTables, minGuests, seatsOf, tableChoiceProblem, tableIds, tableLabel, tablesFor, tooBigFor, type Table } from "./bookings";
 
 // Test-നുള്ള ഒരു table ഉണ്ടാക്കുന്ന helper (default: available, 4 seats)
 const table = (id: string, extra: Partial<Table> = {}): Table => ({
@@ -198,5 +198,112 @@ describe("tableChoiceProblem", () => {
     expect(tableChoiceProblem([table("in-1", { seats: 4 })], 2)).toBeNull();
     expect(tableChoiceProblem([table("in-1", { seats: 4 }), table("in-2", { seats: 6 })], 8)).toBeNull();
     expect(tableChoiceProblem([table("out-1", { seats: null })], 1)).toBeNull();
+  });
+});
+
+// Visit കഴിഞ്ഞാൽ table അടുത്ത booking-ന് കിട്ടണം.
+// ഒരു booking table പിടിച്ചുവെക്കുന്നത് അത് 'new' അല്ലെങ്കിൽ 'confirmed' ആയിരിക്കുമ്പോൾ മാത്രം.
+// 'completed' (visit കഴിഞ്ഞു) ഉം 'cancelled' ഉം table വിട്ടുകൊടുക്കണം.
+// tablesTaken (src/app/book/actions.ts) ഈ list ആണ് query-യിൽ ഉപയോഗിക്കുന്നത്.
+describe("ഏത് booking status table പിടിച്ചുവെക്കും", () => {
+  it("new ഉം confirmed ഉം മാത്രം table പിടിക്കുന്നു", () => {
+    expect(TABLE_HOLDING_STATUSES).toEqual(["new", "confirmed"]);
+  });
+
+  it("completed table വിട്ടുകൊടുക്കുന്നു (ഇതാണ് അടുത്ത booking സാധ്യമാക്കുന്നത്)", () => {
+    expect(TABLE_HOLDING_STATUSES).not.toContain("completed");
+  });
+
+  it("cancelled ഉം table വിട്ടുകൊടുക്കുന്നു", () => {
+    expect(TABLE_HOLDING_STATUSES).not.toContain("cancelled");
+  });
+});
+
+// Table-ൽ ഇരിക്കുന്ന guest-ന് സ്വന്തം phone-ൽ നിന്ന് ആ table-ന് against ആയി food order
+// ചെയ്യാമോ എന്ന് canOrderAtTable തീരുമാനിക്കുന്നു (My Orders-ലെ "Order food at ..." button).
+// Button കാണിക്കുന്ന അതേ window-ൽ ആണ് server ആ order-നെ ഈ booking-ന്റെ കീഴിൽ ചേർക്കുന്നത്
+// (bookingAtTable, src/lib/tables-data.ts). അതുകൊണ്ട് ഈ രണ്ടും ഒരേ നിയമം ആയിരിക്കണം.
+describe("canOrderAtTable", () => {
+  // 2026-12-23 18:00 Dubai = 14:00 UTC
+  const at = (hhmm: string) => Date.parse(`2026-12-23T${hhmm}:00.000Z`);
+  const booking = { type: "table", status: "confirmed", table: "in-3", date: "2026-12-23", time: "18:00" };
+
+  it("visit സമയത്ത് table id തിരികെ തരുന്നു", () => {
+    expect(canOrderAtTable(booking, at("14:00"))).toBe("in-3");
+  });
+
+  it("confirm ചെയ്യാത്ത booking-ന് order ചെയ്യാൻ പറ്റില്ല", () => {
+    expect(canOrderAtTable({ ...booking, status: "new" }, at("14:00"))).toBeNull();
+    expect(canOrderAtTable({ ...booking, status: "completed" }, at("14:00"))).toBeNull();
+  });
+
+  it("വേറൊരു ദിവസത്തെ booking-ന് order ചെയ്യാൻ പറ്റില്ല", () => {
+    expect(canOrderAtTable({ ...booking, date: "2026-12-24" }, at("14:00"))).toBeNull();
+  });
+
+  it("സമയം ഒരുപാട് അകലെ ആണെങ്കിൽ പറ്റില്ല (hold window-ന് പുറത്ത്)", () => {
+    // 18:00-ലെ booking, ഇപ്പോൾ Dubai സമയം 10:00: 2 മണിക്കൂറിൽ കൂടുതൽ അകലെ
+    expect(canOrderAtTable(booking, at("06:00"))).toBeNull();
+  });
+
+  it("fish preparation booking-ന് table order ഇല്ല", () => {
+    expect(canOrderAtTable({ ...booking, type: "fish" }, at("14:00"))).toBeNull();
+  });
+
+  it("table ഉറപ്പിച്ചിട്ടില്ലെങ്കിൽ പറ്റില്ല", () => {
+    expect(canOrderAtTable({ ...booking, table: null }, at("14:00"))).toBeNull();
+    expect(canOrderAtTable({ ...booking, table: ANY_TABLE }, at("14:00"))).toBeNull();
+  });
+
+  it("ഒന്നിലധികം table ഉള്ള booking-ന് ആദ്യത്തേത് എടുക്കുന്നു", () => {
+    expect(canOrderAtTable({ ...booking, table: "in-3,in-4" }, at("14:00"))).toBe("in-3");
+  });
+});
+
+// ഒരു table ഒരു date-ലെ ഒരു TIME-ന് മാത്രമേ പൂട്ടുന്നുള്ളൂ, ദിവസം മുഴുവൻ അല്ല. clashes ആണ്
+// "ഈ രണ്ട് സമയം ഒരേ table-ന് വളരെ അടുത്താണോ" എന്ന് തീരുമാനിക്കുന്നത് (tablesTaken,
+// src/app/book/actions.ts). 4 PM-ന് book ചെയ്ത table 5 PM-ന് വീണ്ടും book ചെയ്യാൻ പറ്റണം.
+describe("clashes (ഒരേ table, ഒരേ ദിവസം, രണ്ട് സമയം)", () => {
+  it("4 PM ഉം 5 PM ഉം രണ്ട് booking ആണ്: table രണ്ടിനും കൊടുക്കാം", () => {
+    expect(clashes("16:00", "17:00")).toBe(false);
+    expect(clashes("17:00", "16:00")).toBe(false);
+  });
+
+  it("4 PM ഉം 4:30 PM ഉം വളരെ അടുത്താണ്: ഒരേ table പറ്റില്ല", () => {
+    expect(clashes("16:00", "16:30")).toBe(true);
+  });
+
+  it("ഒരേ സമയം തന്നെ ആണെങ്കിൽ തീർച്ചയായും പറ്റില്ല", () => {
+    expect(clashes("16:00", "16:00")).toBe(true);
+  });
+
+  it("ദിവസത്തിന്റെ രണ്ടറ്റത്തെ സമയങ്ങൾ തമ്മിൽ ബന്ധമില്ല", () => {
+    expect(clashes("11:00", "23:00")).toBe(false);
+  });
+
+  it("hold ഒരു മണിക്കൂർ ആണ് (slot 30 മിനിറ്റ്: തൊട്ടടുത്തത് പൂട്ടും, രണ്ടാമത്തേത് ഇല്ല)", () => {
+    expect(TABLE_HOLD_MIN).toBe(60);
+    expect(SLOT_MINUTES).toBe(30);
+  });
+});
+
+// Our Tables-ൽ ഒരു table ആ നിമിഷം എന്താണ് കാണിക്കേണ്ടത് എന്ന് shownTableStatus തീരുമാനിക്കുന്നു.
+// Admin കൈകൊണ്ട് വെച്ച status (occupied, unavailable...) എല്ലാ സമയത്തും നിൽക്കും. അല്ലെങ്കിൽ
+// ആ date+time-ന് booking ഉണ്ടോ എന്ന് മാത്രം നോക്കുന്നു — ദിവസം മുഴുവൻ പൂട്ടുന്നില്ല.
+describe("shownTableStatus", () => {
+  it("ആ സമയത്ത് booking ഉണ്ടെങ്കിൽ booked", () => {
+    expect(shownTableStatus("available", "in-3", ["in-3"])).toBe("booked");
+  });
+
+  it("ആ സമയത്ത് booking ഇല്ലെങ്കിൽ free — വേറെ സമയത്ത് booking ഉണ്ടെങ്കിലും", () => {
+    expect(shownTableStatus("available", "in-3", ["in-4", "out-7"])).toBe("available");
+    expect(shownTableStatus("available", "in-3", [])).toBe("available");
+  });
+
+  it("Admin കൈകൊണ്ട് വെച്ചത് എല്ലാ സമയത്തും നിൽക്കും", () => {
+    expect(shownTableStatus("unavailable", "in-3", [])).toBe("unavailable");
+    expect(shownTableStatus("occupied", "in-3", [])).toBe("occupied");
+    // booking ഉണ്ടെങ്കിലും admin-ന്റെ status ആണ് കാണിക്കുക
+    expect(shownTableStatus("unavailable", "in-3", ["in-3"])).toBe("unavailable");
   });
 });

@@ -99,7 +99,7 @@ export async function myOrders(): Promise<MyOrders> {
       cooking_minutes: b.cooking_minutes ?? null,
       kitchen: kitchenOf.get(`booking-${b._id}`) ?? null,
       // confirmed: the restaurant's note; cancelled: the reason given
-      note: b.status === 'confirmed' ? (b.customer_note ?? null) : b.status === 'cancelled' ? (b.cancel_reason ?? null) : null,
+      note: b.status === 'confirmed' || b.status === 'completed' ? (b.customer_note ?? null) : b.status === 'cancelled' ? (b.cancel_reason ?? null) : null,
       created_at: iso(b.created_at) ?? '',
     })),
     deliveries: deliveries.map((d) => ({

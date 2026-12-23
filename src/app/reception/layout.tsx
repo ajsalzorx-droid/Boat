@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, LayoutDashboard, LogOut, PanelLeft, ShoppingBag, Truck, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, LayoutDashboard, LogOut, PanelLeft, ShoppingBag, Truck, UtensilsCrossed, X, type LucideIcon } from "lucide-react";
 import { logout } from "../admin/login/actions";
 import Toaster, { toast } from "../admin/Toaster";
 import { newOrderCounts, type AdminEvent } from "../admin/actions";
@@ -11,6 +11,7 @@ import NotificationBell, { eventText } from "../admin/NotificationBell";
 import { ADMIN_UPDATE_EVENT } from "../admin/use-admin-list";
 import { DeskAreaContext, type DeskArea } from "../admin/desk-role";
 import DubaiNow from "@/components/DubaiNow";
+import LiveDot from "@/components/LiveDot";
 import { useLive } from "@/lib/use-live";
 
 // The reception desk (/reception): what a reception login sees, and nothing else. It reuses the
@@ -23,6 +24,7 @@ const NAV: NavItem[] = [
   { name: "Table Booking", href: "/reception/bookings", icon: CalendarDays },
   { name: "Delivery", href: "/reception/deliveries", icon: Truck },
   { name: "Take Away", href: "/reception/take-away", icon: ShoppingBag }, // fresh catch take aways
+  { name: "Table Order", href: "/reception/table-order", icon: UtensilsCrossed }, // order for guests at a table
 ];
 const AREA: DeskArea = { role: "reception", base: "/reception" };
 
@@ -191,12 +193,14 @@ export default function ReceptionLayout({ children }: { children: ReactNode }) {
             </button>
             <span className="font-playfair text-lg font-bold tracking-widest uppercase whitespace-nowrap">Reception</span>
             <span className="ml-auto">
-              <NotificationBell events={events} dark />
+              <LiveDot live={live} dark />
+            <NotificationBell events={events} dark />
             </span>
           </div>
 
           <div className="hidden md:flex h-14 shrink-0 items-center justify-end gap-3 border-b border-gray-100 bg-white px-8">
             <DubaiNow />
+            <LiveDot live={live} />
             <NotificationBell events={events} />
           </div>
 

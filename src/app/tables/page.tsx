@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { getPublicTables } from "@/lib/tables-data";
+import { getBusinessInfo } from "@/lib/seo-data";
 import TablesLive from "./TablesLive";
 import { pageMetadata } from "@/lib/seo-data";
 
@@ -15,12 +16,13 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TablesPage() {
-  const tables = await getPublicTables();
+  // The opening hours give the times to choose from, the same ones the booking form offers
+  const [tables, business] = await Promise.all([getPublicTables(), getBusinessInfo()]);
 
   return (
     <>
       <Navbar />
-      <TablesLive initial={tables} />
+      <TablesLive initial={tables} hours={{ opens: business.opens, closes: business.closes }} />
       <Footer />
     </>
   );

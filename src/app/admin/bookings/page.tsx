@@ -22,7 +22,7 @@ import Spinner from "@/components/Spinner";
 // Bookings per page (2 rows of 3 on wide screens)
 const PAGE_SIZE = 9;
 // New bookings show up without reloading
-const POLL_MS = 30_000;
+const POLL_MS = 8_000; // the fallback when the live stream is not coming through
 
 const TYPES: { value: BookingTypeFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -33,6 +33,7 @@ const TYPES: { value: BookingTypeFilter; label: string }[] = [
 const STATUSES: { value: BookingStatusFilter; label: string }[] = [
   { value: "new", label: "New" },
   { value: "confirmed", label: "Confirmed" },
+  { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
   { value: "all", label: "All" },
 ];
@@ -40,6 +41,7 @@ const STATUSES: { value: BookingStatusFilter; label: string }[] = [
 const STATUS_STYLE: Record<BookingStatus, string> = {
   new: "bg-orange-100 text-orange-700",
   confirmed: "bg-green-100 text-green-700",
+  completed: "bg-slate-200 text-slate-700",
   cancelled: "bg-gray-200 text-gray-600",
 };
 
@@ -48,7 +50,8 @@ type View = { type: BookingTypeFilter; status: BookingStatusFilter; page: number
 // The badge on the card: new / cancelled, or once confirmed what the kitchen is doing with the
 // pre-ordered food (the same steps as a delivery)
 function statusOf(b: BookingRow) {
-  if (b.status !== "confirmed") return { label: b.status === "new" ? "New" : "Cancelled", style: STATUS_STYLE[b.status] };
+  if (b.status !== "confirmed")
+    return { label: b.status === "new" ? "New" : b.status === "completed" ? "Completed" : "Cancelled", style: STATUS_STYLE[b.status] };
   const k = b.kitchen && b.kitchen.status !== "cancelled" ? b.kitchen.status : null;
   if (k === "waiting") return { label: "In kitchen", style: "bg-amber-100 text-amber-800" };
   if (k === "cooking") return { label: "Cooking", style: "bg-orange-100 text-orange-800" };
@@ -78,7 +81,7 @@ export default function AdminBookingsPage() {
   });
   const bookings = f.data?.bookings ?? [];
   const total = f.data?.total ?? 0;
-  const counts = f.data?.counts ?? { all: 0, new: 0, confirmed: 0, cancelled: 0 };
+  const counts = f.data?.counts ?? { all: 0, new: 0, confirmed: 0, completed: 0, cancelled: 0 };
   // true = the WhatsApp API is set up: Confirm sends the message from the restaurant's number.
   // false = Confirm opens WhatsApp with the message ready, and staff tap Send.
   const whatsappApi = f.data?.whatsappApi ?? false;
@@ -164,6 +167,21 @@ export default function AdminBookingsPage() {
     setTelling(null);
     if (actionFailed(res)) return;
     toast(`WhatsApp sent to ${b.name}: visit complete`);
+    load();
+  };
+
+  // Finish the visit without sending anything: the table has to free up even when WhatsApp can not
+  // reach the guest (a message we start only goes within 24 hours of their last one)
+  const markCompleted = async (b: BookingRow) => {
+    const ok = await confirmDialog({
+      title: `Mark this visit complete?`,
+      text: `No message is sent. The booking for ${b.name} moves to Completed, and ${tableLabel(b.table)} is free for the next booking.`,
+      confirmText: "Mark completed",
+    });
+    if (!ok) return;
+    const res = await busy.run(`${b.id}:completed`, () => setBookingStatus(b.id, "completed"));
+    if (!res || actionFailed(res)) return;
+    toast(`The visit for ${b.name} is complete`);
     load();
   };
 
@@ -419,7 +437,7 @@ export default function AdminBookingsPage() {
               <div className="p-3 md:p-4 border-t border-gray-100 flex flex-wrap items-center gap-2">
                 {/* Fresh catch with fish: the weight taker confirms it after weighing (/weight-taker) */}
                 {b.status === "new" && needsWeighing(b.fresh_catch) && <WaitingForWeighing />}
-                {b.status !== "confirmed" && !needsWeighing(b.fresh_catch) && (
+                {b.status !== "confirmed" && b.status !== "completed" && !needsWeighing(b.fresh_catch) && (
                   <button onClick={() => changeStatus(b, "confirmed")} disabled={busy.anyFor(b.id)} className="flex-1 flex items-center justify-center gap-1.5 bg-green-500 hover:bg-green-600 text-white py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait">
                     {busy.is(`${b.id}:confirmed`) ? <><Spinner /> Confirming...</> : <><Check size={15} /> Confirm</>}
                   </button>
@@ -474,7 +492,7 @@ export default function AdminBookingsPage() {
                   )
                 )}
                 {/* Step 5: the visit is over: thank the guests (after the table-ready message) */}
-                {b.status === "confirmed" && b.ready_notified_at && (
+                {(b.status === "confirmed" || b.status === "completed") && b.ready_notified_at && (
                   b.complete_notified_at ? (
                     <span className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#128C7E]">
                       <Check size={14} /> Thank-you message sent · {dubaiClock(b.complete_notified_at)}
@@ -486,7 +504,19 @@ export default function AdminBookingsPage() {
                     </button>
                   )
                 )}
-                {b.status !== "cancelled" && (
+                {/* The visit is over but WhatsApp can not reach them: finish it anyway, so the table frees */}
+                {b.status === "confirmed" && b.ready_notified_at && (
+                  <button
+                    type="button"
+                    onClick={() => markCompleted(b)}
+                    disabled={busy.anyFor(b.id)}
+                    title="End the visit without sending a message: the table becomes free for the next booking"
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-gray-500 underline hover:text-navy transition-colors disabled:opacity-50"
+                  >
+                    {busy.is(`${b.id}:completed`) ? <><Spinner size={12} /> Marking...</> : "Mark completed without a message"}
+                  </button>
+                )}
+                {b.status !== "cancelled" && b.status !== "completed" && (
                   <button onClick={() => changeStatus(b, "cancelled")} disabled={busy.anyFor(b.id)} title="Cancel booking" aria-label={`Cancel booking for ${b.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-70 disabled:cursor-wait">
                     {busy.is(`${b.id}:cancelled`) ? <Spinner size={16} /> : <X size={16} />}
                   </button>
