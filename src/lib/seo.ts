@@ -139,7 +139,7 @@ export type BusinessInfo = {
 export const DEFAULT_BUSINESS: BusinessInfo = {
   name: 'Boat Seafood Restaurant',
   site_url: process.env.NEXT_PUBLIC_SITE_URL || 'https://boatseafood.com',
-  phone: '+971 4 324 7998',
+  phone: '+971 50 748 7220',
   email: 'boatdxb26@gmail.com',
   street: 'Waterfront Market, Al Khaleej Rd',
   locality: 'Deira',

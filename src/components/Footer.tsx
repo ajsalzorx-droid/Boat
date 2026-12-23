@@ -74,6 +74,12 @@ export default function Footer() {
           <address className="not-italic">
             <ul className="flex flex-col gap-5 list-none p-0 m-0">
               <li>
+                <a href={f.landline_link} className="flex flex-col gap-1 group">
+                  <span className="text-[10px] uppercase tracking-[2px] text-white/30 group-hover:text-[#C49A3C] transition-colors">{f.label_landline}</span>
+                  <span className="text-[15px] font-light text-white/70 group-hover:text-white transition-colors">{f.landline}</span>
+                </a>
+              </li>
+              <li>
                 <a href={f.phone_link} className="flex flex-col gap-1 group">
                   <span className="text-[10px] uppercase tracking-[2px] text-white/30 group-hover:text-[#C49A3C] transition-colors">{f.label_phone}</span>
                   <span className="text-[15px] font-light text-white/70 group-hover:text-white transition-colors">{f.phone}</span>
