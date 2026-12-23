@@ -4,7 +4,6 @@ import { getActiveMenuItems, getLiveOffers, withOffers } from '@/lib/menu-data'
 import { discounted, formatPrice, toDubaiDay, type Offer } from '@/lib/offers'
 import { siteUrl } from '@/lib/seo'
 import { getBusinessInfo } from '@/lib/seo-data'
-import { WHATSAPP_DISPLAY } from '@/lib/whatsapp'
 import type { MenuItem } from '@/data/menu'
 import { formatTime } from '@/lib/bookings'
 
@@ -53,8 +52,7 @@ export async function restaurantKnowledge() {
     `Cuisine: ${business.cuisine}`,
     `Address: ${address}`,
     `Hours: open every day from ${clockText(business.opens)} to ${clockText(business.closes)} (Dubai time; closing is after midnight). Always write times like this, never in the 24-hour clock.`,
-    `Phone: ${business.phone}`,
-    `WhatsApp: ${WHATSAPP_DISPLAY}`,
+    `Contact: ${business.phone} (call this "Contact" when you give it out)`,
     `Email: ${business.email}`,
     `Book a table or fish preparation: ${site}/book`,
     `Menu and online orders: ${site}/menu`,
