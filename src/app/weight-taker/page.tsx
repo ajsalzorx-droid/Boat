@@ -270,7 +270,7 @@ export default function WeightTakerPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-                className="mb-6 row-span-3 grid grid-rows-subgrid gap-0 bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden"
+                className="mb-4 row-span-3 grid grid-rows-subgrid gap-0 bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden"
               >
                 <OrderHead o={o} />
                 {tab === "waiting" ? (
@@ -314,39 +314,39 @@ export default function WeightTakerPage() {
 // style, and the customer's note
 function OrderHead({ o }: { o: WeighOrder }) {
   return (
-    <div className="p-4 sm:p-5 border-b border-gray-100">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <p className="flex items-start gap-1.5 text-xl sm:text-2xl font-playfair font-bold text-navy leading-tight break-words min-w-0 flex-1 basis-40">
-          <User size={16} className="shrink-0 mt-1.5 text-gray-400" aria-hidden />
+    <div className="p-3 sm:p-4 border-b border-gray-100">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <p className="flex items-start gap-1.5 text-lg sm:text-xl font-playfair font-bold text-navy leading-tight break-words min-w-0 flex-1 basis-40">
+          <User size={15} className="shrink-0 mt-1 text-gray-400" aria-hidden />
           <span className="min-w-0">{o.name || <span className="text-gray-400 font-normal italic text-base">No name given</span>}</span>
         </p>
-        <span className="flex items-center gap-1.5 text-[11px] text-gray-400 pt-1">
+        <span className="flex items-center gap-1.5 text-[11px] text-gray-400 pt-0.5">
           <Clock size={12} aria-hidden /> {dubaiDateTime(o.created_at)}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {o.kind === "booking" ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
             <CalendarDays size={11} aria-hidden /> Table · {o.date}
             {o.time ? `, ${o.time}` : ""}
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
             <ShoppingBag size={11} aria-hidden /> Take Away
           </span>
         )}
         {o.kind === "booking" && o.table && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
             {o.table}
             {o.guests ? ` · ${o.guests} ${o.guests === 1 ? "guest" : "guests"}` : ""}
           </span>
         )}
         {o.cooking && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-ocean/10 text-ocean px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">{o.cooking}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-ocean/10 text-ocean px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">{o.cooking}</span>
         )}
       </div>
       {o.note && (
-        <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-100 px-3 py-2 text-sm text-amber-900">
+        <p className="mt-2 flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-100 px-2.5 py-1.5 text-[13px] text-amber-900">
           <StickyNote size={14} className="shrink-0 mt-0.5" aria-hidden /> <span className="min-w-0 break-words">{o.note}</span>
         </p>
       )}
@@ -386,13 +386,13 @@ function WeighForm({
           const inputId = `w-${o.kind}-${o.id}-${i}`;
           const bad = kg == null;
           return (
-            <li key={i} className="p-4 sm:p-5">
+            <li key={i} className="p-3 sm:p-4">
               <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                <p className="flex items-center gap-2 font-bold text-navy text-lg min-w-0 break-words">
+                <p className="flex items-center gap-2 font-bold text-navy text-base min-w-0 break-words">
                   <Fish size={16} className="shrink-0 text-ocean" aria-hidden /> {f.name}
                 </p>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px]">
                 <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">Ordered {kgLabel(f.ordered_kg)}</span>
                 <span className={`rounded-full px-2 py-0.5 font-semibold ${f.cleaning === "unclean" ? "bg-red-50 text-red-600" : "bg-gray-100 text-gray-700"}`}>
                   {cleaningLabel(f.cleaning)}
@@ -406,9 +406,9 @@ function WeighForm({
                 ) : null}
                 <DishChoiceNote item={f} />
               </div>
-              <div className="mt-3 flex flex-wrap items-end gap-3">
+              <div className="mt-2 flex flex-wrap items-end gap-3">
                 <div>
-                  <label htmlFor={inputId} className="block text-[10px] font-bold uppercase tracking-[2px] text-gray-500 mb-1">
+                  <label htmlFor={inputId} className="block text-[10px] font-bold uppercase tracking-[2px] text-gray-500 mb-0.5">
                     Actual weight
                   </label>
                   <div className={`flex items-center rounded-lg border bg-white focus-within:ring-2 ${bad ? "border-red-300 focus-within:ring-red-200" : "border-gray-200 focus-within:ring-ocean/30 focus-within:border-ocean"}`}>
@@ -423,7 +423,7 @@ function WeighForm({
                       aria-invalid={bad}
                       aria-describedby={bad ? `${inputId}-err` : undefined}
                       disabled={busy}
-                      className="w-28 bg-transparent px-3 py-2.5 text-2xl font-bold tabular-nums text-navy outline-none disabled:opacity-50"
+                      className="w-24 bg-transparent px-2.5 py-2 text-xl font-bold tabular-nums text-navy outline-none disabled:opacity-50"
                     />
                     <span className="pr-3 text-sm font-semibold text-gray-400">kg</span>
                   </div>
@@ -435,7 +435,7 @@ function WeighForm({
                       {kgLabel(Math.abs(diff))} than ordered
                     </p>
                   )}
-                  <p className="text-xl font-bold text-navy tabular-nums">{p.prices[i] != null ? aed(p.prices[i]!) : "–"}</p>
+                  <p className="text-lg font-bold text-navy tabular-nums">{p.prices[i] != null ? aed(p.prices[i]!) : "–"}</p>
                 </div>
               </div>
               {bad && (
@@ -448,7 +448,7 @@ function WeighForm({
         })}
       </ul>
 
-      <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-1.5 text-sm">
+      <div className="p-3 sm:p-4 border-t border-gray-100 bg-gray-50/60 space-y-1 text-[13px]">
         {o.charge ? (
           <p className="flex justify-between text-gray-600">
             <span>{o.cooking ? `${o.cooking} processing charge` : "Processing charge"}</span>
@@ -500,7 +500,7 @@ function WeighForm({
         <button
           onClick={onConfirm}
           disabled={!p.ready || busy}
-          className="mt-2 w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white py-3.5 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-wider transition-colors"
+          className="mt-2 w-full flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white py-3 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-wider transition-colors"
         >
           {busy ? (
             <>
@@ -524,7 +524,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
     <>
       <ul className="divide-y divide-gray-100 text-sm">
         {o.fish.map((f, i) => (
-          <li key={i} className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3">
+          <li key={i} className="px-3 sm:px-4 py-2 flex items-start justify-between gap-3">
             <span className="min-w-0">
               <span className="font-semibold text-navy">{f.name}</span>
               <span className="text-gray-500">
@@ -538,7 +538,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
           </li>
         ))}
       </ul>
-      <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/60 space-y-2 text-sm">
+      <div className="p-3 sm:p-4 border-t border-gray-100 bg-gray-50/60 space-y-1.5 text-[13px]">
         {o.table_charge ? (
           <p className="flex justify-between text-gray-600">
             <span>Table charge</span>
