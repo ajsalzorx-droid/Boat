@@ -45,6 +45,15 @@ export default function Location() {
           <div className="grid grid-cols-[18px_1fr] gap-4.5 items-start">
             <Phone className="w-3.5 h-3.5 text-ocean mt-1" strokeWidth={1.5} />
             <div>
+              <div className="text-[8px] tracking-[3px] uppercase text-ocean-light mb-1.5 font-normal">{c.fields.landline_label}</div>
+              <div className="text-[13px] font-light text-white/50 leading-[1.75]">
+                {c.fields.landline}
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-[18px_1fr] gap-4.5 items-start">
+            <Phone className="w-3.5 h-3.5 text-ocean mt-1" strokeWidth={1.5} />
+            <div>
               <div className="text-[8px] tracking-[3px] uppercase text-ocean-light mb-1.5 font-normal">{c.fields.phone_label}</div>
               <div className="text-[13px] font-light text-white/50 leading-[1.75]">
                 {c.fields.phone}

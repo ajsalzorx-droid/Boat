@@ -37,7 +37,7 @@ export const getSiteContent = safeCache(
   },
   // database unreachable -> built-in text (not cached: the next request tries again)
   () => fillHours(mergeAll([]), hoursText(DEFAULT_BUSINESS.opens, DEFAULT_BUSINESS.closes)),
-  ['site-content-v7'], // v7: new Your Fish hero photo (Dec 2026); renamed so old saved copies aren't used
+  ['site-content-v9'], // v9: landline shown beside the contact number (Dec 2026); renamed so old saved copies aren't used
   { tags: [CONTENT_TAG, SEO_TAG] }, // the hours come from the business info (SEO_TAG)
   'page content'
 )

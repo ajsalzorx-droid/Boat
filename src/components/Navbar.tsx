@@ -231,6 +231,10 @@ export default function Navbar() {
             {nav.phone}
           </a>
           <span className="text-white/10">|</span>
+          <a href={nav.landline_link} className="text-[10px] lg:text-[12px] tracking-[1.5px] lg:tracking-[2px] uppercase text-white/50 hover:text-ocean transition-colors">
+            {nav.landline}
+          </a>
+          <span className="text-white/10">|</span>
           <span className="text-[10px] lg:text-[12px] tracking-[1.5px] lg:tracking-[2px] uppercase text-white/50 flex items-center gap-2">
             {nav.address}
           </span>
