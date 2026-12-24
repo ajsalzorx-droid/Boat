@@ -50,6 +50,7 @@ import { formatPrice } from '@/lib/offers'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
 import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
 import { priceLines, type OrderLine } from '@/lib/order-pricing'
+import { orderTotals } from '@/lib/revenue'
 import { claimRow, queryGameClaims, queryMenuItems, smartSearch } from '@/lib/admin-lists'
 import { cleanSearch, searchList } from '@/lib/search-match'
 
@@ -1882,7 +1883,7 @@ export async function resendDeliveryConfirmation(id: string) {
 // setBookingStatus / setDeliveryStatus). Weight takers see only what weighing needs: no phone
 // numbers, no addresses, no other dishes.
 
-const WEIGH_ROLES: Role[] = ['weigher', 'admin']
+const WEIGH_ROLES: Role[] = ['weight_taker', 'admin']
 const WEIGHED_SHOWN = 20 // the "Weighed" list: the latest ones, last 24 hours
 const WEIGH_LIST_MAX = 100 // orders waiting, per kind
 
@@ -2198,13 +2199,10 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
       orders.countDocuments({ source: 'delivery' }), // the "Delivery" tab's count
       bookingRequests(db, filter === 'all' ? search : null),
     ])
-    const counts = { all: requests.all, pending: 0, completed: 0, cancelled: 0, delivery: deliveries }
-    let revenue = 0
-    for (const s of byStatus) {
-      if (s._id === 'pending' || s._id === 'completed' || s._id === 'cancelled') counts[s._id] = s.count
-      counts.all += s.count
-      if (s._id === 'completed') revenue += s.revenue // earned only once the order is served; pending is not revenue yet
-    }
+    // Revenue is completed orders only, and the tab counts: src/lib/revenue.ts
+    const totals = orderTotals(byStatus, requests.all)
+    const counts = { ...totals.counts, delivery: deliveries }
+    const revenue = totals.revenue
     // Each order's kitchen record and the dish photos
     const ids = rows.map((d) => String(d._id))
     const [tickets, images] = await Promise.all([
@@ -2249,7 +2247,7 @@ export async function listOrders(page?: number, pageSize?: number, filter: Order
       orderCount: counts.all - requests.all, // the "Total Orders" card: orders only
       counts,
       bookings,
-      revenue: role === 'admin' ? Math.round(revenue * 100) / 100 : 0, // the reception desk does not see revenue
+      revenue: role === 'admin' ? revenue : 0, // already rounded by orderTotals; the reception desk does not see revenue
     }
   })
 }
@@ -2600,9 +2598,9 @@ export async function newOrderCounts() {
 // Passwords are stored as scrypt hashes (src/lib/session.ts); a new password, or removing the
 // account, signs it out everywhere at once. The username is kept in the accounts' "email" field.
 
-export type StaffRole = 'kitchen' | 'reception' | 'weigher'
-const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception', 'weigher']
-const STAFF_LABEL: Record<StaffRole, string> = { kitchen: 'kitchen', reception: 'reception', weigher: 'weight taker' }
+export type StaffRole = 'kitchen' | 'reception' | 'weight_taker'
+const STAFF_ROLES: StaffRole[] = ['kitchen', 'reception', 'weight_taker']
+const STAFF_LABEL: Record<StaffRole, string> = { kitchen: 'kitchen', reception: 'reception', weight_taker: 'weight taker' }
 export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
 const STAFF_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/ // no spaces, one @, a dot in the domain
 const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet

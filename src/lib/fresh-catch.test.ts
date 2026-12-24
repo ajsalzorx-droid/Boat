@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/mongodb", () => ({ toPlain: (d: unknown) => d }));
 
 const { freshCatchLines } = await import("./fresh-catch-data");
-const { fishProcessing, isTableCharge, orderCharges, processingFor, styleChargesFor, styleChargesText, weighCatch } = await import("./fresh-catch");
+const { catchFishPrice, fishProcessing, isTableCharge, orderCharges, processingFor, processingPerKg, styleChargesFor, styleChargesText, weighCatch } = await import("./fresh-catch");
 type Choice = Parameters<typeof freshCatchLines>[1];
 type Fish = Choice["fish"][number];
 
@@ -169,5 +169,39 @@ describe("showing the charges", () => {
   it("no style picked yet: no charge", () => {
     expect(styleChargesFor({ Indian: 10, Arabic: 15 }, [""])).toEqual([]);
     expect(orderCharges(null, [])).toBe(0);
+  });
+});
+
+
+// Weight taker screen (src/app/weight-taker/page.tsx): kg box-ൽ തൂക്കം മാറ്റുമ്പോൾ ആ വരിയുടെ വില
+// ഉടനെ മാറണം. സ്ക്രീൻ ഇതേ catchFishPrice തന്നെയാണ് വിളിക്കുന്നത്, server confirm ചെയ്യുമ്പോൾ
+// വീണ്ടും ഇത് തന്നെ കണക്കാക്കുന്നു — അതുകൊണ്ട് സ്ക്രീനിലെ വിലയും അവസാന ബില്ലും ഒരിക്കലും വേറെ ആകില്ല.
+describe("weight taker: kg മാറ്റുമ്പോൾ വില", () => {
+  it("10/kg ആയ ഒരു മീൻ 3 kg ആക്കിയാൽ 30", () => {
+    expect(catchFishPrice(3, "cleaned", null, 10)).toBe(30);
+  });
+
+  it("ഓരോ തൂക്കത്തിനും വില ഉടനെ മാറുന്നു", () => {
+    for (const [kg, price] of [[1, 10], [2, 20], [2.5, 25], [0.25, 2.5]])
+      expect(catchFishPrice(kg, "cleaned", null, 10)).toBe(price);
+  });
+
+  it("Unclean ആണെങ്കിൽ cleaning charge ഒരു തവണ മാത്രം, തൂക്കം കൂടിയാലും", () => {
+    expect(catchFishPrice(3, "unclean", 15, 10)).toBe(45); // 3 × 10 + 15
+    expect(catchFishPrice(6, "unclean", 15, 10)).toBe(75); // 6 × 10 + 15, cleaning ഇരട്ടിക്കുന്നില്ല
+  });
+
+  it("per kg വില set ചെയ്തിട്ടില്ലെങ്കിൽ ഏത് തൂക്കത്തിനും AED 0", () => {
+    // ഇതാണ് Admin -> Fish / Cooking Styles-ൽ charge ഇടാൻ മറന്നാൽ സംഭവിക്കുന്നത്:
+    // kg എത്ര ടൈപ്പ് ചെയ്താലും വില മാറില്ല. അതുകൊണ്ടാണ് സ്ക്രീനിൽ ഇപ്പോൾ ഒരു
+    // മുന്നറിയിപ്പ് കാണിക്കുന്നത്, വെറുതെ AED 0 കാണിക്കുന്നതിന് പകരം.
+    expect(catchFishPrice(3, "cleaned", null, null)).toBe(0);
+    expect(catchFishPrice(50, "cleaned", null, null)).toBe(0);
+    expect(processingPerKg(null, null)).toBe(null);
+  });
+
+  it("മീനിന്റെ സ്വന്തം charge ഉണ്ടെങ്കിൽ cooking style-ന്റേത് എടുക്കില്ല", () => {
+    expect(processingPerKg(12, 25)).toBe(12);
+    expect(processingPerKg(null, 25)).toBe(25);
   });
 });

@@ -5,5 +5,5 @@ export const metadata: Metadata = { title: "Weight Taker Login | Boat Seafood", 
 
 // The weight takers' sign-in: only weight taker logins (made in Admin -> Weight Taker Logins) work here
 export default function WeightTakerLogin() {
-  return <LoginForm portal="Weight Taker" only="weigher" />;
+  return <LoginForm portal="Weight Taker" only="weight_taker" />;
 }

@@ -12,7 +12,7 @@
 
 import { MongoClient } from "mongodb";
 
-const ROLES = ["admin", "seo", "kitchen", "reception", "weigher"];
+const ROLES = ["admin", "seo", "kitchen", "reception", "weight_taker"];
 
 const uri = process.env.MONGODB_URI;
 if (!uri) {

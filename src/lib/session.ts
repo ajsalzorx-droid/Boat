@@ -14,8 +14,8 @@ export const SESSION_DAYS = 7
 // admin = products (menu, daily catch) and orders; seo = the SEO Studio only;
 // kitchen = the kitchen screen only (/kitchen: incoming orders and Complete), never the admin dashboard;
 // reception = the reception desk only (/reception: table orders, table bookings, deliveries and their messages);
-// weigher = the weight taker screen only (/weight-taker: weighs fresh catch orders, then confirms them)
-export type Role = 'admin' | 'seo' | 'kitchen' | 'reception' | 'weigher'
+// weight_taker = the weight taker screen only (/weight-taker: weighs fresh catch orders, then confirms them)
+export type Role = 'admin' | 'seo' | 'kitchen' | 'reception' | 'weight_taker'
 export type Session = { email: string; role: Role }
 
 // One cookie per role, so an admin and an SEO account can be logged in at the same time in the
@@ -25,11 +25,11 @@ export const SESSION_COOKIES: Record<Role, string> = {
   seo: 'boat_seo_sid',
   kitchen: 'boat_kitchen_sid',
   reception: 'boat_reception_sid',
-  weigher: 'boat_weigher_sid',
+  weight_taker: 'boat_weight_taker_sid',
 }
 
 // The area each role works in: where it lands after login, and the only pages it can open
-export const ROLE_HOME: Record<Role, string> = { admin: '/admin', seo: '/seo', kitchen: '/kitchen', reception: '/reception', weigher: '/weight-taker' }
+export const ROLE_HOME: Record<Role, string> = { admin: '/admin', seo: '/seo', kitchen: '/kitchen', reception: '/reception', weight_taker: '/weight-taker' }
 
 type SessionDoc = {
   _id: string // sha256 of the cookie's session id

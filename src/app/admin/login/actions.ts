@@ -22,12 +22,18 @@ export type LoginResult = { ok: true; role: Role; home: string } | { ok: false; 
 
 const WRONG = 'Wrong email or password.'
 
-// Limits, counted in the database so they hold on every server: attempts per IP, and wrong
-// passwords per account (this one can't be dodged by changing or faking the IP)
-const WINDOW_MS = 15 * 60_000
-const MAX_ATTEMPTS_PER_IP = 20
-const MAX_FAILS_PER_ACCOUNT = 8
-const TOO_MANY = 'Too many attempts. Please wait 15 minutes and try again.'
+// Limits, counted in the database so they hold on every server. Only a FAILED login counts: a
+// member of staff who signs in correctly never uses up the allowance, so a busy shift can not lock
+// the restaurant out of its own screens.
+//
+// The whole restaurant shares one internet connection, so reception, the kitchen, the weight taker
+// and the admin all come from a single IP: that limit has to hold a whole day's sign-ins, not one
+// person's. The limit that really stops someone guessing a password is the one per account below,
+// and it can not be dodged by changing or faking the IP.
+const WINDOW_MS = 5 * 60_000
+const MAX_FAILS_PER_IP = 60
+const MAX_FAILS_PER_ACCOUNT = 10
+const TOO_MANY = 'Too many attempts. Please wait 5 minutes and try again.'
 
 // A browser that signed in to an account before keeps its own count of wrong passwords, so a
 // stranger who types wrong passwords for an account (to lock it) does not lock out its owner
@@ -41,7 +47,7 @@ let dummyHash: Promise<string> | null = null
 // only: the kitchen, reception and weight taker login pages (/kitchen/login, /reception/login,
 // /weight-taker/login) accept only their own accounts; checked after the password, so it never
 // tells a stranger what an account is
-const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception', weigher: 'weight taker' }
+const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception', weight_taker: 'weight taker' }
 
 export async function login(email: string, password: string, only?: Role): Promise<LoginResult> {
   const h = await headers()
@@ -55,28 +61,31 @@ export async function login(email: string, password: string, only?: Role): Promi
   try {
     const db = await getDb()
     // Together, not one after another: every database trip adds to the wait at login
-    const [ipLimited, user] = await Promise.all([
-      hit(`login-ip:${ip}`, MAX_ATTEMPTS_PER_IP, WINDOW_MS),
+    const [ipFails, user] = await Promise.all([
+      hits(`login-ip:${ip}`, WINDOW_MS),
       db.collection<AdminUser>('admin_users').findOne({ email: cleanEmail }),
     ])
     const known = !!deviceHash && !!user?.known_devices?.includes(deviceHash)
     const failKey = known ? `login-fail:${cleanEmail}:${deviceHash}` : `login-fail:${cleanEmail}`
     const fails = await hits(failKey, WINDOW_MS)
-    if (ipLimited || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
+    if (ipFails >= MAX_FAILS_PER_IP || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
     if (!cleanEmail || !pass || pass.length > 200) return { ok: false, error: WRONG }
 
     const valid = await verifyPassword(pass, user?.password_hash ?? (await (dummyHash ??= hashPassword('not-a-real-password'))))
     if (!user || !valid) {
-      void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS) // counted in the background
+      // Counted in the background, and only now that it is known to be wrong
+      void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS)
+      void hit(`login-ip:${ip}`, MAX_FAILS_PER_IP, WINDOW_MS)
       return { ok: false, error: WRONG }
     }
-    if (only && ONLY_LABEL[only] && user.role !== only)
+    const role = user.role
+    if (only && ONLY_LABEL[only] && role !== only)
       return { ok: false, error: `This is not a ${ONLY_LABEL[only]} login. Please use the ${ONLY_LABEL[only]} username and password.` }
 
     // Each role has its own cookie: logging in here leaves the other area's session alone
-    const cookieName = SESSION_COOKIES[user.role]
+    const cookieName = SESSION_COOKIES[role]
     const [sid] = await Promise.all([
-      createSession(user.email, user.role, ip, h.get('user-agent')),
+      createSession(user.email, role, ip, h.get('user-agent')),
       deleteSession(jar.get(cookieName)?.value), // a new session id on every login
     ])
     // This browser is now known to the account (see KNOWN_DEVICE)
@@ -105,7 +114,7 @@ export async function login(email: string, password: string, only?: Role): Promi
       path: '/',
       maxAge: SESSION_DAYS * 24 * 60 * 60,
     })
-    return { ok: true, role: user.role, home: ROLE_HOME[user.role] }
+    return { ok: true, role, home: ROLE_HOME[role] }
   } catch (e) {
     console.error('Login failed:', e)
     return { ok: false, error: 'Could not sign in right now. Please try again.' }
