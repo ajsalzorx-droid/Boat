@@ -7,7 +7,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const s = vi.hoisted(() => ({ counts: new Map<string, number>(), checked: 0 }));
+const s = vi.hoisted(() => ({ counts: new Map<string, number>(), checked: 0, password: "right" }));
 const wait = () => new Promise((r) => setTimeout(r, 1));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {} }) }));
@@ -28,7 +28,7 @@ vi.mock("@/lib/session", () => ({
   createSession: async () => "sid",
   deleteSession: async () => {},
   hashPassword: async () => "x",
-  verifyPassword: async (p: string) => (s.checked++, await wait(), p === "right"),
+  verifyPassword: async (p: string) => (s.checked++, await wait(), p === s.password),
   ROLE_HOME: { kitchen: "/kitchen" },
   SESSION_COOKIES: { kitchen: "k" },
   SESSION_DAYS: 1,
@@ -38,6 +38,22 @@ import { login } from "./actions";
 beforeEach(() => {
   s.counts.clear();
   s.checked = 0;
+  s.password = "right";
+});
+
+describe("അധിക space", () => {
+  it("username-ന്റെയും password-ന്റെയും മുന്നിലും പിന്നിലും space വന്നാലും കയറാം", async () => {
+    for (const p of ["right ", " right", "  right  ", "right\n"]) expect((await login(" kitchen ", p)).ok).toBe(true);
+  });
+
+  it("password-ന്റെ ഉള്ളിലെ space മാറ്റില്ല; വെറും space ഇട്ടാൽ കയറില്ല", async () => {
+    for (const p of ["ri ght", "   ", "wrong "]) expect((await login("kitchen", p)).ok).toBe(false);
+  });
+
+  it("മുമ്പ് space ചേർത്ത് ഉണ്ടാക്കിയ password-ഉം പ്രവർത്തിക്കും", async () => {
+    s.password = "right ";
+    expect((await login("kitchen", "right ")).ok).toBe(true);
+  });
 });
 
 describe("login limit", () => {

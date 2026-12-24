@@ -74,7 +74,11 @@ export async function login(email: string, password: string, only?: Role): Promi
     // The network is over its limit: refused without counting against the account
     if (ipOver || (await hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS))) return { ok: false, error: TOO_MANY }
 
-    const valid = await verifyPassword(pass, user?.password_hash ?? (await (dummyHash ??= hashPassword('not-a-real-password'))))
+    // As typed first (a password set earlier may really have a space at its end), then without the spaces
+    // before and after it, which a phone keyboard or a copy and paste adds
+    const saved = user?.password_hash ?? (await (dummyHash ??= hashPassword('not-a-real-password')))
+    const trimmed = pass.trim()
+    const valid = (await verifyPassword(pass, saved)) || (!!trimmed && trimmed !== pass && (await verifyPassword(trimmed, saved)))
     if (!user || !valid) return { ok: false, error: WRONG } // already counted above
     await Promise.all([giveBackHit(failKey, WINDOW_MS), giveBackHit(ipKey, WINDOW_MS)])
     const role = user.role
