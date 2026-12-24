@@ -70,8 +70,8 @@ export default function ReceptionLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (onLogin) return;
     let stopped = false;
+    // In another tab too: the chime is what calls the staff back to this one
     const check = async () => {
-      if (document.hidden) return;
       const res = await newOrderCounts().catch(() => null);
       if (stopped || !res?.ok || !res.data) return;
       const d = res.data;

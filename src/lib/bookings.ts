@@ -114,6 +114,17 @@ export const tableLabel = (id: string | null | undefined): string => {
   const m = /^(in|out)-(\d+)$/.exec(ids[0] ?? id)
   return m ? `${m[1] === 'in' ? 'Inside' : 'Outside'} ${m[2]}` : `Table ${id}`
 }
+// The restaurant's own name for a table that came with an order: its id from the QR code ("in-3") or its
+// label from the menu's list ("Inside 3") -> "in-3", so the order is filed under that table's booking.
+// A bare number ("3", an older QR code) is the one table with it; with one inside and one outside it
+// stays as it came. null = there is no such table
+export function realTable(text: string, tables: Pick<Table, 'id' | 'number'>[]): string | null {
+  const t = text.trim().toLowerCase()
+  const byName = tables.find((x) => x.id.toLowerCase() === t || tableLabel(x.id).toLowerCase() === t)
+  if (byName) return byName.id
+  const numbered = /^\d+$/.test(t) ? tables.filter((x) => x.number === Number(t)) : []
+  return numbered.length === 1 ? numbered[0].id : numbered.length ? text.trim() : null
+}
 // Seats of the chosen tables together; null = one of them takes any group size
 export const seatsOf = (chosen: Table[]) => (chosen.some((t) => !t.seats) ? null : chosen.reduce((n, t) => n + (t.seats ?? 0), 0))
 // A table is for a group that fills at least half of it: 10 seats take 5 to 10 guests, 6 seats 3
@@ -220,6 +231,16 @@ export function currentSlot(opens: string, closes: string, now = Date.now()) {
   return { date: day, time }
 }
 
+// Is the restaurant open right now? Closing after midnight counts as that night (11:00 to 01:00: open at
+// 12:30 AM). Opening and closing at the same time = open day and night
+export function isOpenNow(opens: string, closes: string, now = Date.now()) {
+  const start = toMinutes(opens)
+  let end = toMinutes(closes)
+  if (end <= start) end += AFTER_MIDNIGHT
+  const { minutes } = dubaiNow(now)
+  return (minutes >= start && minutes < end) || minutes + AFTER_MIDNIGHT < end
+}
+
 // The clock right now on that day, to the minute ("13:29"; after midnight "24:40"), never before slot
 // (the first time of the day, while still closed). At 1:29 PM a table booked for 2 PM is due in 31
 // minutes, which the half hour "13:00" would miss
@@ -258,6 +279,7 @@ export function whatsappDigits(phone: string) {
   if (phone.trim().startsWith('+')) return digits
   if (digits.startsWith('00')) return digits.slice(2)
   if (digits.startsWith('0') && digits.length === 10) return `971${digits.slice(1)}`
+  if (digits.startsWith('5') && digits.length === 9) return `971${digits}` // typed without the 0: "50 123 4567"
   return digits
 }
 
@@ -410,6 +432,8 @@ export function confirmationMessage(b: {
 // A visit is on from just under an hour before its time (guests come early) until this long after it,
 // or until the desk marks the booking completed, whichever is first
 export const AT_TABLE_MAX_MIN = 4 * 60
+// Guests who sit down this early are taken for the coming booking's own
+const EARLY_ARRIVAL_MIN = 15
 const visitIsOn = (b: { date: string; time: string }, now: number) => {
   const minutes = (now - visitAt(b.date, b.time).getTime()) / 60_000
   return minutes > -TABLE_HOLD_MIN && minutes < AT_TABLE_MAX_MIN
@@ -438,7 +462,9 @@ export function bookingSeated<T extends { date: string; time: string; table: str
   const at = (b: T) => visitAt(b.date, b.time).getTime()
   const on = bookings.filter((b) => tableIds(b.table).includes(table) && visitIsOn(b, now)).sort((a, b) => at(a) - at(b))
   const own = phone ? on.filter((b) => whatsappDigits(String(b.phone ?? '')) === phone) : []
-  const from = own.length ? own : on
+  // Someone else's order counts for a booking only from a little before its time: at 4:15 PM the table of
+  // a 5 PM booking has other guests, and their food is not on the 5 PM bill
+  const from = own.length ? own : on.filter((b) => at(b) - now <= EARLY_ARRIVAL_MIN * 60_000)
   return from.filter((b) => at(b) <= now).at(-1) ?? from[0] ?? null
 }
 

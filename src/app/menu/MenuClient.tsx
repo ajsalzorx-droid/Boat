@@ -563,7 +563,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                     <h2 className="font-playfair text-3xl font-bold mb-4">Confirm Your Order</h2>
                     <p className="text-navy/70 font-light mb-6 leading-relaxed">
                       {tableNumber
-                        ? `Your order will be sent directly to the kitchen for Table ${tableNumber}. Please confirm to proceed.`
+                        ? `Your order will be sent directly to the kitchen for ${tableLabel(tableNumber)}. Please confirm to proceed.`
                         : "Are you sure you want to place this order? This action cannot be undone."}
                     </p>
 

@@ -38,10 +38,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 // cleaning charge when "Unclean". The fish itself is not charged. The cooking style's
 // separate charges are added once per order, not here. The weight taker screen and the server work
 // it out the same way.
-export const catchFishPrice = (kg: number, cleaning: CatchCleaning, cleaningCharge: number | null | undefined, processing: number | null | undefined) =>
-  round2((cleaning === 'unclean' ? cleaningCharge ?? 0 : 0) + processingFor(processing, kg))
-// The processing charge for a fish's weight: AED 20 per kg, 1.5 kg = AED 30
-export const processingFor = (perKg: number | null | undefined, kg: number) => round2((perKg ?? 0) * kg)
+export const catchFishPrice = (kg: number, cleaning: CatchCleaning, cleaningCharge: number | null | undefined, processing: number | null | undefined, minimum?: number | null) =>
+  round2((cleaning === 'unclean' ? cleaningCharge ?? 0 : 0) + processingFor(processing, kg, minimum))
+// The processing charge for a fish's weight: AED 20 per kg, 1.5 kg = AED 30. minimum: never less than
+// this for one fish (AED 20 per kg with a minimum of 10: 0.25 kg = AED 10); no rate = no charge at all
+export const processingFor = (perKg: number | null | undefined, kg: number, minimum?: number | null) => (perKg ? round2(Math.max(perKg * kg, minimum ?? 0)) : 0)
 // An amount added to an order (AED), as saved or typed: null = none
 export const chargeAmount = (v: unknown): number | null => {
   const n = Number(v)
@@ -57,6 +58,9 @@ export const fishProcessing = (v: unknown): number | null => {
 // The processing charge per kg for one fish: its own (fishProcessing), or else the cooking style's;
 // null = none
 export const processingPerKg = (own: number | null | undefined, style: number | null | undefined) => chargeAmount(own ?? style)
+// The minimum that goes with that rate: the fish's own when the fish has its own rate, or else the
+// cooking style's; null = none
+export const processingMinimum = (own: number | null | undefined, ownMin: unknown, styleMin: unknown) => chargeAmount(own == null ? styleMin : ownMin)
 
 // A cooking style's separate charges (Admin -> Cooking Styles): one for Indian, one for Arabic, on
 // top of its processing charge. Which one is added depends on the style the customer picks for the
@@ -112,6 +116,7 @@ export type FreshCatchFish = {
   cleaning: CatchCleaning
   cleaning_charge?: number | null // added (when "Unclean"), included in price
   processing_per_kg?: number | null // its processing charge per kg (processingPerKg), for its weight included in price; null = none
+  processing_min?: number | null // the least that charge can be for this fish (processingMinimum); null = no minimum
   style: string
   discount?: number | null // older orders (when the fish itself was charged): an offer's % off it
   price: number // its processing and cleaning charge (not the order's charges); older orders: the fish itself too
@@ -164,7 +169,7 @@ export function weighCatch(fc: FreshCatchInfo, items: CatchItem[], itemsTotal: n
   if (!fish.length || kgs.length !== fish.length || items.length < fish.length) return null
   const charge = orderCharges(fc.charge, fc.style_charges)
   const weighed: FreshCatchFish[] = fish.map((f, i) => {
-    return { ...f, kg: kgs[i], ordered_kg: f.ordered_kg ?? f.kg, discount: null, price: catchFishPrice(kgs[i], f.cleaning, f.cleaning_charge, f.processing_per_kg) }
+    return { ...f, kg: kgs[i], ordered_kg: f.ordered_kg ?? f.kg, discount: null, price: catchFishPrice(kgs[i], f.cleaning, f.cleaning_charge, f.processing_per_kg, f.processing_min) }
   })
   const sum = (lines: CatchItem[]) => lines.reduce((s, l) => s + l.price * l.quantity, 0)
   const lines = items.map((i) => ({ ...i }))

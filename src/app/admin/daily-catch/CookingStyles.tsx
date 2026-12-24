@@ -13,7 +13,7 @@ import { useAbortableFetch, useDebouncedSearch, usePaged } from "../use-admin-li
 import Pagination from "../Pagination";
 
 const CUISINES = [...CATCH_STYLES].reverse(); // Indian, then Arabic
-const EMPTY = { name: "", description: "", image_url: "", charge: "", style_charges: { Indian: "", Arabic: "" } as Record<CatchStyle, string>, cuisine: "", ingredients: "" };
+const EMPTY = { name: "", description: "", image_url: "", charge: "", charge_min: "", style_charges: { Indian: "", Arabic: "" } as Record<CatchStyle, string>, cuisine: "", ingredients: "" };
 // A charge box: empty = none (null)
 const typedCharge = (v: string) => (v.trim() === "" ? null : Number(v));
 const chargeText = (v: number | null | undefined) => (v == null ? "" : String(v));
@@ -39,7 +39,7 @@ export default function CookingStylesSection() {
 
   const open = (item: CookingStyleRow | null) => {
     setEditingId(item?.id ?? null);
-    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: chargeText(item.charge), style_charges: { Indian: chargeText(item.style_charges?.Indian), Arabic: chargeText(item.style_charges?.Arabic) }, cuisine: item.cuisine || "", ingredients: item.ingredients || "" } : EMPTY);
+    setForm(item ? { name: item.name, description: item.description || "", image_url: item.image_url || "", charge: chargeText(item.charge), charge_min: chargeText(item.charge_min), style_charges: { Indian: chargeText(item.style_charges?.Indian), Arabic: chargeText(item.style_charges?.Arabic) }, cuisine: item.cuisine || "", ingredients: item.ingredients || "" } : EMPTY);
     setIsModalOpen(true);
   };
 
@@ -60,7 +60,7 @@ export default function CookingStylesSection() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: typedCharge(form.charge), style_charges: { Indian: typedCharge(form.style_charges.Indian), Arabic: typedCharge(form.style_charges.Arabic) }, cuisine: form.cuisine, ingredients: form.ingredients.trim() };
+    const payload = { name: form.name.trim(), description: form.description.trim(), image_url: form.image_url, charge: typedCharge(form.charge), charge_min: typedCharge(form.charge_min), style_charges: { Indian: typedCharge(form.style_charges.Indian), Arabic: typedCharge(form.style_charges.Arabic) }, cuisine: form.cuisine, ingredients: form.ingredients.trim() };
     setSaving(true);
     const res = await saved(saveCookingStyle(editingId, payload));
     setSaving(false);
@@ -155,7 +155,7 @@ export default function CookingStylesSection() {
                     {item.ingredients && <span className="block text-xs font-normal text-gray-400">{item.ingredients}</span>}
                   </td>
                   <td className="p-4 text-navy font-bold">
-                    {item.charge == null ? <span className="font-normal text-gray-400">—</span> : <>AED {item.charge} <span className="font-normal text-gray-500">/ kg</span></>}
+                    {item.charge == null ? <span className="font-normal text-gray-400">—</span> : <>AED {item.charge} <span className="font-normal text-gray-500">/ kg{item.charge_min ? ` (min ${item.charge_min})` : ""}</span></>}
                     {styleChargesText(item.style_charges) && <span className="block text-xs font-normal text-gray-500">{styleChargesText(item.style_charges)}</span>}
                   </td>
                   <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -249,6 +249,13 @@ export default function CookingStylesSection() {
                 </div>
                 <p id="cs-charge-help" className="mt-1 text-xs text-gray-400">
                   {Number(form.charge) > 0 ? `1 kg = AED ${processingFor(Number(form.charge), 1)}, 2 kg = AED ${processingFor(Number(form.charge), 2)}.` : "Changes with the weight of the fish: 2 kg costs double."}
+                </p>
+              </div>
+              <div>
+                <label htmlFor="cs-min" className="block text-sm font-medium text-gray-700 mb-1">Minimum Processing Charge (AED) <span className="font-normal text-gray-400">· leave empty for none</span></label>
+                <input id="cs-min" type="number" min="0" max="10000" step="0.01" value={form.charge_min} onChange={(e) => setForm({ ...form, charge_min: e.target.value })} placeholder="e.g. 10" aria-describedby="cs-min-help" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                <p id="cs-min-help" className="mt-1 text-xs text-gray-400">
+                  {Number(form.charge) > 0 && Number(form.charge_min) > 0 ? `0.25 kg = AED ${processingFor(Number(form.charge), 0.25, Number(form.charge_min))}.` : "A small fish is never charged less than this. As on the printed price list."}
                 </p>
               </div>
 

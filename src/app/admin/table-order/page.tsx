@@ -27,12 +27,17 @@ export default function TableOrderPage() {
   // The tables, the live menu and who is sitting where: loaded once, and again after an order
   // (a booking may have started at another table since)
   const [reloadKey, setReloadKey] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null); // why the page could not load
   const load = () => setReloadKey((k) => k + 1);
   useEffect(() => {
     let stopped = false;
-    tableOrderSetup().then((res) => {
-      if (!stopped && res.ok && res.data) setSetup(res.data);
-    });
+    tableOrderSetup()
+      .catch(() => ({ ok: false as const, error: "Could not load the tables and the menu. Please check the connection." }))
+      .then((res) => {
+        if (stopped) return;
+        if (res.ok && res.data) setSetup(res.data);
+        setFailed(res.ok ? null : res.error);
+      });
     return () => {
       stopped = true;
     };
@@ -59,6 +64,13 @@ export default function TableOrderPage() {
     load(); // a booking may have started at another table since
   };
 
+  if (!setup && failed)
+    return (
+      <div role="alert" className="p-10 text-center bg-white rounded-xl border border-gray-100">
+        <p className="text-gray-500">{failed}</p>
+        <button type="button" onClick={load} className="mt-4 px-5 py-2.5 bg-navy text-white rounded-lg text-sm font-medium hover:bg-navy-light transition-colors">Try again</button>
+      </div>
+    );
   if (!setup) return <SkeletonCards />;
 
   // Only tables the admin has not put out of use

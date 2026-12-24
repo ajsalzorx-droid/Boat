@@ -7,7 +7,7 @@ import { createTable, deleteTable, listTables, setTableStatus, updateTable } fro
 import { actionFailed, confirmDialog, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import SearchBox from "../SearchBox";
-import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
+import { ADMIN_UPDATE_EVENT, useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { formatDate, formatTime, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, TABLE_AREAS, TABLE_STATUSES, tableLabel, visitDate, type Table, type TableArea, type TableStatus } from "@/lib/bookings";
 import { SkeletonCards } from "../Skeleton";
 import AddButton from "../AddButton";
@@ -33,6 +33,7 @@ type AreaFilter = "all" | TableArea;
 export default function AdminTablesPage() {
   const [tables, setTables] = useState<Table[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false); // the list could not be loaded (not the same as "no tables")
   // The form at the top: a new table ("new") or the table being edited
   const [form, setForm] = useState<"new" | Table | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // the table being changed
@@ -44,13 +45,27 @@ export default function AdminTablesPage() {
   const matches = searching && found.data ? new Set(found.data) : null;
 
   const load = async () => {
-    const res = await listTables();
-    if (!actionFailed(res) && res.ok) setTables(res.data!);
+    const res = await listTables().catch(() => ({ ok: false as const, error: "Could not load the tables. Please check the connection." }));
+    const ok = !actionFailed(res) && res.ok;
+    if (ok) setTables(res.data!);
+    setFailed(!ok);
     setLoading(false);
   };
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first load of the list
     load();
+  }, []);
+  // Live: a booking made, confirmed or cancelled changes a table; the list follows by itself. Quietly:
+  // a check that fails keeps the tables on screen
+  useEffect(() => {
+    const again = async () => {
+      const res = await listTables().catch(() => null);
+      if (!res?.ok || !res.data) return;
+      setTables(res.data);
+      setFailed(false);
+    };
+    window.addEventListener(ADMIN_UPDATE_EVENT, again);
+    return () => window.removeEventListener(ADMIN_UPDATE_EVENT, again);
   }, []);
 
   const changeStatus = async (t: Table, status: TableStatus) => {
@@ -154,6 +169,11 @@ export default function AdminTablesPage() {
 
       {loading ? (
         <SkeletonCards count={8} lines={1} className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" label="Loading tables" />
+      ) : failed && tables.length === 0 ? (
+        <div role="alert" className="p-10 text-center bg-white rounded-xl border border-gray-100">
+          <p className="text-gray-500">Could not load the tables.</p>
+          <button type="button" onClick={load} className="mt-4 px-5 py-2.5 bg-navy text-white rounded-lg text-sm font-medium hover:bg-navy-light transition-colors">Try again</button>
+        </div>
       ) : shown.length === 0 ? (
         <p className="p-10 text-center text-gray-400 bg-white rounded-xl border border-gray-100">{searching ? `No tables match “${s.query}”.` : "No tables yet. Create one!"}</p>
       ) : (

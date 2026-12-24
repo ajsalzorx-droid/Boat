@@ -9,6 +9,7 @@ import {
   COOKING_NAME_MAX,
   fishProcessing,
   orderCharges,
+  processingMinimum,
   processingPerKg,
   styleChargesFor,
   type CatchChoice,
@@ -18,7 +19,7 @@ import {
 } from '@/lib/fresh-catch'
 import type { DishChoices } from '@/lib/dish-options'
 
-type CatchDoc = { _id: string; name: string; cleaning_charge?: number | null; processing_charge?: number | null; ingredients?: string[]; is_available?: boolean }
+type CatchDoc = { _id: string; name: string; cleaning_charge?: number | null; processing_charge?: number | null; processing_min?: number | null; ingredients?: string[]; is_available?: boolean }
 
 export type CatchLine = { name: string; quantity: number; price: number } & DishChoices
 
@@ -40,7 +41,7 @@ export async function freshCatchLines(
   const ids = [...new Set(choice.fish.map((f) => String(f.id)))]
   const docs = await db
     .collection<CatchDoc>('fish_list')
-    .find({ _id: { $in: ids } }, { projection: { name: 1, cleaning_charge: 1, processing_charge: 1, ingredients: 1 } })
+    .find({ _id: { $in: ids } }, { projection: { name: 1, cleaning_charge: 1, processing_charge: 1, processing_min: 1, ingredients: 1 } })
     .toArray()
   const byId = new Map(docs.map((d) => [String(d._id), d]))
   if (ids.some((id) => !byId.has(id))) return { ok: false, error: 'A fish you chose is no longer available. Please refresh the page and choose again.' }
@@ -60,15 +61,18 @@ export async function freshCatchLines(
     if (f.spice) choices.spice = f.spice
     if (without.length) choices.without = without
     const cleaningCharge = cleaningChargeOf(doc.cleaning_charge)
-    const processing = processingPerKg(fishProcessing(doc.processing_charge), cookingStyle?.charge)
+    const own = fishProcessing(doc.processing_charge)
+    const processing = processingPerKg(own, cookingStyle?.charge)
+    const minimum = processing ? processingMinimum(own, doc.processing_min, cookingStyle?.chargeMin) : null
     return {
       name: doc.name,
       kg: f.kg,
       cleaning: f.cleaning,
       cleaning_charge: f.cleaning === 'unclean' ? cleaningCharge : null,
       processing_per_kg: processing,
+      processing_min: minimum,
       style: f.style,
-      price: catchFishPrice(f.kg, f.cleaning, cleaningCharge, processing),
+      price: catchFishPrice(f.kg, f.cleaning, cleaningCharge, processing, minimum),
       ...choices,
     }
   })
@@ -100,12 +104,12 @@ export async function freshCatchLines(
 // A cooking style by its name (as on the Your Fish page), with its processing charge per kg and its
 // separate charges for Indian and Arabic: null when there is no such style. charge: null = the
 // style shows no charge (Admin -> Cooking Styles).
-export async function cookingStyleCharge(db: Db, name: unknown): Promise<{ name: string; charge: number | null; styleCharges: StyleCharges } | null> {
+export async function cookingStyleCharge(db: Db, name: unknown): Promise<{ name: string; charge: number | null; chargeMin: number | null; styleCharges: StyleCharges } | null> {
   const wanted = typeof name === 'string' ? name.trim() : ''
   if (!wanted || wanted.length > COOKING_NAME_MAX) return null
   const style = await db
-    .collection<{ _id: string; name: string; charge?: number | null; style_charges?: StyleCharges | null }>('cooking_styles')
-    .findOne({ name: wanted }, { projection: { name: 1, charge: 1, style_charges: 1 }, collation: { locale: 'en', strength: 2 } }) // any letter case
+    .collection<{ _id: string; name: string; charge?: number | null; charge_min?: number | null; style_charges?: StyleCharges | null }>('cooking_styles')
+    .findOne({ name: wanted }, { projection: { name: 1, charge: 1, charge_min: 1, style_charges: 1 }, collation: { locale: 'en', strength: 2 } }) // any letter case
   if (!style) return null
-  return { name: style.name, charge: chargeAmount(style.charge), styleCharges: style.style_charges ?? {} }
+  return { name: style.name, charge: chargeAmount(style.charge), chargeMin: chargeAmount(style.charge_min), styleCharges: style.style_charges ?? {} }
 }

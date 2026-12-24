@@ -94,7 +94,7 @@ export default function AdminMenuPage() {
       }
 
       const publicUrl = await uploadAdminImage("menu", e.target.files[0]);
-      if (publicUrl) setFormData({ ...formData, image_url: publicUrl });
+      if (publicUrl) setFormData((f) => ({ ...f, image_url: publicUrl }));
     } catch (error: any) {
       toast(error.message, "error");
     } finally {

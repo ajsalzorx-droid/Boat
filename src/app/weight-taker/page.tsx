@@ -131,7 +131,7 @@ export default function WeightTakerPage() {
   // Prices for the weights typed (the server works them out again when confirming)
   const priced = (o: WeighOrder) => {
     const kgs = weightsOf(o).map(parseKg);
-    const prices = o.fish.map((f, i) => (kgs[i] == null ? null : catchFishPrice(kgs[i]!, f.cleaning, f.cleaning_charge, f.processing_per_kg)));
+    const prices = o.fish.map((f, i) => (kgs[i] == null ? null : catchFishPrice(kgs[i]!, f.cleaning, f.cleaning_charge, f.processing_per_kg, f.processing_min)));
     const table = o.kind === "booking" ? parseCharge(tableCharges[keyOf(o)]) : 0;
     const ready = prices.every((p) => p != null) && table != null;
     return { kgs, prices, table, ready, total: ready ? catchOrderTotal(prices as number[], orderCharges(o.charge, o.style_charges) + table!) : null };
@@ -411,7 +411,7 @@ function WeighForm({
                 {f.processing_per_kg ? (
                   // The sum behind the price, so the weight taker can check it against the scale
                   <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold tabular-nums">
-                    {kg != null ? `${kgLabel(kg)} × ${aed(f.processing_per_kg)}/kg = ${aed(processingFor(f.processing_per_kg, kg))}` : `${aed(f.processing_per_kg)} / kg`}
+                    {kg != null ? `${kgLabel(kg)} × ${aed(f.processing_per_kg)}/kg${f.processing_min ? ` (min ${aed(f.processing_min)})` : ""} = ${aed(processingFor(f.processing_per_kg, kg, f.processing_min))}` : `${aed(f.processing_per_kg)} / kg`}
                   </span>
                 ) : (
                   // No rate set for this fish or its cooking style: every weight prices at AED 0, which
@@ -545,7 +545,7 @@ function WeighedSummary({ o, busy, onResend }: { o: WeighOrder; busy: boolean; o
                 {" "}
                 · {kgLabel(f.kg)}
                 {f.kg !== f.ordered_kg ? ` (ordered ${kgLabel(f.ordered_kg)})` : ""} · {cleaningLabel(f.cleaning)} · {f.style} style
-                {f.processing_per_kg ? ` · with ${aed(processingFor(f.processing_per_kg, f.kg))} processing` : ""}
+                {f.processing_per_kg ? ` · with ${aed(processingFor(f.processing_per_kg, f.kg, f.processing_min))} processing` : ""}
               </span>
             </span>
             <span className="shrink-0 font-semibold tabular-nums">{aed(f.price)}</span>

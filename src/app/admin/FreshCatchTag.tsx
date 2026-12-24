@@ -57,7 +57,7 @@ export function FreshCatchDetails({ fc }: { fc: FreshCatchInfo }) {
                 {f.ordered_kg && f.ordered_kg !== f.kg ? <span className="text-navy/60"> (ordered {kgLabel(f.ordered_kg)})</span> : null} ·{" "}
                 <span className={f.cleaning === "unclean" ? "font-semibold text-offer" : ""}>{cleaningLabel(f.cleaning)}</span>
                 {f.cleaning_charge ? ` (+AED ${f.cleaning_charge} cleaning)` : ""}
-                {f.processing_per_kg ? ` (+AED ${processingFor(f.processing_per_kg, f.kg)} processing, AED ${f.processing_per_kg}/kg)` : ""} · {f.style} style
+                {f.processing_per_kg ? ` (+AED ${processingFor(f.processing_per_kg, f.kg, f.processing_min)} processing, AED ${f.processing_per_kg}/kg${f.processing_min ? `, min ${f.processing_min}` : ""})` : ""} · {f.style} style
                 {f.discount ? <span className="text-offer"> · {f.discount}% offer</span> : null}
                 {extra && <span className="text-navy/60"> · {extra}</span>}
                 <span className="text-navy/60"> · AED {f.price}</span>

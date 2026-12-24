@@ -10,7 +10,7 @@ import AddButton from "../AddButton";
 import Pagination from "../Pagination";
 import { usePaged } from "../use-admin-list";
 
-const EMPTY = { name: "", cleaning_charge: "", processing_charge: "", image_url: "" };
+const EMPTY = { name: "", cleaning_charge: "", processing_charge: "", processing_min: "", image_url: "" };
 const PAGE_SIZE = 8;
 
 // Admin -> Fish: the fish customers choose from on the fresh catch order form (/fresh-catch).
@@ -38,7 +38,7 @@ export default function AdminFishPage() {
 
   const open = (item: FishRow | null) => {
     setEditingId(item?.id ?? null);
-    setForm(item ? { name: item.name, cleaning_charge: item.cleaning_charge == null ? "" : String(item.cleaning_charge), processing_charge: item.processing_charge == null ? "" : String(item.processing_charge), image_url: item.image_url || "" } : EMPTY);
+    setForm(item ? { name: item.name, cleaning_charge: item.cleaning_charge == null ? "" : String(item.cleaning_charge), processing_charge: item.processing_charge == null ? "" : String(item.processing_charge), processing_min: item.processing_min == null ? "" : String(item.processing_min), image_url: item.image_url || "" } : EMPTY);
     setIsModalOpen(true);
   };
 
@@ -62,6 +62,7 @@ export default function AdminFishPage() {
       name: form.name.trim(),
       cleaning_charge: form.cleaning_charge.trim() === "" ? null : parseFloat(form.cleaning_charge),
       processing_charge: form.processing_charge.trim() === "" ? null : parseFloat(form.processing_charge),
+      processing_min: form.processing_min.trim() === "" ? null : parseFloat(form.processing_min),
       image_url: form.image_url,
     };
     setSaving(true);
@@ -133,7 +134,7 @@ export default function AdminFishPage() {
                   <td className="p-4 font-medium text-navy">{item.name}</td>
                   <td className="p-4 text-navy whitespace-nowrap">{item.cleaning_charge ? `AED ${item.cleaning_charge}` : <span className="text-gray-400">None</span>}</td>
                   <td className="p-4 text-navy whitespace-nowrap">
-                    {item.processing_charge == null ? <span className="text-gray-400">Cooking style&rsquo;s</span> : item.processing_charge === 0 ? <span className="text-gray-400">None</span> : <>AED {item.processing_charge} <span className="text-gray-500">/ kg</span></>}
+                    {item.processing_charge == null ? <span className="text-gray-400">Cooking style&rsquo;s</span> : item.processing_charge === 0 ? <span className="text-gray-400">None</span> : <>AED {item.processing_charge} <span className="text-gray-500">/ kg{item.processing_min ? ` (min ${item.processing_min})` : ""}</span></>}
                   </td>
                   <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => open(item)} aria-label={`Edit ${item.name}`} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors mr-2">
@@ -182,6 +183,13 @@ export default function AdminFishPage() {
                 </div>
                 <p id="fish-processing-help" className="mt-1 text-xs text-gray-500">Used for this fish instead of the cooking style&rsquo;s processing charge. Leave empty to use the cooking style&rsquo;s; type 0 for no charge.</p>
               </div>
+              {Number(form.processing_charge) > 0 && (
+                <div>
+                  <label htmlFor="fish-min" className="block text-sm font-medium text-gray-700 mb-1">Minimum Processing Charge (AED)</label>
+                  <input id="fish-min" type="number" min="0" max="10000" step="0.01" value={form.processing_min} onChange={(e) => setForm({ ...form, processing_min: e.target.value })} placeholder="e.g. 10" aria-describedby="fish-min-help" className="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-ocean outline-none" />
+                  <p id="fish-min-help" className="mt-1 text-xs text-gray-500">A small fish is never charged less than this. Leave empty for no minimum.</p>
+                </div>
+              )}
               <div>
                 <span className="block text-sm font-medium text-gray-700 mb-1">Image</span>
                 <div className="flex items-center gap-4">

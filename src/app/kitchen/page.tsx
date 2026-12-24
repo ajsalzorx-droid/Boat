@@ -40,10 +40,12 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 const minutesSince = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 
+const OWN_ALARM = "/sounds/kitchen-alarm.wav";
+
 // "Delivery · Sam · 3 dishes" in the new order notice
 const orderLine = (o: KitchenOrder) => {
   const dishes = o.items.reduce((n, i) => n + (Number(i.quantity) || 1), 0);
-  return [o.source === "delivery" || o.table === "Delivery" ? "Delivery" : o.table === "Takeaway" ? "Take away" : tableLabel(o.table), o.name, `${dishes} ${dishes === 1 ? "dish" : "dishes"}`].filter(Boolean).join(" · ");
+  return [o.table === "Takeaway" ? "Take away" : o.source === "delivery" || o.table === "Delivery" ? "Delivery" : tableLabel(o.table), o.name, `${dishes} ${dishes === 1 ? "dish" : "dishes"}`].filter(Boolean).join(" · ");
 };
 
 export default function KitchenPage() {
@@ -68,6 +70,12 @@ export default function KitchenPage() {
   useEffect(() => {
     const audio = new Audio("https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3");
     audio.loop = true;
+    // The sound comes from another website: not reachable, the kitchen still rings, with our own
+    audio.onerror = () => {
+      if (audio.src.endsWith(OWN_ALARM) || audioRef.current !== audio) return;
+      audio.src = OWN_ALARM;
+      if (ringing.current) audio.play().catch(() => {});
+    };
     audioRef.current = audio;
     const t = setInterval(() => setNow(Date.now()), 30000); // "cooking for 12 min"
     return () => {
@@ -189,11 +197,19 @@ export default function KitchenPage() {
   };
 
   const clearAll = async () => {
-    if (confirm("Are you sure you want to clear all pending orders?")) {
-      stopRinging();
-      if (actionFailed(await clearPendingOrders())) return;
-      loadOrders();
-    }
+    const ok = await confirmDialog({
+      title: "Clear all pending orders?",
+      text: "Pending table orders will be removed. Orders of deliveries, take aways and bookings stay: cancel those from the dashboard, so the customer is told.",
+      confirmText: "Yes, clear all",
+      danger: true,
+    });
+    if (!ok) return;
+    stopRinging();
+    const res = await clearPendingOrders();
+    if (actionFailed(res)) return;
+    const kept = res.ok ? res.data?.kept ?? 0 : 0;
+    toast(kept ? `Table orders cleared. ${kept} delivery or booking ${kept === 1 ? "order" : "orders"} left` : "Pending orders cleared");
+    loadOrders();
   };
 
   const signOut = async () => {
@@ -320,7 +336,7 @@ export default function KitchenPage() {
                             <CalendarDays size={11} aria-hidden /> Booking {order.booking_date}{order.booking_time ? `, ${order.booking_time}` : ""}
                           </span>
                         )}
-                        {order.source === "delivery" && (
+                        {order.source === "delivery" && order.table !== "Takeaway" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">
                             <Truck size={11} aria-hidden /> Delivery
                           </span>
@@ -334,7 +350,7 @@ export default function KitchenPage() {
                           </span>
                         ) : null}
                         {order.table === "Takeaway" && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 text-gray-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">Takeaway</span>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 text-gray-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">Take away</span>
                         )}
                         {order.table && order.table !== "Takeaway" && order.table !== "Delivery" && order.source !== "delivery" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-navy text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">

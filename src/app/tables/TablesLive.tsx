@@ -5,7 +5,7 @@ import Link, { useLinkStatus } from "next/link";
 import { Users } from "lucide-react";
 import { TABLE_AREAS, dubaiNow, formatTime, shownTableStatus, tablesOn, timeSlots, type ShownTableStatus, type Table } from "@/lib/bookings";
 import { useLiveTables } from "@/lib/use-live-tables";
-import { takenTables } from "@/app/book/actions";
+import { useTakenTables } from "@/lib/use-taken-tables";
 import TablePicker, { dayLabel } from "./TablePicker";
 import { STATUS_STYLE } from "./table-status-style";
 
@@ -45,10 +45,6 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
   const [time, setTime] = useState("");
   // As they stand on the chosen date: reserved and occupied count for today only
   const tables = useMemo(() => tablesOn(liveTables, date), [liveTables, date]);
-  const [taken, setTaken] = useState<string[]>([]);
-  // The date and time the tables in `taken` were read for: while it is behind the chosen one, the
-  // page is still checking. Kept as one value so the two can never disagree.
-  const [readFor, setReadFor] = useState("");
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -68,20 +64,8 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
 
   // Which tables are booked at this exact date and time
   const want = date && at ? `${date} ${at}` : "";
-  useEffect(() => {
-    if (!want) return;
-    let stopped = false;
-    const [d, t] = want.split(" ");
-    takenTables(d, t).then((ids) => {
-      if (stopped) return;
-      setTaken(ids);
-      setReadFor(want);
-    });
-    return () => {
-      stopped = true;
-    };
-  }, [want]);
-  const loading = now !== null && want !== readFor;
+  const { ids: taken, known, failed } = useTakenTables(want);
+  const loading = now !== null && !!want && !known;
 
   // A table the restaurant has taken out of use stays out at every time; otherwise it is booked at
   // this moment, or free
@@ -98,7 +82,7 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
           <span className="mb-3 block text-[9px] font-bold uppercase tracking-[4px] text-ocean">Waterfront Market, Deira</span>
           <h1 className="font-playfair text-4xl md:text-5xl font-bold">Our Tables</h1>
           <p className="mt-2 text-[15px] text-navy/60">
-            {loading && now !== null ? "Checking which tables are free…" : `${free} of ${tables.length} tables are free ${when}. Tap a free table to book it.`}
+            {failed ? "Could not check which tables are free. Trying again…" : loading ? "Checking which tables are free…" : `${free} of ${tables.length} tables are free ${when}. Tap a free table to book it.`}
           </p>
         </div>
 
@@ -121,14 +105,16 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
         {tables.length === 0 ? (
           <p className="rounded-2xl bg-white p-10 text-center text-navy/50">Our tables will be listed here soon.</p>
         ) : (
-          TABLE_AREAS.filter((a) => tables.some((t) => t.area === a.area)).map((a) => {
+          /* Not known yet (or no answer): faded and not to be tapped, so a booked table never looks free */
+          <div aria-busy={now !== null && !!want && !known} className={now !== null && want && !known ? "pointer-events-none opacity-40 transition-opacity" : "transition-opacity"}>
+          {TABLE_AREAS.filter((a) => tables.some((t) => t.area === a.area)).map((a) => {
             const inArea = tables.filter((t) => t.area === a.area);
             return (
               <section key={a.area} aria-labelledby={`area-${a.area}`} className="mb-10">
                 <h2 id={`area-${a.area}`} className="mb-4 flex items-baseline gap-3 font-playfair text-2xl font-bold">
                   {a.label}
                   <span className="font-jost text-[13px] font-normal text-navy/50">
-                    {inArea.filter((t) => shownStatus(t) === "available").length} free of {inArea.length}
+                    {want && !known ? `${inArea.length} tables` : `${inArea.filter((t) => shownStatus(t) === "available").length} free of ${inArea.length}`}
                   </span>
                 </h2>
                 <ul className="grid grid-cols-3 gap-2.5 min-[480px]:grid-cols-4 sm:grid-cols-6 lg:grid-cols-8">
@@ -173,7 +159,8 @@ export default function TablesLive({ initial, hours }: { initial: Table[]; hours
                 </ul>
               </section>
             );
-          })
+          })}
+          </div>
         )}
       </div>
     </main>

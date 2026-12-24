@@ -71,6 +71,13 @@ describe("കഴിഞ്ഞ ഓർഡർ റവന്യൂവിൽ", () => {
     await completeServedOrders(dbWith(data), { booking_id: "b1" });
     expect(data.orders.map((o) => o.status)).toEqual(["completed", "pending", "cancelled", "pending"]);
   });
+
+  it("കിച്ചൺ സ്ക്രീനിലേക്ക് മാറ്റാത്ത ടേബിൾ ഓർഡറും ബുക്കിംഗ് കഴിഞ്ഞാൽ Completed ആകുന്നു", async () => {
+    const data = booking("done");
+    data.orders.push({ _id: "t1", booking_id: "b1", status: "pending" });
+    await completeServedOrders(dbWith(data), { booking_id: "b1" });
+    expect(data.orders[1].status).toBe("completed");
+  });
 });
 
 describe("ഡാഷ്ബോർഡിൽ cancel", () => {

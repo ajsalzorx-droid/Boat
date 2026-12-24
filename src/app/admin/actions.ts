@@ -20,7 +20,7 @@ import { FISH_TAG, MENU_TAG, STYLES_TAG, getActiveMenuItems, getLiveOffers, read
 import { dubaiDay, MAX_OFFER_PERCENT, unitPrice, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, clockOn, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { addDays, joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, clockOn, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
@@ -312,8 +312,9 @@ export async function moveMenuCategory(id: string, direction: 'up' | 'down') {
 
 // cleaning_charge: flat, added when the customer chooses "Unclean" (null = none);
 // processing_charge: per kg, this fish's own, instead of the cooking style's (null = the style's, 0 = none)
-export type FishInput = { name: string; cleaning_charge: number | null; processing_charge: number | null; image_url: string }
-export type FishRow = Plain<{ name: string; cleaning_charge?: number | null; processing_charge?: number | null; image_url: string; updated_at: string }>
+// processing_min: the least that charge can be for this fish (null = no minimum)
+export type FishInput = { name: string; cleaning_charge: number | null; processing_charge: number | null; processing_min: number | null; image_url: string }
+export type FishRow = Plain<{ name: string; cleaning_charge?: number | null; processing_charge?: number | null; processing_min?: number | null; image_url: string; updated_at: string }>
 
 export async function listFish() {
   return withAdmin(async (db) => {
@@ -329,6 +330,7 @@ export async function saveFish(id: string | null, input: FishInput) {
       name: text(input?.name, 'Fish name', 120, true),
       cleaning_charge: chargeInput(input?.cleaning_charge, 'Cleaning charge'),
       processing_charge: chargeInput(input?.processing_charge, 'Processing charge'),
+      processing_min: chargeInput(input?.processing_min, 'Minimum charge'),
       image_url: imageUrl(input?.image_url),
       updated_at: new Date(),
     }
@@ -351,8 +353,8 @@ export async function deleteFish(id: string) {
 // cuisine: Indian or Arabic (CATCH_STYLES); ingredients: a short note shown on the Your Fish page
 // charge: the processing charge per kg of fish; style_charges: a separate charge for Indian and for Arabic, on top
 // of it, added by the style the customer picks (src/lib/fresh-catch.ts, styleChargesFor)
-export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null; style_charges: StyleCharges; cuisine: string; ingredients: string }
-export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; style_charges?: StyleCharges | null; cuisine?: string; ingredients?: string; created_at: string }>
+export type CookingStyleInput = { name: string; description: string; image_url: string; charge: number | null; charge_min: number | null; style_charges: StyleCharges; cuisine: string; ingredients: string }
+export type CookingStyleRow = Plain<{ name: string; description?: string; image_url: string; charge: number | null; charge_min?: number | null; style_charges?: StyleCharges | null; cuisine?: string; ingredients?: string; created_at: string }>
 
 // Search ?q= (part of the name or the description): GET /api/admin/cooking-styles
 export async function listCookingStyles(search = '') {
@@ -383,6 +385,7 @@ export async function saveCookingStyle(id: string | null, input: CookingStyleInp
       ingredients: text(input?.ingredients, 'Ingredients', STYLE_INGREDIENTS_MAX),
       image_url: imageUrl(input?.image_url),
       charge,
+      charge_min: chargeInput(input?.charge_min, 'Minimum charge'),
       style_charges: styleCharges,
       updated_at: new Date(),
     }
@@ -688,7 +691,7 @@ export async function cancelOrder(id: string, reason?: string) {
     const { order: before, parent } = res
     const dishes = ((before.items ?? []) as { name: string; quantity: number }[]).map((i) => `${i.quantity} x ${i.name}`).join(', ')
     const where =
-      before.source === 'delivery' ? `your ${orderWords(parent?.doc).order}` : before.source === 'booking' ? 'your pre-ordered dishes' : before.table && before.table !== 'Takeaway' ? `your order at table ${String(before.table)}` : 'your order'
+      before.source === 'delivery' ? `your ${orderWords(parent?.doc).order}` : before.source === 'booking' ? 'your pre-ordered dishes' : before.table && before.table !== 'Takeaway' ? `your order at ${tableLabel(String(before.table))}` : 'your order'
     // One message for both. A booking: the guest must hear that the table is cancelled, not only the food
     if (parent?.collection === 'bookings') {
       const b = parent.doc
@@ -708,11 +711,16 @@ export async function deleteOrder(id: string) {
   })
 }
 
+// The food of a delivery, take away or booking is left alone: the customer has its confirmation, so it
+// goes only by cancelling it (which tells them). kept = how many of those are still pending
 export async function clearPendingOrders() {
   return withAdmin(async (db) => {
-    const pending = await db.collection<IdDoc>('orders').find({ status: 'pending' }, { projection: { _id: 1 } }).toArray()
-    await db.collection('orders').deleteMany({ status: 'pending' })
-    await cancelKitchen(db, { _id: { $in: pending.map((o) => o._id) } })
+    const orders = db.collection<IdDoc>('orders')
+    const pending = await orders.find({ status: 'pending' }, { projection: { _id: 1, source: 1 } }).toArray()
+    const ids = pending.filter((o) => o.source !== 'delivery' && o.source !== 'booking').map((o) => o._id)
+    await orders.deleteMany({ _id: { $in: ids }, status: 'pending' })
+    await cancelKitchen(db, { _id: { $in: ids } })
+    return { cleared: ids.length, kept: pending.length - ids.length }
   })
 }
 
@@ -1470,6 +1478,11 @@ export type BookingStatusFilter = 'all' | BookingStatus
 
 // One page of bookings, soonest visit first (by date and time), plus counts for the filters.
 // search: name, phone, email, fish, table, notes, pre-ordered dish (the counts follow it)
+// New and Confirmed: the next guests first. All, Completed and Cancelled: the latest first, so the
+// newest visits are on the first page and not on the last
+const bookingOrder = (status: BookingStatusFilter): Record<string, 1 | -1> =>
+  status === 'new' || status === 'confirmed' ? { date: 1, time: 1, _id: 1 } : { date: -1, time: -1, _id: 1 }
+
 export async function listBookings(page: number, pageSize: number, type: BookingTypeFilter, status: BookingStatusFilter, search = '') {
   return withDesk(async (db) => {
     if (!['all', 'table', 'fish'].includes(type)) fail('Invalid booking type.')
@@ -1480,7 +1493,7 @@ export async function listBookings(page: number, pageSize: number, type: Booking
     const find = await smartSearch(bookings, search, BOOKING_SEARCH)
     const query = { ...find, ...(type !== 'all' && { type }), ...(status !== 'all' && { status }) }
     const [docs, total, byStatus] = await Promise.all([
-      bookings.find(query).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
+      bookings.find(query).sort(bookingOrder(status)).skip(skip).limit(size).toArray(),
       bookings.countDocuments(query),
       bookings
         .aggregate<{ _id: BookingStatus; count: number }>([
@@ -1863,7 +1876,7 @@ async function sendDeliveryToKitchen(db: Db, d: DeliveryRow) {
     _id: id,
     delivery_id: d.id,
     source: 'delivery',
-    table: 'Delivery',
+    table: isTakeaway(d) ? 'Takeaway' : 'Delivery',
     name: d.name,
     phone: d.phone,
     location: d.location,
@@ -1950,6 +1963,7 @@ export type WeighFish = {
   cleaning: CatchCleaning
   cleaning_charge: number | null
   processing_per_kg: number | null // its processing charge per kg, for its weight in its price
+  processing_min: number | null // the least that charge can be (null = no minimum)
   style: string
   price: number
 } & DishChoices
@@ -2011,6 +2025,7 @@ function weighRow(kind: WeighKind, doc: WithId<Document>): WeighOrder {
       cleaning: f.cleaning,
       cleaning_charge: f.cleaning_charge ?? null,
       processing_per_kg: f.processing_per_kg ?? null,
+      processing_min: f.processing_min ?? null,
       style: f.style,
       price: f.price,
       ...savedChoices(f),
@@ -2148,7 +2163,21 @@ export type OrderFilter = 'all' | 'pending' | 'completed' | 'cancelled' | 'deliv
 
 // Upcoming table bookings (new or confirmed, from today on), soonest first: the dashboard's
 // "Table Bookings" tab, with their pre-ordered food. Confirming stays in Admin -> Bookings.
-const upcomingBookings = () => ({ status: { $in: ['new', 'confirmed'] }, date: { $gte: dubaiNow().date } })
+// After midnight last evening's late tables ("24:30" is saved under the evening's date) are still to come
+const LATE_TABLES_MIN = 6 * 60
+const upcomingBookings = (): Filter<Document> => {
+  const { date, minutes } = dubaiNow()
+  const fromToday = { date: { $gte: date } }
+  return {
+    status: { $in: ['new', 'confirmed'] },
+    ...(minutes < LATE_TABLES_MIN ? { $or: [fromToday, { date: addDays(date, -1), time: { $gte: '24:00' } }] } : fromToday),
+  }
+}
+// Those, and what was typed in the search box (both can have an $or: kept apart)
+const searchUpcoming = async (bookings: Collection<Document>, search: string | undefined): Promise<Filter<Document>> => {
+  const upcoming = upcomingBookings()
+  return { $and: [upcoming, await smartSearch(bookings, search, BOOKING_SEARCH, upcoming)] }
+}
 const BOOKING_SEARCH = ['name', 'phone', 'email', 'fish_type', 'table', 'notes', 'items.name']
 // search: as Admin -> Table Booking
 export async function listUpcomingBookings(page: number, pageSize: number, search = '') {
@@ -2156,7 +2185,7 @@ export async function listUpcomingBookings(page: number, pageSize: number, searc
     const size = Math.min(Math.max(Math.floor(pageSize) || 8, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const bookings = db.collection('bookings')
-    const where = { ...upcomingBookings(), ...(await smartSearch(bookings, search, BOOKING_SEARCH, upcomingBookings())) }
+    const where = await searchUpcoming(bookings, search)
     const [docs, total] = await Promise.all([
       bookings.find(where).sort({ date: 1, time: 1, _id: 1 }).skip(skip).limit(size).toArray(),
       bookings.countDocuments(where),
@@ -2184,7 +2213,7 @@ async function bookingRequests(db: Db, search: string | null) {
     : []
   const all = upcoming.length - ordered.length
   if (search === null || all === 0) return { all, rows: [] as WithId<Document>[], matching: 0 }
-  const where = { ...upcomingBookings(), ...(await smartSearch(bookings, search, BOOKING_SEARCH, upcomingBookings())), _id: { $nin: ordered } } as unknown as Filter<Document> // booking ids are strings
+  const where = { ...(await searchUpcoming(bookings, search)), _id: { $nin: ordered } } as unknown as Filter<Document> // booking ids are strings
   const rows = await bookings.find(where).sort({ created_at: -1, _id: 1 }).limit(500).toArray()
   return { all, rows, matching: rows.length }
 }
@@ -2564,9 +2593,11 @@ export async function setTableStatus(id: string, status: TableStatus) {
   })
 }
 
-// Bookings that chose it keep its name ("Inside 3")
+// Bookings that chose it keep its name ("Inside 3"). Not while guests are still to come to it
 export async function deleteTable(id: string) {
   return withAdmin(async (db) => {
+    const coming = await db.collection('bookings').countDocuments({ ...upcomingBookings(), table: { $regex: `(^|,)${String(id).replace(/[^a-z0-9-]/gi, '')}(,|$)` } })
+    if (coming) fail(`${tableLabel(String(id))} has ${coming} upcoming ${coming === 1 ? 'booking' : 'bookings'}. Cancel ${coming === 1 ? 'it' : 'them'} first, or set the table to Not available.`)
     found(await tablesCollection(db).deleteOne({ _id: String(id) }))
   })
 }
@@ -2627,7 +2658,7 @@ export async function newOrderCounts() {
     ])
     const iso = (d: unknown) => new Date(d as string).toISOString()
     const where = (source: unknown, table: unknown) =>
-      source === 'delivery' ? 'Delivery' : source === 'booking' ? 'Booking pre-order' : table && table !== 'Takeaway' ? `Table ${String(table)}` : 'Takeaway'
+      source === 'booking' ? 'Booking pre-order' : table === 'Takeaway' || !table ? 'Take away' : source === 'delivery' ? 'Delivery' : tableLabel(String(table))
     const events: AdminEvent[] = [
       ...newBookings.map((b) => ({
         key: `booking:${b._id}`,

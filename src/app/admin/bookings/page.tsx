@@ -230,8 +230,9 @@ export default function AdminBookingsPage() {
     if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
     toast(status === "confirmed" ? `Booking for ${b.name} confirmed` : status === "cancelled" ? `Booking for ${b.name} cancelled` : `Booking for ${b.name} updated`);
-    if (wa?.whatsapp === "sent") setNotice(`Confirmed. WhatsApp message sent to ${b.name} (${b.phone}) from Boat's number.`);
-    if (wa?.whatsapp === "failed") toast(`Booking confirmed, but the WhatsApp message was not sent: ${wa.error}`, "error");
+    const done = status === "cancelled" ? "cancelled" : status === "confirmed" ? "confirmed" : "updated";
+    if (wa?.whatsapp === "sent") setNotice(`Booking ${done}. WhatsApp message sent to ${b.name} (${b.phone}) from Boat's number.`);
+    if (wa?.whatsapp === "failed") toast(`Booking ${done}, but the WhatsApp message was not sent: ${wa.error}`, "error");
     load();
   };
 
