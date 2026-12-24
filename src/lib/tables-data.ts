@@ -75,19 +75,27 @@ export async function tablesTaken(db: Db, date: string, time: string, except?: s
 export type TableHolder = { id: string; name: string; time: string; guests: number; tables: string; here: boolean }
 
 // For staff only (it has names): the same bookings tablesTaken counts, as who holds each table, and
-// how many bookings around then chose no table (they need one of the free ones)
-export async function tableHolders(db: Db, date: string, time: string, now = Date.now()): Promise<{ byTable: Record<string, TableHolder[]>; noTable: number }> {
+// how many bookings around then chose no table (they need one of the free ones). later: the bookings
+// further on that day, by table: free now, but the desk must know a table is expected back; laterCount
+// counts all of them, with or without a table
+export async function tableHolders(db: Db, date: string, time: string, now = Date.now()): Promise<{ byTable: Record<string, TableHolder[]>; noTable: number; later: Record<string, TableHolder[]>; laterCount: number }> {
   const rows = await db
     .collection<{ _id: string; name?: string; guests?: number; table?: string | null; time: string; status: string }>('bookings')
     .find({ type: 'table', date, status: { $in: TABLE_HOLDING_STATUSES } }, { projection: { name: 1, guests: 1, table: 1, time: 1, status: 1 } })
     .toArray()
   const byTable: Record<string, TableHolder[]> = {}
+  const later: Record<string, TableHolder[]> = {}
   let noTable = 0
-  for (const b of rows.filter((x) => holdsTableAt({ ...x, date }, time, now)).sort((x, y) => x.time.localeCompare(y.time))) {
-    if (!b.table || b.table === ANY_TABLE) noTable++
-    else for (const t of tableIds(b.table)) (byTable[t] ??= []).push({ id: String(b._id), name: String(b.name ?? ''), time: b.time, guests: Number(b.guests) || 0, tables: b.table, here: guestsAreIn({ ...b, date }, now) })
+  let laterCount = 0
+  for (const b of rows.sort((x, y) => x.time.localeCompare(y.time))) {
+    const holds = holdsTableAt({ ...b, date }, time, now)
+    if (!holds && b.time <= time) continue // over by then
+    if (!holds) laterCount++
+    const list = holds ? byTable : later
+    if (!b.table || b.table === ANY_TABLE) noTable += holds ? 1 : 0
+    else for (const t of tableIds(b.table)) (list[t] ??= []).push({ id: String(b._id), name: String(b.name ?? ''), time: b.time, guests: Number(b.guests) || 0, tables: b.table, here: guestsAreIn({ ...b, date }, now) })
   }
-  return { byTable, noTable }
+  return { byTable, noTable, later, laterCount }
 }
 
 type SeatedDoc = { _id: string; name?: string; phone?: string; date: string; time: string; table: string | null }

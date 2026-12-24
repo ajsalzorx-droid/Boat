@@ -220,6 +220,15 @@ export function currentSlot(opens: string, closes: string, now = Date.now()) {
   return { date: day, time }
 }
 
+// The clock right now on that day, to the minute ("13:29"; after midnight "24:40"), never before slot
+// (the first time of the day, while still closed). At 1:29 PM a table booked for 2 PM is due in 31
+// minutes, which the half hour "13:00" would miss
+export function clockOn(slot: { date: string; time: string }, now = Date.now()) {
+  const { date, minutes } = dubaiNow(now)
+  const m = Math.max(minutes + (date > slot.date ? AFTER_MIDNIGHT : 0), toMinutes(slot.time || '00:00'))
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
 // "19:30" -> "7:30 PM", "24:30" -> "12:30 AM"
 export function formatTime(hhmm: string) {
   const m = toMinutes(hhmm)

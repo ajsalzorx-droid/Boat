@@ -17,7 +17,8 @@ import { useAbortableFetch } from "../use-admin-list";
 
 // Table Booking -> View tables (admin and reception): which tables are free and which are booked, at
 // the date and time chosen, like Our Tables on the website. It opens at the time it is now and moves
-// on with the clock; staff also see who booked a table. Kept current: a new booking, or a visit
+// on with the clock; staff also see who booked a table, and under a free table its next bookings that
+// day (a table booked for 4 PM is free at 1 PM, but must be known to be booked). Kept current: a new booking, or a visit
 // marked completed, shows without reloading.
 // A table whose guests are in stays Occupied, however long they sit, until the desk presses "Clear
 // table" when they leave (it marks their booking completed): then it is free, here and on the website.
@@ -25,8 +26,9 @@ const POLL_MS = 8_000;
 const KEY: ShownTableStatus[] = ["available", "booked", "reserved", "occupied", "unavailable"];
 
 type Holder = { id: string; name: string; time: string; guests: number; tables: string; here: boolean };
-type ViewTable = { id: string; area: TableArea; number: number; seats: number | null; shown: ShownTableStatus; bookings: Holder[] };
-type Data = { date: string; time: string; now: number; slots: string[]; noTable: number; tables: ViewTable[] };
+type ViewTable = { id: string; area: TableArea; number: number; seats: number | null; shown: ShownTableStatus; bookings: Holder[]; later: Holder[] };
+// time: the half hour in the picker; clock: the exact time the tables are shown for
+type Data = { date: string; time: string; clock: string; now: number; slots: string[]; noTable: number; laterCount: number; tables: ViewTable[] };
 
 export default function TableViewPage() {
   const { base } = useDeskArea();
@@ -61,7 +63,7 @@ export default function TableViewPage() {
         </Link>
         <h1 className="text-2xl md:text-3xl font-playfair font-bold leading-tight">Our Tables</h1>
         <p className="mt-1 text-sm md:text-base text-gray-500" aria-live="polite">
-          {!d || f.changing ? "Checking which tables are free…" : `${free} of ${d.tables.length} tables are free · ${dayLabel(d.date, d.now)}, ${formatTime(d.time)}${chosen ? "" : " (now)"}`}
+          {!d || f.changing ? "Checking which tables are free…" : `${free} of ${d.tables.length} tables are free · ${dayLabel(d.date, d.now)}, ${formatTime(d.clock)}${chosen ? "" : " (now)"}${d.laterCount ? ` · ${d.laterCount} ${d.laterCount === 1 ? "booking" : "bookings"} later that day` : ""}`}
         </p>
       </div>
 
@@ -140,6 +142,17 @@ export default function TableViewPage() {
                             )}
                           </span>
                         ))}
+                        {t.later.length > 0 && (
+                          <span className="mt-1.5 w-full rounded-lg bg-amber-50 px-1.5 py-1 text-[11px] leading-snug text-amber-900">
+                            <span className="block text-[9px] font-bold uppercase tracking-[1px]">Booked later</span>
+                            {t.later.slice(0, 3).map((b) => (
+                              <span key={b.id} title={`${b.name}, ${b.guests} guests`} className="block truncate">
+                                <b>{formatTime(b.time)}</b> {b.name}
+                              </span>
+                            ))}
+                            {t.later.length > 3 && <span className="block">+{t.later.length - 3} more</span>}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>

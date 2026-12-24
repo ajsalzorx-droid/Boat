@@ -20,7 +20,7 @@ import { FISH_TAG, MENU_TAG, STYLES_TAG, getActiveMenuItems, getLiveOffers, read
 import { dubaiDay, MAX_OFFER_PERCENT, unitPrice, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, clockOn, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
@@ -2446,19 +2446,22 @@ export async function tableView(date = '', time = '') {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : now.date
     const slots = daySlots(opens, closes, day)
     const at = slots.includes(time) ? time : now.time
-    const [tables, { byTable, noTable }] = await Promise.all([getPublicTables(db), tableHolders(db, day, at)])
+    const clock = date || time ? at : clockOn(now) // right now: to the minute, not the half hour
+    const [tables, { byTable, noTable, later, laterCount }] = await Promise.all([getPublicTables(db), tableHolders(db, day, clock)])
     const taken = Object.keys(byTable)
     return {
       date: day,
       time: at,
+      clock,
       now: Date.now(),
       slots,
       noTable,
+      laterCount,
       tables: tablesOn(tables, day).map((t) => {
         const bookings = byTable[t.id] ?? []
         const shown = shownTableStatus(t.status, t.id, taken)
         // Booked, and its guests are in: occupied until the desk clears it
-        return { id: t.id, area: t.area, number: t.number, seats: t.seats, shown: shown === 'booked' && bookings.some((b) => b.here) ? ('occupied' as const) : shown, bookings }
+        return { id: t.id, area: t.area, number: t.number, seats: t.seats, shown: shown === 'booked' && bookings.some((b) => b.here) ? ('occupied' as const) : shown, bookings, later: later[t.id] ?? [] }
       }),
     }
   })

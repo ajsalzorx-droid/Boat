@@ -10,6 +10,8 @@ import { dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { catchFishPrice, catchOrderTotal, cleaningLabel, isTableCharge, isWeighedKg, kgLabel, orderCharges, processingFor, roundKg, TABLE_CHARGE_MAX, WEIGH_MAX_KG, WEIGH_MIN_KG } from "@/lib/fresh-catch";
 import { formatPrice } from "@/lib/offers";
 import { useLive } from "@/lib/use-live";
+import { newOrders } from "@/lib/new-orders";
+import NewOrderAlert from "@/components/NewOrderAlert";
 import { logout } from "@/app/admin/login/actions";
 import { actionFailed, confirmDialog } from "@/app/admin/client-helpers";
 import Toaster, { toast } from "@/app/admin/Toaster";
@@ -77,6 +79,7 @@ export default function WeightTakerPage() {
   const [tableCharges, setTableCharges] = useState<Record<string, string>>({}); // table bookings: the table charge typed
   const [busy, setBusy] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
+  const [news, setNews] = useState<string[]>([]); // new orders (keyOf) in the notice, until it is tapped
 
   const load = async () => {
     const res = await weighOrders();
@@ -91,25 +94,23 @@ export default function WeightTakerPage() {
     setWeighed(data.weighed);
     setRole(data.role);
     setLoaded(true);
-    // A new order to weigh: a chime and a note (not for the ones already there when the screen opened)
-    const keys = new Set(data.waiting.map(keyOf));
-    const before = known.current;
-    known.current = keys;
-    if (!before) return;
-    const fresh = data.waiting.filter((o) => !before.has(keyOf(o)));
+    // A new order to weigh: a chime and the notice (not for the ones already there when the screen opened)
+    const { fresh, seen } = newOrders(known.current, data.waiting, keyOf);
+    known.current = seen;
     if (fresh.length) {
-      toast(fresh.length === 1 ? `New fresh catch order to weigh: ${fresh[0].name}` : `${fresh.length} new fresh catch orders to weigh`);
+      setNews((keys) => [...keys, ...fresh.map(keyOf)]);
       chime();
     }
   };
 
   // Live feed: a new or changed order is pushed at once (src/lib/use-live.ts); the timed check stays
   // as the fallback, and right away when the screen wakes up
-  const live = useLive(["orders"], () => load());
+  // (also while another tab is in front: the chime must be heard)
+  const live = useLive(["orders"], () => load(), true, true);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first load of the live feed
     load();
-    const timer = setInterval(() => !document.hidden && load(), live ? POLL_LIVE_MS : POLL_MS);
+    const timer = setInterval(() => load(), live ? POLL_LIVE_MS : POLL_MS);
     const onVisible = () => !document.hidden && load();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -197,6 +198,13 @@ export default function WeightTakerPage() {
     setPage(p);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  // The notice: only new orders still to weigh
+  const newWaiting = waiting.filter((o) => news.includes(keyOf(o)));
+  const viewNew = () => {
+    setNews([]);
+    setTab("waiting");
+    goToPage(0);
+  };
   const TABS: { value: Tab; label: string; count: number }[] = [
     { value: "waiting", label: "To weigh", count: waiting.length },
     { value: "weighed", label: "Weighed", count: weighed.length },
@@ -205,6 +213,7 @@ export default function WeightTakerPage() {
   return (
     <main className="bg-gray-50 min-h-screen text-navy p-4 sm:p-8">
       <Toaster />
+      <NewOrderAlert title="New order to weigh" lines={newWaiting.map((o) => `${o.name || "Guest"} · ${o.fish.map((f) => `${f.name} ${kgLabel(f.ordered_kg)}`).join(", ")}`)} onView={viewNew} />
       <header className="flex flex-wrap gap-4 justify-between items-center mb-8 border-b border-gray-200 pb-6">
         <div>
           <div className="flex items-center gap-3 mb-2">
