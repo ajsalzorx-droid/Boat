@@ -53,6 +53,40 @@ export function dubaiDateTime(d: Date | string, now: Date = new Date()) {
   return `${date}, ${dubaiClock(at)}`
 }
 
+// A take away: the customer collects it at the restaurant. From the cart (takeaway: true) or
+// /fresh-catch (fresh_catch; the older ones have no takeaway: true). Read both fields from the database
+export const isTakeaway = (d: object | null | undefined) => {
+  const o = d as { takeaway?: unknown; fresh_catch?: unknown } | null | undefined
+  return o?.takeaway === true || !!o?.fresh_catch
+}
+
+// The words that differ between a delivery (brought to the customer) and a take away (collected),
+// in every message about the order
+export const COLLECT_AT = 'Boat Seafood Restaurant, Waterfront Market, Deira'
+export function orderWords(order: object | null | undefined) {
+  return isTakeaway(order)
+    ? {
+        collected: true,
+        order: 'take away order',
+        where: `Collect at: ${COLLECT_AT}`,
+        confirmed: 'We will let you know as soon as it is ready to collect.',
+        // The cooking started. ready: how long it takes ("30 minutes"), '' when no time was given
+        cooking: (ready: string) => (ready ? ` It will be ready to collect in about ${ready}.` : ' We will let you know as soon as it is ready to collect.'),
+        // The kitchen finished it
+        ready: () => `your order is ready to collect at ${COLLECT_AT}.`,
+        done: 'Thank you for collecting your order from Boat Seafood Restaurant; we hope you enjoy every bite.',
+      }
+    : {
+        collected: false,
+        order: 'delivery order',
+        where: `Delivery to: ${String((order as { location?: unknown } | null | undefined)?.location ?? '')}`,
+        confirmed: 'We will be on our way to you as soon as it is ready.',
+        cooking: (ready: string) => (ready ? ` It will be ready in about ${ready}, and then it will be on its way to you.` : ' It will be on its way to you as soon as it is ready.'),
+        ready: (arrives: string) => `your order is ready and on its way to you. It should arrive in about ${arrives}, depending on the traffic.`,
+        done: 'Your order has been delivered. Thank you for ordering from Boat Seafood Restaurant; we hope you enjoy every bite.',
+      }
+}
+
 const lineTotal = (i: DeliveryItem) => `AED ${formatPrice(Math.round(i.price * i.quantity * 100) / 100)}`
 
 // Values for the WhatsApp templates (src/lib/whatsapp-api.ts). Template values can't hold line

@@ -5,9 +5,10 @@ import { getDb } from '@/lib/mongodb'
 import type { Document, WithId } from 'mongodb'
 import { forgetPhone, verifiedPhone } from '@/lib/phone-verify'
 import { whatsappDigits, type BookingStatus, type BookingType } from '@/lib/bookings'
-import type { DeliveryStatus } from '@/lib/deliveries'
+import { isTakeaway, type DeliveryStatus } from '@/lib/deliveries'
 import { needsWeighing } from '@/lib/fresh-catch'
 import type { KitchenStatus } from '@/lib/kitchen'
+import type { OrderKind } from '@/lib/my-orders'
 import { dishImages, kitchenTickets, withImages } from '@/lib/kitchen-data'
 
 // My Orders (/my-orders): a customer's own table bookings and deliveries, found by their WhatsApp
@@ -39,6 +40,7 @@ export type MyDelivery = {
   items: Item[]
   items_total: number | null // null while a fresh catch order waits for weighing
   location: string
+  takeaway: boolean // the customer collects it
   status: DeliveryStatus
   cooking_minutes: number | null
   ready_at: string | null
@@ -107,6 +109,7 @@ export async function myOrders(): Promise<MyOrders> {
       items: items(d.items),
       items_total: needsWeighing(d.fresh_catch) ? null : d.items_total,
       location: d.location,
+      takeaway: isTakeaway(d),
       status: d.status,
       cooking_minutes: d.cooking_minutes ?? null,
       ready_at: iso(d.ready_at),
@@ -143,14 +146,14 @@ export async function forgetMyNumber() {
 
 // For the notifications (src/components/MyOrdersBell.tsx): each order's status only, for the
 // number proved on this device. Light enough to ask every half minute.
-export type OrderStatusRow = { key: string; kind: 'booking' | 'delivery'; status: string; kitchen: KitchenStatus | null }
+export type OrderStatusRow = { key: string; kind: OrderKind; status: string; kitchen: KitchenStatus | null }
 
 export async function myOrderStatuses(): Promise<{ statuses: OrderStatusRow[] } | null> {
   const phone = await verifiedPhone().catch(() => null)
   if (!phone) return null
   const db = await getDb()
   const pattern = { $regex: numberPattern(phone) }
-  const projection = { phone: 1, status: 1 }
+  const projection = { phone: 1, status: 1, takeaway: 1, fresh_catch: 1 }
   const [bookingDocs, deliveryDocs] = await Promise.all([
     db.collection('bookings').find({ phone: pattern, hidden_by_customer_at: { $exists: false } }, { projection }).sort({ created_at: -1, _id: 1 }).limit(LIMIT).toArray(),
     db.collection('deliveries').find({ phone: pattern, hidden_by_customer_at: { $exists: false } }, { projection }).sort({ created_at: -1, _id: 1 }).limit(LIMIT).toArray(),
@@ -165,7 +168,7 @@ export async function myOrderStatuses(): Promise<{ statuses: OrderStatusRow[] } 
   return {
     statuses: [
       ...bookings.map((b) => ({ key: `booking:${b._id}`, kind: 'booking' as const, status: String(b.status), kitchen: kitchenOf.get(`booking-${b._id}`) ?? null })),
-      ...deliveries.map((d) => ({ key: `delivery:${d._id}`, kind: 'delivery' as const, status: String(d.status), kitchen: kitchenOf.get(`delivery-${d._id}`) ?? null })),
+      ...deliveries.map((d) => ({ key: `delivery:${d._id}`, kind: isTakeaway(d) ? ('takeaway' as const) : ('delivery' as const), status: String(d.status), kitchen: kitchenOf.get(`delivery-${d._id}`) ?? null })),
     ],
   }
 }

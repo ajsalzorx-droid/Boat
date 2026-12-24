@@ -4,12 +4,13 @@
 
 import type { KitchenStatus } from '@/lib/kitchen'
 
-export type OrderKind = 'booking' | 'delivery'
+export type OrderKind = 'booking' | 'delivery' | 'takeaway' // takeaway: collected at the restaurant
 
 // One status line: confirmed by the restaurant, then what the kitchen is doing
 export function orderStatusText(status: string, kitchen: KitchenStatus | null, kind: OrderKind) {
   if (status === 'cancelled') return 'Cancelled'
   if (status === 'new') return kind === 'booking' ? 'Waiting for confirmation' : 'Received · waiting for confirmation'
+  if (kitchen === 'done' && kind === 'takeaway') return 'Ready to collect'
   if (kitchen === 'done') return kind === 'delivery' ? 'Ready · on its way soon' : 'Your food is ready'
   if (kitchen === 'cooking') return 'Confirmed · being cooked'
   if (kitchen === 'waiting') return 'Confirmed · in the kitchen'
@@ -18,7 +19,7 @@ export function orderStatusText(status: string, kitchen: KitchenStatus | null, k
 
 // What a notification says when the status changes
 export function orderUpdateText(kind: OrderKind, text: string) {
-  return `Your ${kind === 'booking' ? 'table booking' : 'delivery'}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
+  return `Your ${kind === 'booking' ? 'table booking' : kind === 'takeaway' ? 'take away' : 'delivery'}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
 }
 
 // A status as one value, to tell when it changed

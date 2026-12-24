@@ -1,7 +1,7 @@
 import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { getActiveMenuItems, getLiveOffers, withOffers } from "@/lib/menu-data";
 import { unitPrice } from "@/lib/offers";
-import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
+import { CONTACT_PHONE } from "@/lib/message-sign-off";
 import { MAX_PREORDER_QTY, tablesOn } from "@/lib/bookings";
 import BookingForm from "./BookingForm";
 import { getPublicTables } from "@/lib/tables-data";
@@ -10,7 +10,7 @@ export const generateMetadata = () => pageMetadata("/book");
 
 // Online booking: table reservations and fish-preparation requests (?type=fish opens that tab).
 // Opening hours (for the time slots) come from the SEO Studio business info; the phone shown is
-// the WhatsApp number (NEXT_PUBLIC_WHATSAPP_NUMBER).
+// the restaurant's contact number, never the chatbot's WhatsApp number.
 // ?dish=<id>&qty=<n> (from a dish's "Add to order" -> Table Booking) starts with that dish pre-ordered.
 // ?cart (from the cart, /cart): the cart's dishes are pre-ordered, and the cart empties once it is sent.
 export default async function BookPage({ searchParams }: { searchParams: Promise<{ type?: string | string[]; dish?: string | string[]; qty?: string | string[]; cart?: string | string[]; table?: string | string[]; date?: string | string[]; time?: string | string[] }> }) {
@@ -41,8 +41,8 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
       initialTime={typeof time === "string" && /^\d{2}:\d{2}$/.test(time) ? time : ""}
       initialType={type === "fish" ? "fish" : "table"}
       hours={{ opens: business.opens, closes: business.closes }}
-      // Bookings use the restaurant mobile (calls and WhatsApp), not the landline
-      phone={WHATSAPP_DISPLAY}
+      // The number to call: the restaurant's mobile, not the landline
+      phone={CONTACT_PHONE}
       dishes={dishes}
     />
   );

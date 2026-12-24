@@ -1,6 +1,6 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
-import { weighedLine } from '@/lib/deliveries'
+import { orderWords, weighedLine } from '@/lib/deliveries'
 import { SIGN_OFF } from '@/lib/message-sign-off'
 
 // Sends WhatsApp messages from the restaurant's own number through Wati (no tap needed):
@@ -281,18 +281,22 @@ export const deliveryWhatsappReady = () => whatsappChatReady()
 
 // "We have your order": sent when the customer orders (free text, template as the fallback).
 // null = WhatsApp not set up (skipped)
-export async function sendDeliveryReceived(to: string, params: DeliveryParams): Promise<SendResult | null> {
+// takeaway: a take away the customer collects. The templates speak of a delivery on its way, so a
+// take away has the text only (here and in sendDeliveryConfirmation)
+export async function sendDeliveryReceived(to: string, params: DeliveryParams, takeaway = false): Promise<SendResult | null> {
   if (!whatsappChatReady()) return null
-  const text = `Dear ${params.customer_name},\n\nThank you very much for your order with Boat Seafood Restaurant.\n\nYour order: ${params.dishes}\nTotal: ${params.total}\nDelivery to: ${params.location}\n\nWe will confirm it with you shortly.\n\n${SIGN_OFF}`
-  return textThenTemplate(to, text, deliveryTemplate('WATI_DELIVERY_RECEIVED_TEMPLATE'), params)
+  const words = orderWords({ takeaway, location: params.location })
+  const text = `Dear ${params.customer_name},\n\nThank you very much for your order with Boat Seafood Restaurant.\n\nYour order: ${params.dishes}\nTotal: ${params.total}\n${words.where}\n\nWe will confirm it with you shortly.\n\n${SIGN_OFF}`
+  return textThenTemplate(to, text, takeaway ? '' : deliveryTemplate('WATI_DELIVERY_RECEIVED_TEMPLATE'), params)
 }
 
 // Confirmed: the order is being prepared (the text gives no ready time; the template's variables stay)
 // note: the admin's short note to the customer, typed when confirming (the text only: the template has none)
 // weighedAt: a fresh catch order's weighing time, shown under the total (the text only, like the note)
-export async function sendDeliveryConfirmation(to: string, params: DeliveryParams & { cooking_time: string; ready_time: string }, note?: string | null, weighedAt?: Date | string | null): Promise<SendResult> {
+export async function sendDeliveryConfirmation(to: string, params: DeliveryParams & { cooking_time: string; ready_time: string }, note?: string | null, weighedAt?: Date | string | null, takeaway = false): Promise<SendResult> {
   if (!deliveryWhatsappReady()) return { ok: false, error: 'WhatsApp API is not set up.' }
+  const words = orderWords({ takeaway, location: params.location })
   const extra = note ? `\n\nNote from Boat: ${note}` : ''
-  const text = `Dear ${params.customer_name},\n\nThank you for your patience. We are pleased to confirm your delivery order, and it is now being prepared with care in our kitchen.\n\nYour order: ${params.dishes}\nTotal: ${params.total}${weighedLine(weighedAt)}\nDelivery to: ${params.location}${extra}\n\nWe will be on our way to you as soon as it is ready. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
-  return textThenTemplate(to, text, deliveryTemplate('WATI_DELIVERY_CONFIRM_TEMPLATE'), params)
+  const text = `Dear ${params.customer_name},\n\nThank you for your patience. We are pleased to confirm your ${words.order}, and it is now being prepared with care in our kitchen.\n\nYour order: ${params.dishes}\nTotal: ${params.total}${weighedLine(weighedAt)}\n${words.where}${extra}\n\n${words.confirmed} If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
+  return textThenTemplate(to, text, takeaway ? '' : deliveryTemplate('WATI_DELIVERY_CONFIRM_TEMPLATE'), params)
 }

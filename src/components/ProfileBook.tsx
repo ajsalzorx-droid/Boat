@@ -46,7 +46,7 @@ export default function ProfileBook() {
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={cdn(`/images/profile/pages/p${String(i + 1).padStart(2, "0")}${p.layout ? "-bg" : ""}.webp`)}
+                src={p.image ?? cdn(`/images/profile/pages/p${String(i + 1).padStart(2, "0")}${p.layout ? "-bg" : ""}.webp`)}
                 alt={p.layout ? "" : p.alt}
                 loading={i < 4 ? "eager" : "lazy"}
                 draggable={false}

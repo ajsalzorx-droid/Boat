@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarDays, Check, MessageSquareText, ChefHat, ChevronDown, Clock, Fish, MapPin, Package, RefreshCw, Trash2, Truck, Users, UtensilsCrossed } from "lucide-react";
+import { Bell, CalendarDays, Check, MessageSquareText, ChefHat, ChevronDown, Clock, Fish, MapPin, Package, RefreshCw, ShoppingBag, Trash2, Truck, Users, UtensilsCrossed } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -29,13 +29,13 @@ const KITCHEN_TEXT: Record<KitchenStatus, string> = {
 };
 
 // One status line for a booking or delivery: confirmed by the restaurant, then the kitchen
-function statusOf(status: string, kitchen: KitchenStatus | null, kind: Tab) {
+function statusOf(status: string, kitchen: KitchenStatus | null, kind: Tab, takeaway = false) {
   if (status === "cancelled") return { text: "Cancelled", tone: "bg-gray-100 text-gray-600", icon: null };
   // The visit is over (the restaurant finished it): no longer "Confirmed"
   if (status === "completed") return { text: kind === "bookings" ? "Visit complete" : "Completed", tone: "bg-gray-100 text-gray-600", icon: Check };
   if (status === "new") return { text: kind === "bookings" ? "Waiting for confirmation" : "Received · waiting for confirmation", tone: "bg-amber-50 text-amber-800", icon: Clock };
   if (kitchen && kitchen !== "cancelled") {
-    if (kitchen === "done") return { text: kind === "deliveries" ? "Ready · on its way soon" : "Your food is ready", tone: "bg-green-50 text-green-800", icon: Check };
+    if (kitchen === "done") return { text: takeaway ? "Ready to collect" : kind === "deliveries" ? "Ready · on its way soon" : "Your food is ready", tone: "bg-green-50 text-green-800", icon: Check };
     return { text: `Confirmed · ${KITCHEN_TEXT[kitchen].toLowerCase()}`, tone: kitchen === "cooking" ? "bg-orange-50 text-orange-800" : "bg-green-50 text-green-800", icon: ChefHat };
   }
   return { text: "Confirmed", tone: "bg-green-50 text-green-800", icon: Check };
@@ -205,8 +205,8 @@ function UpdatedTag() {
   );
 }
 
-function StatusPill({ status, kitchen, kind }: { status: string; kitchen: KitchenStatus | null; kind: Tab }) {
-  const s = statusOf(status, kitchen, kind);
+function StatusPill({ status, kitchen, kind, takeaway }: { status: string; kitchen: KitchenStatus | null; kind: Tab; takeaway?: boolean }) {
+  const s = statusOf(status, kitchen, kind, takeaway);
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${s.tone}`}>
       {s.icon && <s.icon size={13} aria-hidden />} {s.text}
@@ -306,7 +306,7 @@ function DeliveryCard({ d, updated, onRemoved }: { d: MyDelivery; updated: boole
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[2px] text-ocean">
-            <Truck size={13} aria-hidden /> Delivery
+            {d.takeaway ? <ShoppingBag size={13} aria-hidden /> : <Truck size={13} aria-hidden />} {d.takeaway ? "Take Away" : "Delivery"}
           </p>
           <p className="font-playfair text-xl font-bold leading-tight">
             {d.items_total != null ? `AED ${formatPrice(d.items_total)}` : d.status === "cancelled" ? "Fresh catch" : "Price after weighing"}
@@ -314,7 +314,7 @@ function DeliveryCard({ d, updated, onRemoved }: { d: MyDelivery; updated: boole
         </div>
         <span className="flex flex-wrap items-center gap-2">
           {updated && <UpdatedTag />}
-          <StatusPill status={d.status} kitchen={d.kitchen} kind="deliveries" />
+          <StatusPill status={d.status} kitchen={d.kitchen} kind="deliveries" takeaway={d.takeaway} />
         </span>
       </div>
       <div className="flex flex-col gap-1 text-[14px] text-navy/70">

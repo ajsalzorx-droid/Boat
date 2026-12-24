@@ -109,7 +109,7 @@ export async function confirmWithCookingTime({
     (withTime ? `<label for="swal-cooking-time" style="${label}">${escapeHtml(timeLabel)}</label><select id="swal-cooking-time" style="${field}">${options}</select>` : "") +
     (withNote
       ? `<label for="swal-customer-note" style="${label}">Note to the customer <span style="opacity:.6">(optional, in their WhatsApp)</span></label>` +
-        `<textarea id="swal-customer-note" maxlength="${CUSTOMER_NOTE_MAX}" rows="2" placeholder="e.g. Our rider will call you on arrival" style="${field};resize:none"></textarea>`
+        `<textarea id="swal-customer-note" maxlength="${CUSTOMER_NOTE_MAX}" rows="2" placeholder="${route ? "e.g. Our rider will call you on arrival" : "e.g. Please ask for it at the front desk"}" style="${field};resize:none"></textarea>`
       : "");
   const result = await Swal.fire({
     title,

@@ -4,7 +4,7 @@ import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCa
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryInKitchen, notifyDeliveryOnTheWay, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
+import { deleteDelivery, deliveryToKitchen, notifyDeliveryComplete, notifyDeliveryCooking, notifyDeliveryInKitchen, notifyDeliveryOnTheWay, resendDeliveryConfirmation, setDeliveryStatus, type DeliveryRow, type DeliveryStatusFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import LocationMap, { pinOf } from "../LocationMap";
 import { RESTAURANT_PIN } from "@/lib/address-lookup";
@@ -13,10 +13,10 @@ import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
 import OpenConfirmedFromLink from "../OpenConfirmedFromLink";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { Check, ChefHat, ChevronDown, Clock, CookingPot, Flame, Heart, MapPin, MessageCircle, Phone, RefreshCw, Send, Trash2, Truck, Users, UtensilsCrossed, X } from "lucide-react";
+import { Check, ChefHat, ChevronDown, Clock, CookingPot, Flame, Heart, MapPin, MessageCircle, Phone, RefreshCw, Send, ShoppingBag, Trash2, Truck, Users, UtensilsCrossed, X } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
-import { cookingLabel, dubaiClock, dubaiDateTime, type DeliveryStatus } from "@/lib/deliveries";
+import { cookingLabel, dubaiClock, dubaiDateTime, isTakeaway, type DeliveryStatus } from "@/lib/deliveries";
 import { SkeletonCards } from "../Skeleton";
 import { useDeskArea } from "../desk-role";
 import { useBusy } from "../use-busy";
@@ -106,7 +106,7 @@ export default function AdminDeliveriesPage() {
   const confirm = async (d: DeliveryRow) => {
     // No cooking time here: the time goes with "Send: cooking started", once a chef has started
     const picked = await confirmWithCookingTime({
-      title: `Confirm ${d.name}'s delivery?`,
+      title: `Confirm ${d.name}'s ${isTakeaway(d) ? "take away" : "delivery"}?`,
       text: `It goes to the kitchen screen, and ${d.name} gets the confirmation on WhatsApp.`,
       confirmText: "Confirm order",
       withTime: false,
@@ -116,22 +116,32 @@ export default function AdminDeliveriesPage() {
     const res = await busy.run(`${d.id}:confirm`, () => setDeliveryStatus(d.id, "confirmed", undefined, picked.note));
     if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
-    toast(`Delivery for ${d.name} confirmed`);
+    toast(`${isTakeaway(d) ? "Take away" : "Delivery"} for ${d.name} confirmed`);
     if (wa?.whatsapp === "sent") setNotice(`Confirmed. WhatsApp message sent to ${d.name} (${d.phone}) from Boat's number.`);
-    if (wa?.whatsapp === "failed") toast(`Delivery confirmed, but the WhatsApp message was not sent: ${wa.error}`, "error");
+    if (wa?.whatsapp === "failed") toast(`${isTakeaway(d) ? "Take away" : "Delivery"} confirmed, but the WhatsApp message was not sent: ${wa.error}`, "error");
     load();
   };
 
   const cancel = async (d: DeliveryRow) => {
     // An optional reason: it goes in the cancellation message the customer gets on WhatsApp
-    const reason = await cancelWithReason({ title: "Cancel this delivery?", text: `The delivery for ${d.name} will be cancelled, and ${d.name} gets a WhatsApp message.` });
+    const reason = await cancelWithReason({ title: `Cancel this ${isTakeaway(d) ? "take away" : "delivery"}?`, text: `The ${isTakeaway(d) ? "take away" : "delivery"} for ${d.name} will be cancelled, and ${d.name} gets a WhatsApp message.` });
     if (reason === null) return;
     const res = await busy.run(`${d.id}:cancel`, () => setDeliveryStatus(d.id, "cancelled", undefined, reason));
     if (!res || actionFailed(res)) return;
     const wa = res.ok ? res.data : undefined;
-    toast(`Delivery for ${d.name} cancelled`);
+    toast(`${isTakeaway(d) ? "Take away" : "Delivery"} for ${d.name} cancelled`);
     if (wa?.whatsapp === "sent") toast(`${d.name} was told on WhatsApp`);
     else if (wa?.whatsapp === "failed") toast(`Cancelled, but the WhatsApp message was not sent: ${wa.error}`, "error");
+    load();
+  };
+
+  // "Send WhatsApp" on a confirmed order whose confirmation did not go: tries again from Boat's number
+  const resend = async (d: DeliveryRow) => {
+    const res = await busy.run(`${d.id}:resend`, () => resendDeliveryConfirmation(d.id));
+    if (!res || actionFailed(res)) return;
+    const wa = res.ok ? res.data : undefined;
+    if (wa?.whatsapp === "sent") setNotice(`WhatsApp message sent to ${d.name} (${d.phone}) from Boat's number.`);
+    else toast(`WhatsApp message not sent: ${wa?.error ?? "please try again"}`, "error");
     load();
   };
 
@@ -205,11 +215,31 @@ export default function AdminDeliveriesPage() {
     load();
   };
 
-  // The last step, once it has arrived: a thank-you with the Google review link and a short note
+  // "Send: ready to collect": the same step for a take away. The customer comes for it, so
+  // no route and no arrival time, only a short note
+  const tellReadyToCollect = async (d: DeliveryRow) => {
+    const picked = await confirmWithCookingTime({
+      title: `Tell ${d.name} it's ready to collect?`,
+      text: `${d.name} (${d.phone}) gets a WhatsApp message that the order is ready to collect at the restaurant.`,
+      confirmText: "Send WhatsApp",
+      withTime: false,
+      withNote: true,
+      confirmColor: "#25D366",
+    });
+    if (!picked) return;
+    setTelling(d.id);
+    const res = await notifyDeliveryOnTheWay(d.id, 0, picked.note);
+    setTelling(null);
+    if (actionFailed(res)) return;
+    toast(`WhatsApp sent to ${d.name}: ready to collect`);
+    load();
+  };
+
+  // The last step, once it has arrived (or was collected): a thank-you with the Google review link and a short note
   const tellDelivered = async (d: DeliveryRow) => {
     const picked = await confirmWithCookingTime({
       title: `Thank ${d.name} for their order?`,
-      text: `${d.name} (${d.phone}) gets a WhatsApp message that the order has been delivered, thanking them, with the link to leave a Google review.`,
+      text: `${d.name} (${d.phone}) gets a WhatsApp message ${isTakeaway(d) ? "thanking them for collecting the order" : "that the order has been delivered, thanking them"}, with the link to leave a Google review.`,
       confirmText: "Send WhatsApp",
       withTime: false,
       withNote: true,
@@ -220,7 +250,7 @@ export default function AdminDeliveriesPage() {
     const res = await notifyDeliveryComplete(d.id, picked.note);
     setTelling(null);
     if (actionFailed(res)) return;
-    toast(`WhatsApp sent to ${d.name}: delivered`);
+    toast(`WhatsApp sent to ${d.name}: ${isTakeaway(d) ? "collected" : "delivered"}`);
     load();
   };
 
@@ -337,7 +367,7 @@ export default function AdminDeliveriesPage() {
               <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider mb-1 text-emerald-700">
-                    <Truck size={13} /> {d.fresh_catch || d.takeaway ? "Take Away" : "Delivery"}
+                    <Truck size={13} /> {isTakeaway(d) ? "Take Away" : "Delivery"}
                   </span>
                   {d.fresh_catch && <span className="ml-2 align-top"><FreshCatchTag /></span>}
                   <p className="font-playfair text-xl font-bold text-navy leading-tight">AED {formatPrice(d.items_total)}</p>
@@ -467,6 +497,17 @@ export default function AdminDeliveriesPage() {
                     {busy.is(`${d.id}:confirm`) ? <><Spinner /> Confirming...</> : <><Check size={15} /> Confirm</>}
                   </button>
                 )}
+                {/* The confirmation did not go: try again */}
+                {d.status === "confirmed" && !d.whatsapp_sent_at && !d.complete_notified_at && (
+                  <button
+                    onClick={() => resend(d)}
+                    disabled={busy.anyFor(d.id)}
+                    title="Send the confirmation from Boat's WhatsApp number"
+                    className="w-full flex items-center justify-center gap-1.5 bg-[#25D366]/10 text-[#128C7E] hover:bg-[#25D366]/20 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait"
+                  >
+                    {busy.is(`${d.id}:resend`) ? <><Spinner /> Sending...</> : <><MessageCircle size={15} /> Send WhatsApp</>}
+                  </button>
+                )}
                 {/* In the kitchen, no chef has started yet: tell the customer it moved on */}
                 {d.status === "confirmed" && d.kitchen?.status === "waiting" && (
                   d.kitchen.in_kitchen_notified_at ? (
@@ -511,19 +552,19 @@ export default function AdminDeliveriesPage() {
                 {d.status === "confirmed" && d.kitchen?.status === "done" && (
                   d.kitchen.ready_notified_at ? (
                     <span className="w-full flex items-center justify-center gap-1.5 py-2 text-[11px] font-semibold text-[#128C7E]">
-                      <Truck size={14} /> On-its-way sent · {dubaiClock(d.kitchen.ready_notified_at)}
-                      <button type="button" onClick={() => tellOnTheWay(d)} disabled={telling === d.id} className="ml-1 underline hover:text-navy disabled:opacity-50">
+                      {isTakeaway(d) ? <ShoppingBag size={14} /> : <Truck size={14} />} {isTakeaway(d) ? "Ready-to-collect sent" : "On-its-way sent"} · {dubaiClock(d.kitchen.ready_notified_at)}
+                      <button type="button" onClick={() => (isTakeaway(d) ? tellReadyToCollect(d) : tellOnTheWay(d))} disabled={telling === d.id} className="ml-1 underline hover:text-navy disabled:opacity-50">
                         {telling === d.id ? "Sending..." : "Send again"}
                       </button>
                     </span>
                   ) : (
                     <button
-                      onClick={() => tellOnTheWay(d)}
+                      onClick={() => (isTakeaway(d) ? tellReadyToCollect(d) : tellOnTheWay(d))}
                       disabled={telling === d.id}
-                      title="Tell the customer the order is ready and on its way, with when it arrives"
+                      title={isTakeaway(d) ? "Tell the customer the order is ready to collect at the restaurant" : "Tell the customer the order is ready and on its way, with when it arrives"}
                       className="w-full flex items-center justify-center gap-1.5 bg-navy text-white hover:bg-ocean hover:text-navy py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60"
                     >
-                      {telling === d.id ? <><Spinner size={14} /> Sending...</> : <><Truck size={14} /> Send: on its way</>}
+                      {telling === d.id ? <><Spinner size={14} /> Sending...</> : isTakeaway(d) ? <><ShoppingBag size={14} /> Send: ready to collect</> : <><Truck size={14} /> Send: on its way</>}
                     </button>
                   )
                 )}
@@ -540,14 +581,14 @@ export default function AdminDeliveriesPage() {
                     <button
                       onClick={() => tellDelivered(d)}
                       disabled={telling === d.id}
-                      title="Tell the customer the order was delivered, and thank them"
+                      title={isTakeaway(d) ? "The customer has collected it: thank them" : "Tell the customer the order was delivered, and thank them"}
                       className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60"
                     >
-                      {telling === d.id ? <><Spinner size={14} /> Sending...</> : <><Heart size={14} /> Send: delivered</>}
+                      {telling === d.id ? <><Spinner size={14} /> Sending...</> : <><Heart size={14} /> {isTakeaway(d) ? "Send: collected" : "Send: delivered"}</>}
                     </button>
                   )
                 )}
-                {d.status !== "cancelled" && (
+                {d.status !== "cancelled" && !d.complete_notified_at && (
                   <button onClick={() => cancel(d)} disabled={busy.anyFor(d.id)} title="Cancel delivery" aria-label={`Cancel delivery for ${d.name}`} className="p-2.5 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-70 disabled:cursor-wait">
                     {busy.is(`${d.id}:cancel`) ? <Spinner size={16} /> : <X size={16} />}
                   </button>
