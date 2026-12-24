@@ -2689,7 +2689,7 @@ export async function saveStaffAccount(roleTyped: string, usernameTyped: string,
     const role = roleTyped as StaffRole
     if (!STAFF_ROLES.includes(role)) fail('Choose Kitchen, Reception or Weight Taker.')
     const email = String(usernameTyped ?? '').trim().toLowerCase()
-    const pass = String(password ?? '')
+    const pass = String(password ?? '').trim() // no spaces before or after it (sign-in ignores them too)
     if (email.length > 200 || !(STAFF_EMAIL_RE.test(email) || STAFF_USERNAME_RE.test(email)))
       fail('Enter a username (3 to 40 letters or numbers; . _ - allowed, no spaces) or an email.')
     if (pass.length < MIN_PASSWORD) fail(`The password needs at least ${MIN_PASSWORD} characters.`)
@@ -2715,7 +2715,7 @@ export async function editStaffAccount(currentTyped: string, usernameTyped: stri
   return withAdmin<StaffAccount>(async (db) => {
     const current = String(currentTyped ?? '').trim().toLowerCase()
     const email = String(usernameTyped ?? '').trim().toLowerCase()
-    const pass = String(password ?? '')
+    const pass = String(password ?? '').trim() // no spaces before or after it (sign-in ignores them too)
     if (email.length > 200 || !(STAFF_EMAIL_RE.test(email) || STAFF_USERNAME_RE.test(email)))
       fail('Enter a username (3 to 40 letters or numbers; . _ - allowed, no spaces) or an email.')
     if (pass && pass.length < MIN_PASSWORD) fail(`The password needs at least ${MIN_PASSWORD} characters.`)

@@ -163,7 +163,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   spellCheck={false}
                   maxLength={200}
                   value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  onChange={(e) => setForm({ ...form, email: e.target.value.replace(/\s/g, "") })} // a space (typed, or pasted with it) goes by itself
                   placeholder="Enter your username"
                   className={`${INPUT} mt-1`}
                 />
@@ -181,6 +181,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                     placeholder={form.existing ? "Leave empty to keep the current password" : "Enter your password"}
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    onBlur={() => setForm((f) => f && { ...f, password: f.password.trim() })} // spaces before and after go; the server does the same
                     className={`${INPUT} pr-10`}
                   />
                   <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600">

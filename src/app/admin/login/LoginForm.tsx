@@ -89,7 +89,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   data-lpignore={noFill ? "true" : undefined}
                   data-bwignore={noFill || undefined}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(e.target.value.replace(/\s/g, ""))} // a space (typed, or pasted with it) goes by itself
                   className="w-full min-w-0 bg-transparent py-3 text-white placeholder:text-white/35 focus:outline-none"
                   placeholder={who ? "Enter your username" : "Enter your email or username"}
                   required
