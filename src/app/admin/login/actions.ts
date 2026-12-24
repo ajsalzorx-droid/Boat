@@ -2,7 +2,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { cookies, headers } from 'next/headers'
-import { clientIp, hit, hits } from '@/lib/rate-limit'
+import { clientIp, giveBackHit, hit } from '@/lib/rate-limit'
 import { getDb } from '@/lib/mongodb'
 import {
   createSession,
@@ -22,9 +22,10 @@ export type LoginResult = { ok: true; role: Role; home: string } | { ok: false; 
 
 const WRONG = 'Wrong email or password.'
 
-// Limits, counted in the database so they hold on every server. Only a FAILED login counts: a
-// member of staff who signs in correctly never uses up the allowance, so a busy shift can not lock
-// the restaurant out of its own screens.
+// Limits, counted in the database so they hold on every server. Only a FAILED login counts in the end:
+// each try is counted BEFORE the password is checked (so many guesses sent at the same moment can't
+// all slip past the limit) and given back when the password was right. A member of staff who signs in
+// correctly never uses up the allowance, so a busy shift can not lock the restaurant out.
 //
 // The whole restaurant shares one internet connection, so reception, the kitchen, the weight taker
 // and the admin all come from a single IP: that limit has to hold a whole day's sign-ins, not one
@@ -58,26 +59,24 @@ export async function login(email: string, password: string, only?: Role): Promi
   const deviceToken = jar.get(KNOWN_DEVICE)?.value?.slice(0, 64)
   const deviceHash = deviceToken ? tokenHash(deviceToken) : null
 
+  if (!cleanEmail || !pass || pass.length > 200) return { ok: false, error: WRONG }
+
   try {
     const db = await getDb()
     // Together, not one after another: every database trip adds to the wait at login
-    const [ipFails, user] = await Promise.all([
-      hits(`login-ip:${ip}`, WINDOW_MS),
+    const ipKey = `login-ip:${ip}`
+    const [ipOver, user] = await Promise.all([
+      hit(ipKey, MAX_FAILS_PER_IP, WINDOW_MS),
       db.collection<AdminUser>('admin_users').findOne({ email: cleanEmail }),
     ])
     const known = !!deviceHash && !!user?.known_devices?.includes(deviceHash)
     const failKey = known ? `login-fail:${cleanEmail}:${deviceHash}` : `login-fail:${cleanEmail}`
-    const fails = await hits(failKey, WINDOW_MS)
-    if (ipFails >= MAX_FAILS_PER_IP || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
-    if (!cleanEmail || !pass || pass.length > 200) return { ok: false, error: WRONG }
+    // The network is over its limit: refused without counting against the account
+    if (ipOver || (await hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS))) return { ok: false, error: TOO_MANY }
 
     const valid = await verifyPassword(pass, user?.password_hash ?? (await (dummyHash ??= hashPassword('not-a-real-password'))))
-    if (!user || !valid) {
-      // Counted in the background, and only now that it is known to be wrong
-      void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS)
-      void hit(`login-ip:${ip}`, MAX_FAILS_PER_IP, WINDOW_MS)
-      return { ok: false, error: WRONG }
-    }
+    if (!user || !valid) return { ok: false, error: WRONG } // already counted above
+    await Promise.all([giveBackHit(failKey, WINDOW_MS), giveBackHit(ipKey, WINDOW_MS)])
     const role = user.role
     if (only && ONLY_LABEL[only] && role !== only)
       return { ok: false, error: `This is not a ${ONLY_LABEL[only]} login. Please use the ${ONLY_LABEL[only]} username and password.` }

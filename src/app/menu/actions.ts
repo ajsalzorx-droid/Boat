@@ -36,33 +36,38 @@ const GENERIC_ERROR = 'Could not send your order. Please try again or ask a wait
 
 // Limits, counted in the database so they hold on every server: per visitor, and for the whole
 // site (so a bot that fakes its IP still can't flood the kitchen screen)
-const MAX_ORDERS_PER_IP = 3 // per minute
+const MAX_ORDERS_PER_IP = 3 // delivery and take away, per minute
+// Every guest on the restaurant's Wi-Fi shares one IP, so table orders get a higher limit: several
+// tables can order in the same minute (each table and phone still has its own limit below)
+const MAX_TABLE_ORDERS_PER_IP = 20 // per minute
 const MAX_ORDERS_SITE = 120 // per 10 minutes, all visitors together
+const SITE_WINDOW_MS = 10 * 60_000
 // Table orders need no WhatsApp code (a guest at the table just orders). Past a few, per table or
-// per phone number typed, the WhatsApp code is asked for (as for delivery) instead: the real guest
+// per phone number typed, or when the whole site is flooded with unproved orders, the WhatsApp code is asked for (as for delivery) instead: the real guest
 // proves their number and goes on ordering; a prank sender, without that phone, can't
 const MAX_ORDERS_PER_TABLE = 5 // per 15 minutes
 const MAX_ORDERS_PER_PHONE = 5 // per 15 minutes
 const TOO_MANY = 'Too many orders. Please wait a minute and try again.'
 
-// Bots, then the per-visitor and whole-site limits; null = may go on
-async function orderRefused(guard?: FormGuard): Promise<string | null> {
+// Bots, then the per-visitor limit; null = may go on. The whole-site limits come later, where a bot
+// without a proved number can't use them up for everyone else
+async function orderRefused(guard: FormGuard | undefined, atTable: boolean): Promise<string | null> {
   // Bots: a hidden field was filled, or the order was sent instantly
   if (looksLikeBot(guard)) return GENERIC_ERROR
-  if (await hit(`order-ip:${await clientIp()}`, MAX_ORDERS_PER_IP, 60_000)) return TOO_MANY
-  if (await hit('order-site', MAX_ORDERS_SITE, 10 * 60_000)) return TOO_MANY
+  const ip = await clientIp()
+  if (atTable ? await hit(`order-table-ip:${ip}`, MAX_TABLE_ORDERS_PER_IP, 60_000) : await hit(`order-ip:${ip}`, MAX_ORDERS_PER_IP, 60_000)) return TOO_MANY
   return null
 }
 
 export async function placeOrder(table: string | null, lines: OrderLine[], guard?: FormGuard, customer?: OrderCustomer): Promise<PlaceOrderResult> {
-  const refused = await orderRefused(guard)
+  // Table comes from the QR code (?table=), or is typed in the order form; none = takeaway
+  const tableName = table?.trim() || 'Takeaway'
+  const refused = await orderRefused(guard, tableName !== 'Takeaway')
   if (refused) return { ok: false, error: refused }
 
   const problem = customerProblem(customer)
   if (problem) return { ok: false, error: problem }
 
-  // Table comes from the QR code (?table=), or is typed in the order form; none = takeaway
-  const tableName = table?.trim() || 'Takeaway'
   if (!/^[A-Za-z0-9 -]{1,10}$/.test(tableName)) {
     return { ok: false, error: 'Invalid table number.' }
   }
@@ -71,11 +76,12 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
   const proved = (await verifiedPhone().catch(() => null)) === phoneDigits // proved on this device
   if (!proved) {
     const span = 15 * 60_000
-    const [tableBusy, phoneBusy] = await Promise.all([
+    const [tableBusy, phoneBusy, siteBusy] = await Promise.all([
       tableName === 'Takeaway' ? false : hit(`order-table:${tableName.toLowerCase()}`, MAX_ORDERS_PER_TABLE, span),
       hit(`order-phone:${phoneDigits}`, MAX_ORDERS_PER_PHONE, span),
+      hit('order-site', MAX_ORDERS_SITE, SITE_WINDOW_MS),
     ])
-    if (tableBusy || phoneBusy) return { ok: false, error: VERIFY_FIRST, verify: true }
+    if (tableBusy || phoneBusy || siteBusy) return { ok: false, error: VERIFY_FIRST, verify: true }
   }
 
   return saveOrder(lines, { table: tableName, name: customer!.name.trim(), phone: customer!.phone.trim() })
@@ -92,7 +98,7 @@ const DELIVERY_LOCATION_MAX = 200 // the form's maxLength matches (DishDetail.ts
 // catchChoice: a fresh catch takeaway (/fresh-catch): the fish is the order (menu dishes may be
 // none), and it is tagged "Fresh Catch" in Admin -> Delivery (fresh_catch)
 export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | undefined, details: DeliveryDetails, catchChoice?: CatchChoice): Promise<PlaceOrderResult> {
-  const refused = await orderRefused(guard)
+  const refused = await orderRefused(guard, false)
   if (refused) return { ok: false, error: refused }
 
   const problem = customerProblem(details)
@@ -115,6 +121,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
   // our WhatsApp messages about the order can only ever reach the person who ordered
   const phoneDigits = whatsappDigits(phone)
   if (!(await hasFreshCode(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
+  if (await hit('delivery-site', MAX_ORDERS_SITE, SITE_WINDOW_MS)) return { ok: false, error: TOO_MANY }
   let codeUsed = false // the code was used up, but the order is not saved yet
   try {
     const db = await getDb()
@@ -177,7 +184,7 @@ async function saveOrder(lines: OrderLine[], fields: Record<string, unknown>): P
     // Ordered from a table a booking is sitting at: the order is filed under that booking too, so
     // the visit and what the guests spent belong together (the desk's own table order does the same)
     const tableNow = String(fields.table ?? '')
-    const booking = tableNow && tableNow !== 'Takeaway' ? await bookingAtTable(db, tableNow) : null
+    const booking = tableNow && tableNow !== 'Takeaway' ? await bookingAtTable(db, tableNow, whatsappDigits(String(fields.phone ?? ''))) : null
     await db.collection<IdDoc>('orders').insertOne({
       _id: newId(),
       ...fields,

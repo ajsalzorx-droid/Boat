@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -29,6 +29,7 @@ import {
   slotLabel,
   tableChoiceProblem,
   tableIds,
+  tablesOn,
   tableLabel,
   timeSlots,
   tooBigFor,
@@ -135,7 +136,9 @@ export default function FreshCatchForm({
   const [guests, setGuests] = useState(2);
   const [table, setTable] = useState("");
   const [items, setItems] = useState<BookingInput["items"]>([]);
-  const tables = useLiveTables(initialTables);
+  // Reserved and occupied count for today only (tablesOn)
+  const liveTables = useLiveTables(initialTables);
+  const tables = useMemo(() => tablesOn(liveTables, date), [liveTables, date]);
 
   // Take Away
   const [location, setLocation] = useState("");

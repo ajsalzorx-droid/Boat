@@ -13,6 +13,7 @@ import { DeskAreaContext, type DeskArea } from "../admin/desk-role";
 import DubaiNow from "@/components/DubaiNow";
 import LiveDot from "@/components/LiveDot";
 import { useLive } from "@/lib/use-live";
+import { deskHref } from "@/lib/desk-events";
 
 // The reception desk (/reception): what a reception login sees, and nothing else. It reuses the
 // admin's own pages (dashboard live feed, Table Booking, Delivery) with their WhatsApp message
@@ -30,16 +31,6 @@ const AREA: DeskArea = { role: "reception", base: "/reception" };
 
 const POLL_MS = 5_000;
 const POLL_LIVE_MS = 30_000; // with live updates on: only a fallback
-
-// The notifications link to admin pages: here they open the desk's own page instead
-const deskHref = (href: string) =>
-  href.startsWith("/admin/bookings")
-    ? "/reception/bookings"
-    : href.startsWith("/admin/deliveries")
-      ? "/reception/deliveries"
-      : href.startsWith("/admin/take-away")
-        ? "/reception/take-away"
-        : "/reception";
 
 // A short two-note chime with each new notice (browsers allow it only after a click on the page)
 function chime() {

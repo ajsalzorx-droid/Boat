@@ -3,16 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { Users } from "lucide-react";
-import { TABLE_AREAS, dubaiNow, formatTime, shownTableStatus, timeSlots, type ShownTableStatus, type Table } from "@/lib/bookings";
+import { TABLE_AREAS, dubaiNow, formatTime, shownTableStatus, tablesOn, timeSlots, type ShownTableStatus, type Table } from "@/lib/bookings";
 import { useLiveTables } from "@/lib/use-live-tables";
 import { takenTables } from "@/app/book/actions";
 import TablePicker, { dayLabel } from "./TablePicker";
+import { STATUS_STYLE } from "./table-status-style";
 
 // Our Tables, live: starts with the tables the page was built with, then checks every few seconds
 // (src/lib/use-live-tables.ts), so a status changed in Admin -> Tables shows here within seconds.
 //
 // A table is booked for a date and a TIME, never for a whole day: a booking at 4 PM holds its table
-// around 4 PM only (TABLE_HOLD_MIN), so the same table can be booked again at 5 PM. The page is
+// around 4 PM only (TABLE_HOLD_MIN), so the same table can be booked again at 5 PM (unless its guests are still there: holdsTableAt). The page is
 // therefore always read at one moment — the date and time at the top — and the tables booked then
 // come from the server (takenTables). Change the time and the same table may be free.
 
@@ -32,23 +33,18 @@ function OpeningOverlay() {
 // restaurant itself (a status set by hand in Admin -> Tables, which holds at every time)
 type Shown = ShownTableStatus;
 
-const STATUS_STYLE: Record<Shown, { card: string; dot: string; label: string }> = {
-  available: { card: "border-green-200 bg-white", dot: "bg-green-500", label: "Free" },
-  booked: { card: "border-amber-200 bg-amber-50/60", dot: "bg-amber-500", label: "Booked" },
-  reserved: { card: "border-amber-200 bg-amber-50/60", dot: "bg-amber-500", label: "Reserved" },
-  occupied: { card: "border-red-200 bg-red-50/60", dot: "bg-red-500", label: "Occupied" },
-  unavailable: { card: "border-gray-200 bg-gray-100/70", dot: "bg-gray-400", label: "Not available" },
-};
 // The three a visitor can meet at a chosen time, for the colour key
 const KEY: Shown[] = ["available", "booked", "unavailable"];
 
 export default function TablesLive({ initial, hours }: { initial: Table[]; hours: { opens: string; closes: string } }) {
-  const tables = useLiveTables(initial);
+  const liveTables = useLiveTables(initial);
   // Dubai's today depends on the visitor's clock: worked out after the page loads, so the server
   // and the browser never disagree on the first paint
   const [now, setNow] = useState<number | null>(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
+  // As they stand on the chosen date: reserved and occupied count for today only
+  const tables = useMemo(() => tablesOn(liveTables, date), [liveTables, date]);
   const [taken, setTaken] = useState<string[]>([]);
   // The date and time the tables in `taken` were read for: while it is behind the chosen one, the
   // page is still checking. Kept as one value so the two can never disagree.

@@ -11,6 +11,7 @@ import { RESTAURANT_PIN } from "@/lib/address-lookup";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
+import OpenConfirmedFromLink from "../OpenConfirmedFromLink";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
 import { Check, ChefHat, ChevronDown, Clock, CookingPot, Flame, Heart, MapPin, MessageCircle, Phone, RefreshCw, Send, Trash2, Truck, Users, UtensilsCrossed, X } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
@@ -34,9 +35,10 @@ const POLL_MS = 8_000; // the fallback when the live stream is not coming throug
 
 const STATUSES: { value: DeliveryStatusFilter; label: string }[] = [
   { value: "new", label: "New" },
-  { value: "confirmed", label: "Confirmed" },
-  { value: "cancelled", label: "Cancelled" },
   { value: "all", label: "All" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "completed", label: "Completed" }, // the "delivered" message was sent
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 const STATUS_STYLE: Record<DeliveryStatus, string> = {
@@ -50,6 +52,7 @@ type View = { status: DeliveryStatusFilter; page: number };
 // The badge on the card: new / cancelled, or once confirmed what the kitchen is doing
 function statusOf(d: DeliveryRow) {
   if (d.status !== "confirmed") return { label: d.status === "new" ? "New" : "Cancelled", style: STATUS_STYLE[d.status] };
+  if (d.complete_notified_at) return { label: "Completed", style: "bg-emerald-600 text-white" };
   const k = d.kitchen && d.kitchen.status !== "cancelled" ? d.kitchen.status : null;
   if (k === "waiting") return { label: "In kitchen", style: "bg-amber-100 text-amber-800" };
   if (k === "cooking") return { label: "Cooking", style: "bg-orange-100 text-orange-800" };
@@ -85,7 +88,7 @@ export default function AdminDeliveriesPage() {
   });
   const rows = f.data?.deliveries ?? [];
   const total = f.data?.total ?? 0;
-  const counts = f.data?.counts ?? { all: 0, new: 0, confirmed: 0, cancelled: 0 };
+  const counts = f.data?.counts ?? { all: 0, new: 0, confirmed: 0, completed: 0, cancelled: 0 };
   // true = the WhatsApp API is set up: Confirm sends the message from the restaurant's number
   const whatsappApi = f.data?.whatsappApi ?? false;
   const loaded = !f.loading;
@@ -93,6 +96,10 @@ export default function AdminDeliveriesPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const show = (next: View) => setView(next);
+  const openConfirmed = () => {
+    s.clearSearch();
+    show({ status: "confirmed", page: 0 });
+  };
   // Confirm, Cancel and Send to kitchen: a spinner on the button while the server works
   const busy = useBusy();
 
@@ -249,6 +256,7 @@ export default function AdminDeliveriesPage() {
 
   return (
     <div className="space-y-6">
+      <OpenConfirmedFromLink onOpen={openConfirmed} />
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">{takeaway ? "Take Away" : "Delivery"}</h1>

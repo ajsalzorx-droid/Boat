@@ -75,11 +75,10 @@ export async function verifyPhoneCode(phoneTyped: string, code: string): Promise
   const typed = String(code ?? '').replace(/\D/g, '')
   if (typed.length !== OTP_DIGITS) return { ok: false, error: `Please enter the ${OTP_DIGITS}-digit code.` }
   try {
-    const [overIp, overSite] = await Promise.all([
-      hit(`phone-verify-ip:${await clientIp()}`, VERIFY_PER_IP, WINDOW_MS),
-      hit('phone-verify-site', VERIFY_SITE, WINDOW_MS),
-    ])
-    if (overIp || overSite) return { ok: false, error: 'Too many tries right now. Please wait a few minutes.' }
+    const overIp = await hit(`phone-verify-ip:${await clientIp()}`, VERIFY_PER_IP, WINDOW_MS)
+    // The whole-site limit counts only numbers with a code waiting: a bot typing made-up numbers can't
+    // use it up for everyone else
+    if (overIp || ((await otpTimeLeft(phone))?.left && (await hit('phone-verify-site', VERIFY_SITE, WINDOW_MS)))) return { ok: false, error: 'Too many tries right now. Please wait a few minutes.' }
     const check = await checkOtp(phone, typed)
     if (!check.ok) return check
     await rememberPhone(phone)

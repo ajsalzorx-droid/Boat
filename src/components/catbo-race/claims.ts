@@ -5,7 +5,7 @@ import type { Collection } from 'mongodb'
 import { getDb, newId } from '@/lib/mongodb'
 import { clientIp, hit, hits, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { randomInt } from 'node:crypto'
-import { checkOtp, issueOtp, OTP_DIGITS } from '@/lib/game-otp'
+import { checkOtp, issueOtp, OTP_DIGITS, otpTimeLeft } from '@/lib/game-otp'
 import { isGameTablet } from '@/lib/game-tablet'
 import { dropIfNoDiscount, playedToday } from '@/lib/game-played'
 import { MIN_H, MIN_W, replayRace, STEP, type Input } from './sim'
@@ -246,11 +246,10 @@ export async function verifyClaimCode(input: ClaimPlayerInput, code: string, gua
   try {
     const ip = await clientIp()
     const tablet = await isGameTablet()
-    const [overIp, overSite] = await Promise.all([
-      tablet ? hit(`otp-verify-tablet:${await deviceId()}`, VERIFY_PER_TABLET, VERIFY_WINDOW_MS) : hit(`otp-verify-ip:${ip}`, VERIFY_PER_IP, VERIFY_WINDOW_MS),
-      hit('claim-site', MAX_REGISTER_SITE, WINDOW_MS),
-    ])
-    if (overIp || overSite) return { ok: false, error: 'Too many tries right now. Please wait a few minutes.' }
+    const overIp = await (tablet ? hit(`otp-verify-tablet:${await deviceId()}`, VERIFY_PER_TABLET, VERIFY_WINDOW_MS) : hit(`otp-verify-ip:${ip}`, VERIFY_PER_IP, VERIFY_WINDOW_MS))
+    // The whole-site limit counts only numbers with a code waiting: a bot typing made-up numbers can't
+    // use it up for everyone else
+    if (overIp || ((await otpTimeLeft(phone))?.left && (await hit('claim-site', MAX_REGISTER_SITE, WINDOW_MS)))) return { ok: false, error: 'Too many tries right now. Please wait a few minutes.' }
     const check = await checkOtp(phone, typed)
     if (!check.ok) return check
     return await claimFor(phone, { name: input.name.trim(), phone_typed: input.phone.trim(), offers: !!input.offers })

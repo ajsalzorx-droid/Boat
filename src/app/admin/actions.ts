@@ -20,7 +20,7 @@ import { FISH_TAG, MENU_TAG, STYLES_TAG, getActiveMenuItems, getLiveOffers, read
 import { dubaiDay, MAX_OFFER_PERCENT, unitPrice, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, dubaiNow, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
@@ -43,7 +43,10 @@ import {
   type StyleCharges,
 } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
-import { bookingAtTable, getTables, guestsAtTables, releaseTables, tablesCollection } from '@/lib/tables-data'
+import { bookingAtTable, getPublicTables, getTables, guestsAtTables, releaseTables, tableHolders, tablesCollection, tablesTaken } from '@/lib/tables-data'
+import { getBusinessInfo } from '@/lib/seo-data'
+import { withTablesLocked } from '@/lib/table-locks'
+import { SIGN_OFF } from '@/lib/message-sign-off'
 import { cookingLabel, DEFAULT_COOKING_MIN, deliveryMessageParams, dubaiClock, isCookingTime, type DeliveryItem, type DeliveryStatus } from '@/lib/deliveries'
 import { formatPercent, type ClaimStatus, type RaceScore } from '@/lib/game-claims'
 import { formatPrice } from '@/lib/offers'
@@ -51,6 +54,7 @@ import type { ClaimDoc } from '@/components/catbo-race/claims'
 import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
 import { priceLines, type OrderLine } from '@/lib/order-pricing'
 import { orderTotals } from '@/lib/revenue'
+import { weighedEvent, type WeighedDoc } from '@/lib/desk-events'
 import { claimRow, queryGameClaims, queryMenuItems, smartSearch } from '@/lib/admin-lists'
 import { cleanSearch, searchList } from '@/lib/search-match'
 
@@ -786,8 +790,8 @@ export async function notifyCookingStarted(id: string, minutes?: number, note?: 
     const visit = ticket.booking_date ? ` for your visit on ${ticket.booking_date}${ticket.booking_time ? ` at ${ticket.booking_time}` : ''}` : ' for your visit'
     const message =
       order?.source === 'booking'
-        ? `${hello}\n\nWe are pleased to let you know that our chef has started preparing your pre-ordered dishes (${dishes})${visit}.${ready ? `${ready}, so everything is fresh when you arrive.` : ' They will be fresh and ready when you arrive.'}${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
-        : `${hello}\n\nWe are pleased to let you know that our chef has started preparing your order (${dishes}).${soon}${noted}\n\nThank you for your patience. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+        ? `${hello}\n\nWe are pleased to let you know that our chef has started preparing your pre-ordered dishes (${dishes})${visit}.${ready ? `${ready}, so everything is fresh when you arrive.` : ' They will be fresh and ready when you arrive.'}${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
+        : `${hello}\n\nWe are pleased to let you know that our chef has started preparing your order (${dishes}).${soon}${noted}\n\nThank you for your patience. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await kitchenTickets(db).updateOne({ _id: String(id) }, { $set: { customer_notified_at: new Date() } })
@@ -821,7 +825,7 @@ export async function notifyBookingReady(bookingId: string, note?: string) {
     const when = `${formatDate(visitDate(String(b.date), String(b.time)))} at ${formatTime(String(b.time))}`
     const food = items.length ? ' and your pre-ordered dishes are freshly prepared' : ''
     const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
-    const message = `${hello}\n\nYour table${table} is ready${food}. We look forward to welcoming you on ${when}.${noted}\n\nShould you need any help, please call or WhatsApp us at +971 50 748 7220.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const message = `${hello}\n\nYour table${table} is ready${food}. We look forward to welcoming you on ${when}.${noted}\n\nShould you need any help, please contact us on the numbers below.\n\n${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await db.collection<IdDoc>('bookings').updateOne({ _id: b._id }, { $set: { ready_notified_at: new Date() } })
@@ -854,10 +858,9 @@ Note from Boat: ${extraNote}` : ''
 
 Thank you for dining with us at Boat Seafood Restaurant. It was a pleasure to welcome you, and we hope you enjoyed your meal and your time with us.${noted}${reviewLine}
 
-We look forward to seeing you again soon. Should you need anything, please call or WhatsApp us at +971 50 748 7220.
+We look forward to seeing you again soon. Should you need anything, please contact us on the numbers below.
 
-Warm regards,
-Team Boat Seafood Restaurant`
+${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     // The visit is over: the booking is completed and the tables it reserved are free again, so the
@@ -892,8 +895,8 @@ export async function notifySentToKitchen(id: string, note?: string) {
     const visit = ticket.booking_date ? ` for your visit on ${ticket.booking_date}${ticket.booking_time ? ` at ${ticket.booking_time}` : ''}` : ' for your visit'
     const message =
       order?.source === 'booking'
-        ? `${hello}\n\nYour order is confirmed, and your pre-ordered dishes (${dishes}) have gone to our kitchen${visit}. Our chefs will start preparing them shortly, and we will let you know as soon as the cooking begins.${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
-        : `${hello}\n\nYour order is confirmed and has gone to our kitchen (${dishes}). Our chefs will start preparing it shortly, and we will let you know as soon as the cooking begins.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+        ? `${hello}\n\nYour order is confirmed, and your pre-ordered dishes (${dishes}) have gone to our kitchen${visit}. Our chefs will start preparing them shortly, and we will let you know as soon as the cooking begins.${noted}\n\nWe look forward to welcoming you. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
+        : `${hello}\n\nYour order is confirmed and has gone to our kitchen (${dishes}). Our chefs will start preparing it shortly, and we will let you know as soon as the cooking begins.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await kitchenTickets(db).updateOne({ _id: String(id) }, { $set: { in_kitchen_notified_at: new Date() } })
@@ -927,7 +930,7 @@ export async function notifyDeliveryOnTheWay(deliveryId: string, minutes: number
     if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
     const hello = d.name ? `Dear ${d.name},` : 'Dear guest,'
     const noted = extraNote ? `\n\nNote from Boat: ${extraNote}` : ''
-    const message = `${hello}\n\nGood news: your order is ready and on its way to you. It should arrive in about ${cookingLabel(minutes)}, depending on the traffic.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    const message = `${hello}\n\nGood news: your order is ready and on its way to you. It should arrive in about ${cookingLabel(minutes)}, depending on the traffic.${noted}\n\nThank you for choosing Boat Seafood Restaurant. If you need anything, please feel free to reply to this message.\n\n${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await kitchenTickets(db).updateOne({ _id: id }, { $set: { ready_notified_at: new Date() } })
@@ -961,10 +964,9 @@ Note from Boat: ${extraNote}` : ''
 
 Your order has been delivered. Thank you for ordering from Boat Seafood Restaurant; we hope you enjoy every bite.${noted}${reviewLine}
 
-We look forward to serving you again soon. Should you need anything, please call or WhatsApp us at +971 50 748 7220.
+We look forward to serving you again soon. Should you need anything, please contact us on the numbers below.
 
-Warm regards,
-Team Boat Seafood Restaurant`
+${SIGN_OFF}`
     const sent = await sendText(phone, message)
     if (!sent.ok) fail(`WhatsApp message not sent: ${sent.error}`)
     await db.collection<IdDoc>('deliveries').updateOne({ _id: d._id }, { $set: { complete_notified_at: new Date() } })
@@ -1531,7 +1533,7 @@ async function sendCancellation(
   if (!whatsappChatReady()) return { whatsapp: 'failed', error: NOT_SET_UP }
   const hello = to.name ? `Dear ${String(to.name)},` : 'Dear guest,'
   const why = reason ? `\n\nReason: ${reason}` : ''
-  const message = `${hello}\n\nWe are sorry to let you know that ${what} has been cancelled.${why}\n\nWe would be glad to welcome you another time. Should you need any help, please call or WhatsApp us at +971 50 748 7220.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+  const message = `${hello}\n\nWe are sorry to let you know that ${what} has been cancelled.${why}\n\nWe would be glad to welcome you another time. Should you need any help, please contact us on the numbers below.\n\n${SIGN_OFF}`
   const sent = await sendText(phone, message)
   await db
     .collection<IdDoc>(collection)
@@ -1560,10 +1562,22 @@ export async function setBookingStatus(id: string, status: BookingStatus, cookin
     // Cancelling: customerNote is the reason (optional), told to the customer on WhatsApp
     const reason = status === 'cancelled' ? cancelReasonText(customerNote) : undefined
     if (status === 'confirmed') await refuseUnweighed(bookings, String(id))
-    const before = await bookings.findOneAndUpdate(
+    const save = () => bookings.findOneAndUpdate(
       { _id: String(id) },
       { $set: { status, updated_at: new Date(), ...(cooking && { cooking_minutes: cookingMinutes }), ...(note !== undefined && { customer_note: note }), ...(reason !== undefined && { cancel_reason: reason }) } }
     )
+    // A cancelled or completed booking taken up again needs its table back, and someone else may have
+    // booked it since: looked at and saved as one step (src/lib/table-locks.ts)
+    const now = TABLE_HOLDING_STATUSES.includes(status) ? await bookings.findOne({ _id: String(id) }, { projection: { type: 1, status: 1, table: 1, date: 1, time: 1 } }) : null
+    const again = now && now.type === 'table' && now.table && now.table !== ANY_TABLE && !TABLE_HOLDING_STATUSES.includes(now.status as BookingStatus)
+    const before = again
+      ? await withTablesLocked(db, String(now.date), tableIds(String(now.table)), async () => {
+          const taken = await tablesTaken(db, String(now.date), String(now.time), String(id))
+          const gone = tableIds(String(now.table)).filter((t) => taken.includes(t))
+          if (gone.length) fail(`${tableLabel(joinTables(gone))} ${gone.length > 1 ? 'are' : 'is'} booked by another guest around that time now.`)
+          return save()
+        })
+      : await save()
     if (!before) fail('This item no longer exists. Please refresh.')
     const row = { ...(toPlain(before) as unknown as BookingRow), ...(cooking && { cooking_minutes: cookingMinutes }), ...(note !== undefined && { customer_note: note }) }
 
@@ -1599,7 +1613,7 @@ export async function setBookingStatus(id: string, status: BookingStatus, cookin
 // (the visit is a Dubai date and time; a visit after midnight is on the next day, see visitDate)
 function preorderTiming(b: BookingRow) {
   if (!b.cooking_minutes) return { cooking_minutes: null, cook_at: null }
-  const visit = new Date(`${visitDate(b.date, b.time)}T${b.time}:00+04:00`)
+  const visit = visitAt(b.date, b.time)
   return { cooking_minutes: b.cooking_minutes, cook_at: new Date(visit.getTime() - b.cooking_minutes * 60_000) }
 }
 
@@ -1696,7 +1710,8 @@ export type DeliveryRow = Plain<{
   created_at: string
 }>
 
-export type DeliveryStatusFilter = 'all' | DeliveryStatus
+// completed: confirmed, and the customer was sent the "delivered" message (complete_notified_at)
+export type DeliveryStatusFilter = 'all' | 'completed' | DeliveryStatus
 // Admin -> Delivery lists the delivery orders; Admin -> Take Away the take aways: fresh catch take
 // aways (/fresh-catch -> Take Away, they carry fresh_catch) and the cart's (/cart -> Take Away,
 // takeaway: true). Both are saved with the deliveries.
@@ -1710,19 +1725,30 @@ const KIND_QUERY: Record<DeliveryKind, Filter<Document>> = {
 // search: name, phone, address, dish (the counts follow it)
 export async function listDeliveries(page: number, pageSize: number, status: DeliveryStatusFilter, search = '', kind: DeliveryKind = 'delivery') {
   return withDesk(async (db) => {
-    if (!['all', 'new', 'confirmed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
+    if (!['all', 'new', 'confirmed', 'completed', 'cancelled'].includes(status)) fail('Invalid delivery status.')
     if (!Object.hasOwn(KIND_QUERY, kind)) fail('Invalid order type.')
     const size = Math.min(Math.max(Math.floor(pageSize) || 9, 1), 100)
     const skip = Math.max(Math.floor(page) || 0, 0) * size
     const deliveries = db.collection('deliveries')
     const find = { $and: [await smartSearch(deliveries, search, ['name', 'phone', 'location', 'items.name']), KIND_QUERY[kind]] }
-    const query = status === 'all' ? find : { ...find, status }
+    // Delivered ones leave the Confirmed tab for Completed
+    const ofStatus: Filter<Document> =
+      status === 'all' ? {}
+      : status === 'completed' ? { status: 'confirmed', complete_notified_at: { $ne: null } }
+      : status === 'confirmed' ? { status, complete_notified_at: null }
+      : { status }
+    const query = { ...find, ...ofStatus }
     const [docs, total, byStatus] = await Promise.all([
       deliveries.find(query).sort({ created_at: -1, _id: 1 }).skip(skip).limit(size).toArray(),
       deliveries.countDocuments(query),
-      deliveries.aggregate<{ _id: DeliveryStatus; count: number }>([{ $match: find }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
+      deliveries
+        .aggregate<{ _id: DeliveryStatus | 'completed'; count: number }>([
+          { $match: find },
+          { $group: { _id: { $cond: [{ $and: [{ $eq: ['$status', 'confirmed'] }, { $gt: ['$complete_notified_at', null] }] }, 'completed', '$status'] }, count: { $sum: 1 } } },
+        ])
+        .toArray(),
     ])
-    const counts = { all: 0, new: 0, confirmed: 0, cancelled: 0 }
+    const counts = { all: 0, new: 0, confirmed: 0, completed: 0, cancelled: 0 }
     for (const s of byStatus) {
       if (s._id in counts) counts[s._id] = s.count
       counts.all += s.count
@@ -1953,7 +1979,7 @@ function weighRow(kind: WeighKind, doc: WithId<Document>): WeighOrder {
     guests: kind === 'booking' && typeof doc.guests === 'number' ? doc.guests : null,
     date: visit ? formatDate(visit) : null,
     time: isTable ? formatTime(time) : null,
-    due: visit ? new Date(`${visit}T${time}:00+04:00`).toISOString() : created,
+    due: isTable ? visitAt(date, time).toISOString() : created,
     created_at: created,
     cooking: fc.cooking ?? null,
     charge: fc.charge ?? null,
@@ -2356,7 +2382,7 @@ export async function applyGameClaim(id: string, billNo: string, billAmount: num
     // the discount is applied either way)
     const paid = Math.max(Math.round((amount - discount) * 100) / 100, 0)
     const sent = await sendGameClaimed(updated.phone, {
-      customer_name: updated.name.trim().split(/s+/)[0],
+      customer_name: updated.name.trim().split(/\s+/)[0],
       percent: formatPercent(updated.percent),
       bill_no: bill,
       bill: formatPrice(amount),
@@ -2407,6 +2433,34 @@ export async function searchTables(search = '') {
     const found = new Set(searchList(tables, q, (t) => [tableLabel(t.id), tableStatusLabel(t.status), TABLE_AREAS.find((a) => a.area === t.area)?.label]).items.map((t) => t.id))
     for (const t of tables) if (String(t.number) === q) found.add(t.id)
     return tables.filter((t) => found.has(t.id)).map((t) => t.id)
+  })
+}
+
+// Table Booking -> View tables (admin and reception): every table as it is at one date and time, with
+// who booked it. No (or a wrong) date or time: right now. The same rules as Our Tables on the website,
+// so staff and customers never see two different answers
+export async function tableView(date = '', time = '') {
+  return withDesk(async (db) => {
+    const { opens, closes } = await getBusinessInfo()
+    const now = currentSlot(opens, closes)
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : now.date
+    const slots = daySlots(opens, closes, day)
+    const at = slots.includes(time) ? time : now.time
+    const [tables, { byTable, noTable }] = await Promise.all([getPublicTables(db), tableHolders(db, day, at)])
+    const taken = Object.keys(byTable)
+    return {
+      date: day,
+      time: at,
+      now: Date.now(),
+      slots,
+      noTable,
+      tables: tablesOn(tables, day).map((t) => {
+        const bookings = byTable[t.id] ?? []
+        const shown = shownTableStatus(t.status, t.id, taken)
+        // Booked, and its guests are in: occupied until the desk clears it
+        return { id: t.id, area: t.area, number: t.number, seats: t.seats, shown: shown === 'booked' && bookings.some((b) => b.here) ? ('occupied' as const) : shown, bookings }
+      }),
+    }
   })
 }
 
@@ -2500,8 +2554,9 @@ export async function deleteTable(id: string) {
 
 // Everything new in the last day, newest first, for the admin's notifications (the bell in the
 // top bar, src/app/admin/NotificationBell.tsx, and a pop-up for each new one): a new table booking,
-// delivery or menu order (table / takeaway), and the kitchen's "Start processing" and "Complete".
-export type AdminEventKind = 'booking' | 'delivery' | 'takeaway' | 'order' | 'started' | 'done' | 'claim'
+// delivery or menu order (table / takeaway), the weight taker confirming a weighed fresh catch
+// (weighed), and the kitchen's "Start processing" and "Complete".
+export type AdminEventKind = 'booking' | 'delivery' | 'takeaway' | 'order' | 'weighed' | 'started' | 'done' | 'claim'
 export type AdminEvent = {
   key: string // the same event always has the same key (so it is never told twice)
   kind: AdminEventKind
@@ -2519,7 +2574,7 @@ const EVENTS_MAX = 40
 export async function newOrderCounts() {
   return withDesk(async (db) => {
     const since = new Date(Date.now() - EVENTS_HOURS * 3_600_000)
-    const [bookings, deliveries, takeaways, newBookings, newDeliveries, newOrders, tickets, claimsAsked] = await Promise.all([
+    const [bookings, deliveries, takeaways, newBookings, newDeliveries, newOrders, tickets, claimsAsked, weighedBookings, weighedDeliveries] = await Promise.all([
       db.collection('bookings').countDocuments({ status: 'new' }),
       db.collection('deliveries').countDocuments({ status: 'new', ...KIND_QUERY.delivery }),
       db.collection('deliveries').countDocuments({ status: 'new', ...KIND_QUERY.takeaway }),
@@ -2539,6 +2594,15 @@ export async function newOrderCounts() {
         .sort({ redeem_requested_at: -1 })
         .limit(EVENTS_MAX)
         .toArray(),
+      // Weighed and confirmed by the weight taker: by the time of weighing, as the order itself can be older
+      ...(['bookings', 'deliveries'] as const).map((c) =>
+        db
+          .collection(c)
+          .find({ 'fresh_catch.weighed_at': { $gte: since } }, { projection: { name: 1, status: 1, date: 1, time: 1, 'fresh_catch.weighed_at': 1 } })
+          .sort({ 'fresh_catch.weighed_at': -1 })
+          .limit(EVENTS_MAX)
+          .toArray(),
+      ),
     ])
     const iso = (d: unknown) => new Date(d as string).toISOString()
     const where = (source: unknown, table: unknown) =>
@@ -2576,6 +2640,8 @@ export async function newOrderCounts() {
         href: `/admin/game-claims?code=${c.code}`, // that customer's card, the bill number in it
       })),
       ...newOrders.map((o) => ({ key: `order:${o._id}`, kind: 'order' as const, at: iso(o.timestamp), name: String(o.name ?? ''), chef: '', detail: where(null, o.table), href: '/admin' })),
+      ...weighedBookings.flatMap((b) => weighedEvent(b as WeighedDoc, 'booking') ?? []),
+      ...weighedDeliveries.flatMap((d) => weighedEvent(d as WeighedDoc, 'delivery') ?? []),
       ...tickets.flatMap((t) => {
         const base = { name: t.name ?? '', chef: t.chef ?? '', detail: where(t.source, t.table), href: '/admin' }
         const out: AdminEvent[] = []
@@ -2604,7 +2670,7 @@ const STAFF_LABEL: Record<StaffRole, string> = { kitchen: 'kitchen', reception: 
 export type StaffAccount = { email: string; role: StaffRole; created_at: string | null; last_login_at: string | null }
 const STAFF_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/ // no spaces, one @, a dot in the domain
 const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/ // e.g. reception, kitchen.tablet
-const MIN_PASSWORD = 4 // staff logins (kitchen, reception): at least 4 characters
+const MIN_PASSWORD = 8 // staff logins (kitchen, reception): a new password needs this many characters; the ones already set keep working
 
 export async function listStaffAccounts() {
   return withAdmin<StaffAccount[]>(async (db) => {

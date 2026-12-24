@@ -175,7 +175,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                   <input
                     type={show ? "text" : "password"}
                     required={!form.existing}
-                    minLength={4}
+                    minLength={8}
                     maxLength={200}
                     autoComplete="new-password"
                     placeholder={form.existing ? "Leave empty to keep the current password" : "Enter your password"}
@@ -187,7 +187,7 @@ export default function StaffLogins({ only }: { only: StaffRole }) {
                     {show ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </span>
-                <span className="mt-1 block text-xs text-gray-400">{form.existing ? "Leave empty to keep it, or at least 4 characters. After a change, it is signed out and signs in again." : "At least 4 characters."}</span>
+                <span className="mt-1 block text-xs text-gray-400">{form.existing ? "Leave empty to keep it, or at least 8 characters. After a change, it is signed out and signs in again." : "At least 8 characters."}</span>
               </label>
             </div>
             <div className="flex justify-end gap-3 p-5 border-t border-gray-100">

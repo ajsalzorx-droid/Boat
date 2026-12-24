@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { choiceKey, savedChoices } from "@/lib/dish-options";
@@ -32,6 +32,7 @@ import {
   seatsOf,
   tableChoiceProblem,
   tableIds,
+  tablesOn,
   timeSlots,
   tooBigFor,
   type BookingInput,
@@ -114,7 +115,9 @@ export default function BookingForm({
   const { cart, clearCart } = useCart();
   // The tables, kept current while the form is open (a table the admin marks reserved or occupied
   // stops being choosable within seconds, and drops out of the choice if it was picked)
-  const tables = useLiveTables(initialTables);
+  // (reserved and occupied count for today only: tablesOn)
+  const liveTables = useLiveTables(initialTables);
+  const tables = useMemo(() => tablesOn(liveTables, form.date), [liveTables, form.date]);
   // Back: to the previous page, like the browser's back button; the homepage when there is
   // none (opened in a new tab, e.g. from a WhatsApp link)
   const router = useRouter();
