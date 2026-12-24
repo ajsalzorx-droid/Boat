@@ -21,7 +21,7 @@ const ROLES: { role: StaffRole; label: string; sees: string; home: string; icon:
   { role: "kitchen", label: "Kitchen", sees: "the kitchen screen only", home: "/kitchen", icon: ChefHat, tone: "bg-orange-100 text-orange-700" },
   { role: "reception", label: "Reception", sees: "table orders, table bookings and deliveries, and sends their WhatsApp messages", home: "/reception", icon: ConciergeBell, tone: "bg-sky-100 text-sky-700" },
   {
-    role: "weigher",
+    role: "weight_taker",
     label: "Weight Taker",
     sees: "only the fresh catch orders: weighs each fish, then confirms (the order goes to the kitchen and the customer gets a WhatsApp message)",
     home: "/weight-taker",

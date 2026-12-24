@@ -10,7 +10,7 @@ import type { Role } from "@/lib/session";
 // The staff sign-in form, on four pages: /admin/login (every account), /kitchen/login (kitchen
 // logins only), /reception/login (reception logins only) and /weight-taker/login (weight taker
 // logins only). only: the one role that page accepts.
-export default function LoginForm({ portal, only }: { portal: string; only?: "kitchen" | "reception" | "weigher" }) {
+export default function LoginForm({ portal, only }: { portal: string; only?: "kitchen" | "reception" | "weight_taker" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
         seo: /^\/seo(\/|$)/,
         kitchen: /^\/kitchen(\/|$)/,
         reception: /^\/reception(\/|$)/,
-        weigher: /^\/weight-taker(\/|$)/,
+        weight_taker: /^\/weight-taker(\/|$)/,
         admin: /^\/(admin|kitchen|reception|weight-taker)(\/|$)/,
       };
       const target = next && /^\/(?![/\\])/.test(next) && !/\/login(\/|$)/.test(next) && areas[res.role].test(next) ? next : res.home;
@@ -44,7 +44,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
     }
   };
 
-  const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : only === "weigher" ? "weight taker" : null;
+  const who = only === "kitchen" ? "kitchen" : only === "reception" ? "reception" : only === "weight_taker" ? "weight taker" : null;
   // The admin sign-in (/admin/login) is never filled in from the browser's saved usernames and
   // passwords, or by password manager extensions: the username and password are typed each time.
   // The kitchen, reception and weight taker pages keep the browser's fill-in.

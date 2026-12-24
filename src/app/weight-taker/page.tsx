@@ -183,7 +183,7 @@ export default function WeightTakerPage() {
   };
 
   const signOut = async () => {
-    await logout("weigher").catch((e) => console.error("Logout error:", e));
+    await logout("weight_taker").catch((e) => console.error("Logout error:", e));
     window.location.assign("/weight-taker/login");
   };
 
@@ -400,10 +400,15 @@ function WeighForm({
                 </span>
                 <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">{f.style} style</span>
                 {f.processing_per_kg ? (
-                  <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold">
-                    Processing {aed(f.processing_per_kg)} / kg{kg != null ? ` = ${aed(processingFor(f.processing_per_kg, kg))}` : ""}
+                  // The sum behind the price, so the weight taker can check it against the scale
+                  <span className="rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 font-semibold tabular-nums">
+                    {kg != null ? `${kgLabel(kg)} × ${aed(f.processing_per_kg)}/kg = ${aed(processingFor(f.processing_per_kg, kg))}` : `${aed(f.processing_per_kg)} / kg`}
                   </span>
-                ) : null}
+                ) : (
+                  // No rate set for this fish or its cooking style: every weight prices at AED 0, which
+                  // is easy to confirm without noticing. Say so here instead of showing a silent zero.
+                  <span className="rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 font-semibold">No price per kg set — this fish charges AED 0</span>
+                )}
                 <DishChoiceNote item={f} />
               </div>
               <div className="mt-2 flex flex-wrap items-end gap-3">

@@ -47,7 +47,7 @@ let dummyHash: Promise<string> | null = null
 // only: the kitchen, reception and weight taker login pages (/kitchen/login, /reception/login,
 // /weight-taker/login) accept only their own accounts; checked after the password, so it never
 // tells a stranger what an account is
-const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception', weigher: 'weight taker' }
+const ONLY_LABEL: Partial<Record<Role, string>> = { kitchen: 'kitchen', reception: 'reception', weight_taker: 'weight taker' }
 
 export async function login(email: string, password: string, only?: Role): Promise<LoginResult> {
   const h = await headers()
@@ -78,13 +78,14 @@ export async function login(email: string, password: string, only?: Role): Promi
       void hit(`login-ip:${ip}`, MAX_FAILS_PER_IP, WINDOW_MS)
       return { ok: false, error: WRONG }
     }
-    if (only && ONLY_LABEL[only] && user.role !== only)
+    const role = user.role
+    if (only && ONLY_LABEL[only] && role !== only)
       return { ok: false, error: `This is not a ${ONLY_LABEL[only]} login. Please use the ${ONLY_LABEL[only]} username and password.` }
 
     // Each role has its own cookie: logging in here leaves the other area's session alone
-    const cookieName = SESSION_COOKIES[user.role]
+    const cookieName = SESSION_COOKIES[role]
     const [sid] = await Promise.all([
-      createSession(user.email, user.role, ip, h.get('user-agent')),
+      createSession(user.email, role, ip, h.get('user-agent')),
       deleteSession(jar.get(cookieName)?.value), // a new session id on every login
     ])
     // This browser is now known to the account (see KNOWN_DEVICE)
@@ -113,7 +114,7 @@ export async function login(email: string, password: string, only?: Role): Promi
       path: '/',
       maxAge: SESSION_DAYS * 24 * 60 * 60,
     })
-    return { ok: true, role: user.role, home: ROLE_HOME[user.role] }
+    return { ok: true, role, home: ROLE_HOME[role] }
   } catch (e) {
     console.error('Login failed:', e)
     return { ok: false, error: 'Could not sign in right now. Please try again.' }

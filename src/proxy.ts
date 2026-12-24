@@ -12,7 +12,7 @@ function allowedRoles(pathname: string): Role[] | null {
   // The reception desk: reception logins (and admin, to look at it)
   if (pathname === '/reception' || pathname.startsWith('/reception/')) return ['reception', 'admin']
   // The weight taker screen: weight taker logins (and admin)
-  if (pathname === '/weight-taker' || pathname.startsWith('/weight-taker/')) return ['weigher', 'admin']
+  if (pathname === '/weight-taker' || pathname.startsWith('/weight-taker/')) return ['weight_taker', 'admin']
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return ['admin']
   return null
 }
