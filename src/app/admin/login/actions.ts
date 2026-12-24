@@ -22,12 +22,18 @@ export type LoginResult = { ok: true; role: Role; home: string } | { ok: false; 
 
 const WRONG = 'Wrong email or password.'
 
-// Limits, counted in the database so they hold on every server: attempts per IP, and wrong
-// passwords per account (this one can't be dodged by changing or faking the IP)
-const WINDOW_MS = 15 * 60_000
-const MAX_ATTEMPTS_PER_IP = 20
-const MAX_FAILS_PER_ACCOUNT = 8
-const TOO_MANY = 'Too many attempts. Please wait 15 minutes and try again.'
+// Limits, counted in the database so they hold on every server. Only a FAILED login counts: a
+// member of staff who signs in correctly never uses up the allowance, so a busy shift can not lock
+// the restaurant out of its own screens.
+//
+// The whole restaurant shares one internet connection, so reception, the kitchen, the weight taker
+// and the admin all come from a single IP: that limit has to hold a whole day's sign-ins, not one
+// person's. The limit that really stops someone guessing a password is the one per account below,
+// and it can not be dodged by changing or faking the IP.
+const WINDOW_MS = 5 * 60_000
+const MAX_FAILS_PER_IP = 60
+const MAX_FAILS_PER_ACCOUNT = 10
+const TOO_MANY = 'Too many attempts. Please wait 5 minutes and try again.'
 
 // A browser that signed in to an account before keeps its own count of wrong passwords, so a
 // stranger who types wrong passwords for an account (to lock it) does not lock out its owner
@@ -55,19 +61,21 @@ export async function login(email: string, password: string, only?: Role): Promi
   try {
     const db = await getDb()
     // Together, not one after another: every database trip adds to the wait at login
-    const [ipLimited, user] = await Promise.all([
-      hit(`login-ip:${ip}`, MAX_ATTEMPTS_PER_IP, WINDOW_MS),
+    const [ipFails, user] = await Promise.all([
+      hits(`login-ip:${ip}`, WINDOW_MS),
       db.collection<AdminUser>('admin_users').findOne({ email: cleanEmail }),
     ])
     const known = !!deviceHash && !!user?.known_devices?.includes(deviceHash)
     const failKey = known ? `login-fail:${cleanEmail}:${deviceHash}` : `login-fail:${cleanEmail}`
     const fails = await hits(failKey, WINDOW_MS)
-    if (ipLimited || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
+    if (ipFails >= MAX_FAILS_PER_IP || fails >= MAX_FAILS_PER_ACCOUNT) return { ok: false, error: TOO_MANY }
     if (!cleanEmail || !pass || pass.length > 200) return { ok: false, error: WRONG }
 
     const valid = await verifyPassword(pass, user?.password_hash ?? (await (dummyHash ??= hashPassword('not-a-real-password'))))
     if (!user || !valid) {
-      void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS) // counted in the background
+      // Counted in the background, and only now that it is known to be wrong
+      void hit(failKey, MAX_FAILS_PER_ACCOUNT, WINDOW_MS)
+      void hit(`login-ip:${ip}`, MAX_FAILS_PER_IP, WINDOW_MS)
       return { ok: false, error: WRONG }
     }
     if (only && ONLY_LABEL[only] && user.role !== only)

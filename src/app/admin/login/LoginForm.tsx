@@ -77,10 +77,8 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
               <label htmlFor="login-user" className="block text-[10px] tracking-[2px] uppercase text-white/60 mb-2">
                 {who ? "Username" : "Email or Username"}
               </label>
-              <div className="relative">
-                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40">
-                  <User size={18} />
-                </div>
+              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3.5 transition-all focus-within:border-ocean focus-within:ring-1 focus-within:ring-ocean">
+                <User size={18} className="shrink-0 text-white/40" aria-hidden />
                 <input
                   id="login-user"
                   type="text"
@@ -92,7 +90,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   data-bwignore={noFill || undefined}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
+                  className="w-full min-w-0 bg-transparent py-3 text-white placeholder:text-white/35 focus:outline-none"
                   placeholder={who ? "Enter your username" : "Enter your email or username"}
                   required
                 />
@@ -101,10 +99,8 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
 
             <div>
               <label htmlFor="login-pass" className="block text-[10px] tracking-[2px] uppercase text-white/60 mb-2">Password</label>
-              <div className="relative">
-                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40">
-                  <Lock size={18} />
-                </div>
+              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3.5 transition-all focus-within:border-ocean focus-within:ring-1 focus-within:ring-ocean">
+                <Lock size={18} className="shrink-0 text-white/40" aria-hidden />
                 <input
                   id="login-pass"
                   type="password"
@@ -115,7 +111,7 @@ export default function LoginForm({ portal, only }: { portal: string; only?: "ki
                   data-bwignore={noFill || undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-black/20 border border-white/10 rounded-lg py-3 pl-10 pr-4 text-white focus:outline-none focus:border-ocean focus:ring-1 focus:ring-ocean transition-all"
+                  className="w-full min-w-0 bg-transparent py-3 text-white placeholder:text-white/35 focus:outline-none"
                   placeholder="Enter your password"
                   required
                 />
