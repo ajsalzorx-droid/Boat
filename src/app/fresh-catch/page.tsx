@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getBusinessInfo } from "@/lib/seo-data";
 import { getActiveMenuItems, getCookingStyles, getFishList, getLiveOffers, withOffers } from "@/lib/menu-data";
 import { unitPrice } from "@/lib/offers";
-import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
+import { CONTACT_PHONE } from "@/lib/message-sign-off";
 import { getPublicTables } from "@/lib/tables-data";
 import FreshCatchForm from "./FreshCatchForm";
 import { chargeAmount, fishProcessing, isCatchStyle } from "@/lib/fresh-catch";
@@ -61,7 +61,7 @@ export default async function FreshCatchPage({ searchParams }: { searchParams: P
       initialStyle={initialStyle}
       tables={tables}
       hours={{ opens: business.opens, closes: business.closes }}
-      phone={WHATSAPP_DISPLAY}
+      phone={CONTACT_PHONE}
       dishes={dishes}
     />
   );

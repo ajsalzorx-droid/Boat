@@ -8,7 +8,7 @@ import type { Db } from "mongodb";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/mongodb", () => ({ getDb: async () => ({}) }));
-import { ANY_TABLE, currentSlot, daySlots, timeSlots, visitAt } from "./bookings";
+import { ANY_TABLE, clockOn, currentSlot, daySlots, timeSlots, visitAt } from "./bookings";
 import { tableHolders, tablesTaken } from "./tables-data";
 
 const DAY = "2026-12-25";
@@ -83,6 +83,29 @@ describe("View tables", () => {
     expect(slotAt(DAY, "24:40")).toEqual({ date: DAY, time: "24:30" }); // രാത്രി 12:40
     expect(slotAt(DAY, "25:30")).toEqual({ date: "2026-12-26", time: "11:00" }); // അടച്ചതിന് ശേഷം
     expect(currentSlot("11:00", "23:00", visitAt(DAY, "23:40").getTime())).toEqual({ date: DAY, time: "23:00" });
+  });
+
+  it("1 മണിക്ക് നോക്കുമ്പോൾ 2-നും 4-നും ഉള്ള booking 'later'-ൽ കാണാം; 1:01 മുതൽ 2 മണിയുടേത് Booked", async () => {
+    const rows = [
+      { _id: "a", name: "Four", guests: 2, table: "in-3", time: "16:00", status: "confirmed" },
+      { _id: "b", name: "Two", guests: 2, table: "in-3", time: "14:00", status: "confirmed" },
+      { _id: "c", name: "Any", guests: 2, table: ANY_TABLE, time: "20:00", status: "new" },
+      { _id: "d", name: "Gone", guests: 2, table: "in-4", time: "11:30", status: "new" },
+    ];
+    const see = async (time: string) => {
+      const r = await tableHolders(dbWith(rows), DAY, time, at(time));
+      return { held: (r.byTable["in-3"] ?? []).map((b) => b.name), later: (r.later["in-3"] ?? []).map((b) => b.name), count: r.laterCount, gone: r.later["in-4"] };
+    };
+    expect(await see("13:00")).toEqual({ held: [], later: ["Two", "Four"], count: 3, gone: undefined });
+    expect(await see("13:01")).toEqual({ held: ["Two"], later: ["Four"], count: 2, gone: undefined });
+  });
+
+  it("ഇപ്പോഴത്തെ കൃത്യമായ മിനിറ്റ്; അർദ്ധരാത്രി കഴിഞ്ഞും, തുറക്കുന്നതിന് മുമ്പും", () => {
+    const clock = (time: string) => {
+      const now = visitAt(DAY, time).getTime();
+      return clockOn(currentSlot("11:00", "01:00", now), now);
+    };
+    expect([clock("13:29"), clock("24:40"), clock("09:00")]).toEqual(["13:29", "24:40", "11:00"]);
   });
 
   it("കഴിഞ്ഞ സമയങ്ങളും നോക്കാം", () => {

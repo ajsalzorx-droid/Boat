@@ -89,7 +89,7 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
 
 // Delivery: where to bring the food. location = the address as typed; map = a pin from the
 // customer's phone ("Use my location"), optional
-// takeaway: the cart's Take Away (collected at the restaurant): no location; shown in Admin -> Take Away
+// takeaway: the cart's or fresh catch's Take Away (collected at the restaurant): no location; shown in Admin -> Take Away
 export type DeliveryDetails = OrderCustomer & { location: string; map?: { lat: number; lng: number } | null; takeaway?: boolean }
 // What a take away's location says (the admin's card and the "we have your order" WhatsApp)
 const TAKEAWAY_LOCATION = 'Take away: collect at Boat Seafood'
@@ -103,7 +103,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
 
   const problem = customerProblem(details)
   if (problem) return { ok: false, error: problem }
-  const takeaway = details?.takeaway === true && !catchChoice
+  const takeaway = details?.takeaway === true || !!catchChoice // a fresh catch order here is always collected
   const location = takeaway ? TAKEAWAY_LOCATION : String(details?.location ?? '').trim().replace(/\s+/g, ' ')
   if (location.length < 5) return { ok: false, error: 'Please enter the delivery location (area, building, flat).' }
   if (location.length > DELIVERY_LOCATION_MAX || /[<>]/.test(location)) return { ok: false, error: 'Please enter a shorter location.' }
@@ -158,7 +158,7 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
     // thank-you screen (a slow or failed send never holds up or fails the order)
     const params = deliveryMessageParams({ name, items: priced.items, items_total: priced.total, location, fresh_catch: fc?.ok ? fc.info : null })
     after(async () => {
-      const sent = await sendDeliveryReceived(whatsappDigits(phone), params)
+      const sent = await sendDeliveryReceived(whatsappDigits(phone), params, takeaway)
       if (!sent) return
       if (!sent.ok) console.error('Delivery received message not sent:', sent.error)
       await db

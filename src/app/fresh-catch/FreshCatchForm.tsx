@@ -4,11 +4,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Check, ChevronDown, Home, LocateFixed, Phone, Plus, Waves, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Home, Phone, Plus, Waves, X } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import PhoneVerify from "@/components/PhoneVerify";
 import SelectMenu from "@/components/SelectMenu";
-import MapPicker, { type PickedLocation } from "@/components/MapPicker";
 import Toaster, { toast } from "@/app/admin/Toaster";
 import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
 import { useLiveTables } from "@/lib/use-live-tables";
@@ -86,7 +85,7 @@ const LIST_HEIGHT = "max-h-32";
 const labelClass ="block text-[9px] sm:text-[10px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5";
 
 // The fresh catch order form (/fresh-catch): Table Booking (date, time, guests, tables, optional
-// pre-order: as /book) or Take Away (location, as the delivery form), then one or more fish, each
+// pre-order: as /book) or Take Away (collected at the restaurant), then one or more fish, each
 // with its weight, cleaned or unclean, and how it is cooked. Table Booking is saved in Admin -> Table Booking, Take Away in Admin -> Take Away, both
 // tagged "Fresh Catch" (src/lib/fresh-catch.ts).
 export default function FreshCatchForm({
@@ -139,12 +138,6 @@ export default function FreshCatchForm({
   // Reserved and occupied count for today only (tablesOn)
   const liveTables = useLiveTables(initialTables);
   const tables = useMemo(() => tablesOn(liveTables, date), [liveTables, date]);
-
-  // Take Away
-  const [location, setLocation] = useState("");
-  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
-  const [picking, setPicking] = useState(false);
-  const autoFilled = useRef(false);
 
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
@@ -211,15 +204,6 @@ export default function FreshCatchForm({
       return [...ls, { key: nextKey.current++, id: next?.id ?? "", kg: CATCH_DEFAULT_KG, kgText: String(CATCH_DEFAULT_KG), cleaning: "cleaned", style: ls[ls.length - 1]?.style ?? initialStyle, spice: "", without: [] }];
     });
 
-  const picked = ({ lat, lng, address }: PickedLocation) => {
-    setPicking(false);
-    setError(null);
-    setPin({ lat, lng });
-    if (!address) return;
-    setLocation((l) => (l.trim() && !autoFilled.current ? `${address}, ${l.trim()}` : address));
-    autoFilled.current = true;
-  };
-
   const choice: CatchChoice = { fish: lines.map(({ key: _key, kgText: _kgText, ...l }) => l), note, cooking: cookingStyle?.name ?? "" };
   const picks = lines.map((l) => ({ line: l, fish: fishOf(l.id) }));
   const anyFish = picks.some((p) => p.fish);
@@ -267,8 +251,6 @@ export default function FreshCatchForm({
       booking = { type: "table", name, phone: fullPhone, email: "", date, time, guests, table: chosenTable, fish_type: "", fish_weight: "", style: "", notes: "", items };
       const problem = checkBooking(booking, hours, tables);
       if (problem) return fail(problem);
-    } else if (location.trim().length < 5) {
-      return fail("Please enter the delivery location (area, building, flat).");
     }
 
     setError(null);
@@ -278,7 +260,7 @@ export default function FreshCatchForm({
     try {
       res = booking
         ? await createBooking(booking, guard, choice)
-        : await placeDeliveryOrder([], guard, { name, phone: fullPhone, location, map: pin }, choice);
+        : await placeDeliveryOrder([], guard, { name, phone: fullPhone, location: "", takeaway: true }, choice);
     } catch {
       res = { ok: false, error: "Could not send your order. Please try again or call us." };
     }
@@ -473,36 +455,7 @@ export default function FreshCatchForm({
                       </div>
                     </>
                   ) : (
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <label htmlFor="fc-location" className={`${labelClass} !mb-0`}>Delivery Location *</label>
-                        <button
-                          type="button"
-                          onClick={() => setPicking(true)}
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[1.5px] transition-colors ${
-                            pin ? "border-green-600/40 bg-green-50 text-green-700 hover:border-green-700" : "border-navy/20 text-navy/70 hover:border-navy hover:text-navy"
-                          }`}
-                        >
-                          {pin ? <Check size={12} aria-hidden /> : <LocateFixed size={12} aria-hidden />}
-                          {pin ? "Change on map" : "Use my location"}
-                        </button>
-                      </div>
-                      <textarea
-                        id="fc-location"
-                        rows={location.length > 45 ? 2 : 1}
-                        autoComplete="street-address"
-                        maxLength={200}
-                        value={location}
-                        onChange={(e) => {
-                          autoFilled.current = false;
-                          setLocation(e.target.value);
-                        }}
-                        placeholder="Area, building, flat number"
-                        className={`${inputClass} resize-none`}
-                      />
-                      {pin && <p className="mt-1 text-[11px] text-green-700">Location added. Please check the address and add your flat or villa number.</p>}
-                      {picking && <MapPicker start={pin} onPick={picked} onClose={() => setPicking(false)} />}
-                    </div>
+                    <p className="text-[13px] text-navy/60 leading-relaxed">You collect your order at Boat Seafood, Waterfront Market. We tell you on WhatsApp when it is ready.</p>
                   )}
 
                   {/* The fish: one card each (weight, cleaned or unclean, style, spice), "Add

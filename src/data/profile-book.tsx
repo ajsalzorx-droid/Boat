@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { whatsapp, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
+import { CONTACT_PHONE } from "@/lib/message-sign-off";
 
 // The pages of the company profile flipbook (src/components/ProfileBook.tsx): title, picture text,
 // the text set over a page and the links laid over it. Kept here, apart from the book, so the
@@ -14,7 +14,8 @@ const MENU_QR: Hotspot = { href: "/menu", label: "Open the BOAT menu", x: 96, y:
 // "BOAT SEAFOOD RESTAURANT" line; dense pages use a slightly smaller size to fit
 export type TextLayout = { top: number; brand?: boolean; dense?: boolean; centered?: boolean };
 
-export type BookPage = { title: string; alt: string; hard?: boolean; text?: ReactNode; layout?: TextLayout; links?: Hotspot[] };
+// image: a page picture kept with the site (public/) instead of the usual one on Cloudinary
+export type BookPage = { title: string; alt: string; image?: string; hard?: boolean; text?: ReactNode; layout?: TextLayout; links?: Hotspot[] };
 
 export const PROFILE_PAGES: BookPage[] = [
   {
@@ -298,17 +299,17 @@ export const PROFILE_PAGES: BookPage[] = [
   {
     title: "Contact us",
     alt: "Waterfront Market, Dubai, with BOAT's contact details",
+    image: "/images/profile/pages/p24-contact.webp", // without the chatbot's number, which is not for calls
     text: (
       <address>
-        boatseafood.com · Tel. 971 4 324 7998 · M/W. {WHATSAPP_DISPLAY} · 971 502 989 345 · boatdxb26@gmail.com
+        boatseafood.com · Tel. 971 4 324 7998 · M/W. {CONTACT_PHONE} · 971 502 989 345 · boatdxb26@gmail.com
       </address>
     ),
     links: [
       { href: "https://boatseafood.com", label: "boatseafood.com", x: 220, y: 628, w: 150, h: 20 },
       { href: "tel:+97143247998", label: "Call 971 4 324 7998", x: 220, y: 652, w: 140, h: 18 },
-      { href: whatsapp(), label: `WhatsApp ${WHATSAPP_DISPLAY}`, x: 220, y: 672, w: 156, h: 18 },
-      { href: "tel:+971502981902", label: "Call 971 50 298 1902", x: 220, y: 692, w: 118, h: 18 },
-      { href: "tel:+971502989345", label: "Call 971 502 989 345", x: 342, y: 692, w: 124, h: 18 },
+      { href: `tel:${CONTACT_PHONE.replace(/[^\d+]/g, "")}`, label: `Call ${CONTACT_PHONE}`, x: 220, y: 672, w: 156, h: 18 },
+      { href: "tel:+971502989345", label: "Call 971 502 989 345", x: 220, y: 692, w: 124, h: 18 },
       { href: "mailto:boatdxb26@gmail.com", label: "Email boatdxb26@gmail.com", x: 220, y: 711, w: 164, h: 18 },
       { href: "/menu", label: "Open the BOAT menu", x: 492, y: 637, w: 88, h: 88 },
     ],

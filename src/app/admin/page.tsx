@@ -202,7 +202,7 @@ export default function AdminDashboard() {
     // An optional reason: it goes in the WhatsApp message the customer gets (when they gave a number)
     const reason = await cancelWithReason({
       title: "Cancel this order?",
-      text: `${order.name ? `${order.name}'s order` : "This order"} (AED ${order.total}) will leave the kitchen screen and won't count in revenue.${order.phone ? " The customer gets a WhatsApp message." : ""}`,
+      text: `${order.name ? `${order.name}'s order` : "This order"} (AED ${order.total}) will leave the kitchen screen and won't count in revenue.${order.source === "delivery" ? " It is cancelled on the Delivery / Take Away page too." : order.source === "booking" ? " Their table booking is cancelled too, unless they have already ordered at the table." : ""}${order.phone ? " The customer gets a WhatsApp message." : ""}`,
       confirmText: "Yes, cancel order",
     });
     if (reason === null) return;

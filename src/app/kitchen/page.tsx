@@ -15,6 +15,8 @@ import Toaster, { toast } from "@/app/admin/Toaster";
 import type { Chef } from "@/lib/kitchen";
 import { kitchenCompleteOrder, kitchenDeleteDone, kitchenOrders, kitchenStartOrder, type KitchenOrder } from "./actions";
 import { useLive } from "@/lib/use-live";
+import { newOrders } from "@/lib/new-orders";
+import NewOrderAlert from "@/components/NewOrderAlert";
 import { SkeletonCards } from "@/app/admin/Skeleton";
 import Spinner from "@/components/Spinner";
 
@@ -38,6 +40,12 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 const minutesSince = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 
+// "Delivery · Sam · 3 dishes" in the new order notice
+const orderLine = (o: KitchenOrder) => {
+  const dishes = o.items.reduce((n, i) => n + (Number(i.quantity) || 1), 0);
+  return [o.source === "delivery" || o.table === "Delivery" ? "Delivery" : o.table === "Takeaway" ? "Take away" : tableLabel(o.table), o.name, `${dishes} ${dishes === 1 ? "dish" : "dishes"}`].filter(Boolean).join(" · ");
+};
+
 export default function KitchenPage() {
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [chefs, setChefs] = useState<Chef[]>([]);
@@ -48,8 +56,9 @@ export default function KitchenPage() {
   const [picking, setPicking] = useState<KitchenOrder | null>(null); // "Start processing": choosing the chef
   const [busy, setBusy] = useState<string | null>(null); // the order being started or completed
   const [now, setNow] = useState(() => Date.now());
-  // Waiting orders seen at the last check: more of them rings the bell
-  const lastWaiting = useRef(0);
+  // Orders this screen has already had: a new one rings the bell and shows the notice (news) until tapped
+  const seen = useRef<Set<string> | null>(null);
+  const [news, setNews] = useState<string[]>([]); // ids
   const [isRinging, setIsRinging] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -107,19 +116,23 @@ export default function KitchenPage() {
     setRole(res.data.role);
     setLoaded(true);
     setNow(Date.now());
-    const waiting = data.filter((o) => o.status === "waiting").length;
-    if (waiting > lastWaiting.current) ring();
-    lastWaiting.current = waiting;
+    const waiting = data.filter((o) => o.status === "waiting");
+    const opening = seen.current === null;
+    const check = newOrders(seen.current, waiting, (o) => o.id);
+    seen.current = check.seen;
+    if (check.fresh.length) setNews((ids) => [...ids, ...check.fresh.map((o) => o.id)]);
+    if (check.fresh.length || (opening && waiting.length)) ring(); // also for orders already waiting when it opens
   };
 
   // Live feed: a new or changed order is pushed at once (src/lib/use-live.ts); the timed check stays
   // as the fallback (every few seconds, slower while live is connected), and right away on wake-up
-  const live = useLive(["orders"], () => loadOrders());
+  // (also while another tab is in front: the alarm must ring)
+  const live = useLive(["orders"], () => loadOrders(), true, true);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first load of the live feed
     loadOrders();
     const timer = setInterval(() => {
-      if (!document.hidden) loadOrders();
+      loadOrders();
     }, live ? ORDER_POLL_LIVE_MS : ORDER_POLL_MS);
     const onVisible = () => {
       if (!document.hidden) loadOrders();
@@ -190,11 +203,20 @@ export default function KitchenPage() {
 
   const active = orders.filter((o) => o.status === "waiting" || o.status === "cooking");
   const counts = { all: active.length, waiting: orders.filter((o) => o.status === "waiting").length, cooking: orders.filter((o) => o.status === "cooking").length, done: orders.filter((o) => o.status === "done").length };
+  // The notice: only new orders still waiting (one a chef has taken meanwhile needs no notice)
+  const newWaiting = orders.filter((o) => o.status === "waiting" && news.includes(o.id));
+  const viewNew = () => {
+    stopRinging();
+    setNews([]);
+    setFilter("waiting");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const shown = filter === "all" ? active : orders.filter((o) => o.status === filter);
 
   return (
     <main className="bg-gray-50 min-h-screen text-navy p-4 sm:p-8">
       <Toaster />
+      <NewOrderAlert title="New kitchen order" lines={newWaiting.map(orderLine)} onView={viewNew} />
       {/* Header */}
       <header className="flex flex-wrap gap-4 justify-between items-center mb-8 border-b border-gray-200 pb-6">
         <div>
