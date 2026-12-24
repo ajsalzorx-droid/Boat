@@ -46,6 +46,15 @@ export async function hit(key: string, limit: number, windowMs: number) {
   }
 }
 
+// Takes one counted hit back (a login counted before the password was checked, and the password was right)
+export async function giveBackHit(key: string, windowMs: number) {
+  try {
+    await (await limits()).updateOne({ _id: windowId(key, windowMs).id, count: { $gt: 0 } }, { $inc: { count: -1 } })
+  } catch (e) {
+    console.error('Rate limit give-back failed:', e)
+  }
+}
+
 // How many hits this key has in the current window (without counting a new one)
 export async function hits(key: string, windowMs: number) {
   try {
@@ -61,16 +70,18 @@ export async function hits(key: string, windowMs: number) {
 // The visitor's IP, for the per-network limits. A visitor can send any of these headers
 // themselves; only the one your host or CDN sets (and overwrites) can be trusted. Set
 // TRUSTED_IP_HEADER in the environment to that one (e.g. "cf-connecting-ip" behind Cloudflare,
-// "x-real-ip" behind nginx): then only it is read, and a faked header can't dodge the limits.
-// Not set: the first of these that is present (as before).
+// "x-real-ip" behind nginx): then it is the one read, and a faked header can't dodge the limits.
+// Not set, or a name the host doesn't send (a request without it: otherwise every visitor would share
+// one "unknown" limit): the first of these that is present.
 let warnedIp = false // the warning below, once per server start
 export async function clientIp() {
   const h = await headers()
   const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase()
-  if (trusted) return (h.get(trusted)?.split(',')[0].trim() || 'unknown').slice(0, 64)
+  const fromHost = trusted ? h.get(trusted)?.split(',')[0].trim() : ''
+  if (fromHost) return fromHost.slice(0, 64)
   if (process.env.NODE_ENV === 'production' && !warnedIp) {
     warnedIp = true
-    console.warn('TRUSTED_IP_HEADER is not set: per-IP limits read headers a visitor can fake. Set it to the header your host sets (x-real-ip on Hostinger).')
+    console.warn(`TRUSTED_IP_HEADER is ${trusted ? `"${trusted}", but requests arrive without that header` : 'not set'}: per-IP limits read headers a visitor can fake. Set it to the header your host sets (x-real-ip on Hostinger).`)
   }
   return (
     h.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||

@@ -2,7 +2,7 @@ import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { getActiveMenuItems, getLiveOffers, withOffers } from "@/lib/menu-data";
 import { unitPrice } from "@/lib/offers";
 import { WHATSAPP_DISPLAY } from "@/lib/whatsapp";
-import { MAX_PREORDER_QTY } from "@/lib/bookings";
+import { MAX_PREORDER_QTY, tablesOn } from "@/lib/bookings";
 import BookingForm from "./BookingForm";
 import { getPublicTables } from "@/lib/tables-data";
 
@@ -35,7 +35,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
       fromCart={cart !== undefined}
       tables={tables}
       // ?table=in-3: a free table tapped on Our Tables (/tables) starts chosen
-      initialTable={typeof table === "string" && tables.some((t) => t.id === table && t.status === "available") ? table : ""}
+      initialTable={typeof table === "string" && tablesOn(tables, typeof date === "string" ? date : "").some((t) => t.id === table && t.status === "available") ? table : ""}
       // ?date=2026-12-03&time=16:00: the date and time the table was free at on Our Tables
       initialDate={typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""}
       initialTime={typeof time === "string" && /^\d{2}:\d{2}$/.test(time) ? time : ""}

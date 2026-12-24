@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, UtensilsCrossed, Users } from "lucide-react";
+import { Banknote, Check, UtensilsCrossed, Users } from "lucide-react";
 import { placeTableOrder, tableOrderSetup } from "../actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
 import { tableLabel, type Table, type PreorderLine } from "@/lib/bookings";
@@ -105,7 +105,10 @@ export default function TableOrderPage() {
         <span className="flex items-center gap-1.5 text-sm text-gray-500">
           <UtensilsCrossed size={16} aria-hidden /> {count} {count === 1 ? "dish" : "dishes"}
         </span>
-        <span className="ml-auto font-playfair text-xl font-bold text-navy">{formatPrice(total)}</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-gray-500">
+          <Banknote size={18} aria-hidden /> Total
+          <span className="font-playfair text-xl font-bold text-navy whitespace-nowrap">AED {formatPrice(total)}</span>
+        </span>
         <button
           onClick={send}
           disabled={busy.is("send") || !table || !count}

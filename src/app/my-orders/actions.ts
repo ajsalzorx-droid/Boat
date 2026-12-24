@@ -129,7 +129,8 @@ export async function removeMyOrder(kind: 'booking' | 'delivery', id: string): P
   const doc = await col.findOne({ _id: String(id) }, { projection: { phone: 1, status: 1 } })
   if (!doc || whatsappDigits(String(doc.phone ?? '')) !== phone) return { ok: false, error: 'This order was not found. Please refresh.' }
   const ticket = await kitchenTickets(db).findOne({ _id: `${kind}-${doc._id}` }, { projection: { status: 1 } })
-  if (doc.status !== 'cancelled' && ticket?.status !== 'done') return { ok: false, error: 'Only cancelled orders, or ones whose food is ready, can be removed.' }
+  // The same rule as the button (MyOrdersClient.tsx): cancelled, the visit is over, or the food is ready
+  if (doc.status !== 'cancelled' && doc.status !== 'completed' && ticket?.status !== 'done') return { ok: false, error: 'Only finished or cancelled orders can be removed.' }
   await col.updateOne({ _id: doc._id }, { $set: { hidden_by_customer_at: new Date() } })
   return { ok: true }
 }

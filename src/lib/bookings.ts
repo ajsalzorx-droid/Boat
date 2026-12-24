@@ -3,6 +3,7 @@
 // show right away) and createBooking on the server (the check that counts).
 
 import { countryNumberProblem } from '@/lib/phone-countries'
+import { SIGN_OFF } from '@/lib/message-sign-off'
 import { formatPrice } from '@/lib/offers'
 import { dishWithChoices, type DishChoices } from '@/lib/dish-options'
 import { weighedLine } from '@/lib/deliveries'
@@ -95,7 +96,8 @@ export const ANY_TABLE = 'any'
 export const TABLE_HOLDING_STATUSES: BookingStatus[] = ['new', 'confirmed']
 // A booked table is kept this long either side of the booking time: another booking can not take
 // the same table within this many minutes. One hour, so a table booked for 4 PM is free to book
-// again at 5 PM the same day, while 4:30 PM is still too close to it.
+// again at 5 PM the same day, while 4:30 PM is still too close to it. Guests who stay longer keep it:
+// see holdsTableAt.
 export const TABLE_HOLD_MIN = 60
 // A booking can take several tables: they are saved together, comma separated ("in-3,in-4")
 export const MAX_TABLES_PER_BOOKING = 6
@@ -151,6 +153,11 @@ export function tableChoiceProblem(chosen: Table[], guests: number): string | nu
 // Tables that can be booked for the group: available, big enough, and not taken at that time
 export const tablesFor = (tables: Table[], guests: number, taken: string[] = []) =>
   tables.filter((t) => t.status === 'available' && fitsGroup(t, guests) && !taken.includes(t.id))
+// The tables as they stand on a chosen date. Reserved and occupied, set by hand in Admin -> Tables, are
+// about today, so on a later date those tables can be booked; "Not available" takes a table out of use
+// on every date.
+export const tablesOn = (tables: Table[], date: string, now = Date.now()): Table[] =>
+  date > dubaiNow(now).date ? tables.map((t) => (t.status === 'reserved' || t.status === 'occupied' ? { ...t, status: 'available' as const } : t)) : tables
 // Two booking times on the same date too close for one table
 export const clashes = (a: string, b: string) => Math.abs(toMinutes(a) - toMinutes(b)) < TABLE_HOLD_MIN
 
@@ -196,6 +203,23 @@ export function timeSlots(opens: string, closes: string, date: string, now = Dat
   return slots
 }
 
+// Every booking time of a day, the ones already past too: staff look back as well as ahead
+export const daySlots = (opens: string, closes: string, date: string) => timeSlots(opens, closes, date, 0)
+
+// The booking date and time it is right now, for the staff's view of the tables: the half hour we are
+// in (4:40 PM -> "16:30"), or the first time of the day before opening. After midnight, while the
+// restaurant is still open, it is still last evening's date ("24:30"), as bookings are saved
+export function currentSlot(opens: string, closes: string, now = Date.now()) {
+  const { date, minutes } = dubaiNow(now)
+  const at = (day: string, m: number) => {
+    const slots = daySlots(opens, closes, day)
+    return { date: day, time: slots.filter((s) => toMinutes(s) <= m).at(-1) ?? slots[0] ?? '', last: toMinutes(slots.at(-1) ?? '00:00') }
+  }
+  const lastNight = at(addDays(date, -1), minutes + AFTER_MIDNIGHT)
+  const { date: day, time } = minutes + AFTER_MIDNIGHT <= lastNight.last ? lastNight : at(date, minutes)
+  return { date: day, time }
+}
+
 // "19:30" -> "7:30 PM", "24:30" -> "12:30 AM"
 export function formatTime(hhmm: string) {
   const m = toMinutes(hhmm)
@@ -209,6 +233,10 @@ export const slotLabel = (hhmm: string) =>
 
 // The calendar day of the visit: a time after midnight is the next day ("2026-11-21" + "24:30" -> 22 Nov)
 export const visitDate = (date: string, hhmm: string) => (isAfterMidnight(hhmm) ? addDays(date, 1) : date)
+
+// The exact moment of the visit. Counted from midnight in Dubai, so "24:30" is 12:30 AM the next day
+// (a time after midnight can't be put in a date text: "T24:30" is not a time)
+export const visitAt = (date: string, hhmm: string) => new Date(Date.parse(`${date}T00:00:00+04:00`) + toMinutes(hhmm) * 60_000)
 
 // "2026-11-01" -> "Sun, 1 Nov 2026"
 export function formatDate(date: string) {
@@ -267,8 +295,9 @@ export function checkBooking(b: BookingInput, hours: { opens: string; closes: st
     if (!ids.length) return 'Please choose a table.'
     if (ids.length > MAX_TABLES_PER_BOOKING) return `Please choose at most ${MAX_TABLES_PER_BOOKING} tables. For a bigger party please call us.`
     const chosen: Table[] = []
+    const onDate = tablesOn(tables, date, now)
     for (const id of ids) {
-      const t = tables.find((x) => x.id === id)
+      const t = onDate.find((x) => x.id === id)
       if (!t) return 'Please choose one of the tables shown.'
       if (t.status !== 'available') return `${tableLabel(t.id)} is ${tableStatusLabel(t.status).toLowerCase()} right now. Please choose another table.`
       chosen.push(t)
@@ -343,7 +372,6 @@ export function confirmationMessage(b: {
   const table =
     b.type === 'fish' ? `Fish preparation (${b.fish_type})` : b.table && b.table !== ANY_TABLE ? tableNo(b.table) : 'Any available table'
   const base = [b.name, table, String(b.guests), formatDate(visitDate(b.date, b.time)), formatTime(b.time)]
-  const contact = ' at +971 50 748 7220' // the number the WhatsApp templates give
   // The cooking time chosen when confirming (text only; the templates have their own variable)
   const cooking = cookingTime
     ? items.length
@@ -353,7 +381,7 @@ export function confirmationMessage(b: {
   // The admin's short note, typed when confirming (the text only: the templates have none)
   const noted = note ? `\n\nNote from Boat: ${note}` : ''
   const say = (extra = '') =>
-    `Dear ${base[0]},\n\nThank you for choosing Boat Seafood Restaurant. We are delighted to confirm your booking.\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}${weighed}${cooking}${noted}\n\nWe look forward to welcoming you. Should you need any help, please call or WhatsApp us${contact}.\n\nWarm regards,\nTeam Boat Seafood Restaurant`
+    `Dear ${base[0]},\n\nThank you for choosing Boat Seafood Restaurant. We are delighted to confirm your booking.\n\nTable: ${base[1]}\nGuests: ${base[2]}\nDate: ${base[3]}\nTime: ${base[4]}${extra}${weighed}${cooking}${noted}\n\nWe look forward to welcoming you. Should you need any help, please contact us on the numbers below.\n\n${SIGN_OFF}`
   if (!items.length) return { parts: base, preorderParts: null, text: say() }
 
   const lineTotal = (i: PreorderItem) => `AED ${formatPrice(Math.round(i.price * i.quantity * 100) / 100)}`
@@ -370,11 +398,45 @@ export function confirmationMessage(b: {
   }
 }
 
+// A visit is on from just under an hour before its time (guests come early) until this long after it,
+// or until the desk marks the booking completed, whichever is first
+export const AT_TABLE_MAX_MIN = 4 * 60
+const visitIsOn = (b: { date: string; time: string }, now: number) => {
+  const minutes = (now - visitAt(b.date, b.time).getTime()) / 60_000
+  return minutes > -TABLE_HOLD_MIN && minutes < AT_TABLE_MAX_MIN
+}
+
+// The guests are at their table: a confirmed booking whose time has come, until the desk clears it
+// (marks it completed). Forgotten, it clears itself after AT_TABLE_MAX_MIN
+export const guestsAreIn = (b: { date: string; time: string; status: string }, now = Date.now()) =>
+  b.status === 'confirmed' && visitIsOn(b, now) && visitAt(b.date, b.time).getTime() <= now
+
+// Does this booking (new or confirmed) keep its table from someone who wants it at this time, the same
+// date? Near its own time, always. And while its guests are still in, for the next TABLE_HOLD_MIN from
+// now too: a 4 PM table not cleared at 5:20 PM can't be booked for 5:30 or 6 PM, but can for 7 PM
+export function holdsTableAt(b: { date: string; time: string; status: string }, time: string, now = Date.now()) {
+  if (clashes(b.time, time)) return true
+  if (!guestsAreIn(b, now)) return false
+  const wanted = visitAt(b.date, time).getTime()
+  return wanted > visitAt(b.date, b.time).getTime() && wanted < now + TABLE_HOLD_MIN * 60_000
+}
+
+// Whose visit an order at this table belongs to, out of the confirmed table bookings given.
+// phone (international digits): the guest ordering; their own booking at the table comes first.
+// Otherwise the guests who came last (at 5:30, with bookings at 5 and 6: the 5 PM one); if none has
+// started yet, the next one due.
+export function bookingSeated<T extends { date: string; time: string; table: string | null; phone?: string | null }>(bookings: T[], table: string, now = Date.now(), phone?: string): T | null {
+  const at = (b: T) => visitAt(b.date, b.time).getTime()
+  const on = bookings.filter((b) => tableIds(b.table).includes(table) && visitIsOn(b, now)).sort((a, b) => at(a) - at(b))
+  const own = phone ? on.filter((b) => whatsappDigits(String(b.phone ?? '')) === phone) : []
+  const from = own.length ? own : on
+  return from.filter((b) => at(b) <= now).at(-1) ?? from[0] ?? null
+}
+
 // Can the guests at this booking order food themselves, from their own phone, against their table?
 // Yes while the visit is on: the booking is a confirmed table booking for a real table (not "any
-// table"), today, within the hold either side of its time — the same window in which an order placed
-// against that table is filed under this booking (bookingAtTable in src/lib/tables-data.ts). So the
-// button in My Orders is there exactly when the order would reach the right table and booking.
+// table") — the same window in which an order placed against that table is filed under this booking
+// (bookingSeated above, used by bookingAtTable in src/lib/tables-data.ts).
 export function canOrderAtTable(
   b: { type: string; status: string; table: string | null; date: string; time: string },
   now = Date.now(),
@@ -382,16 +444,13 @@ export function canOrderAtTable(
   if (b.type !== 'table' || b.status !== 'confirmed') return null
   const ids = tableIds(b.table)
   if (!ids.length || b.table === ANY_TABLE) return null
-  const { date, minutes } = dubaiNow(now)
-  if (date !== b.date) return null
-  const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-  if (!clashes(b.time, clock)) return null
+  if (!visitIsOn(b, now)) return null
   return ids[0] // one table to order against; a booking of several is ordered under its first
 }
 
 // What a table is at one chosen date and time, for Our Tables (/tables).
 // A status the restaurant set by hand in Admin -> Tables (reserved, occupied, not available) takes
-// the table out of use at EVERY time, so it wins. Otherwise the table is booked only if a booking
+// the table out of use at every time of the dates it counts for (tablesOn), so it wins. Otherwise the table is booked only if a booking
 // holds it at this moment (takenTables), and free at every other time that day.
 export type ShownTableStatus = TableStatus | 'booked'
 export const shownTableStatus = (status: TableStatus, id: string, takenNow: string[]): ShownTableStatus =>

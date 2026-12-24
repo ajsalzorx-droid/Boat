@@ -30,8 +30,8 @@ const ORDER_POLL_LIVE_MS = 30_000; // with live updates on: only a fallback
 // All = everything still to cook; Completed = the latest done orders (an admin can delete them here)
 type Filter = "all" | "waiting" | "cooking" | "done";
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "All" },
   { value: "waiting", label: "Waiting" },
+  { value: "all", label: "All" },
   { value: "cooking", label: "Cooking" },
   { value: "done", label: "Completed" },
 ];
@@ -144,6 +144,13 @@ export default function KitchenPage() {
 
   const complete = async (order: KitchenOrder) => {
     stopRinging();
+    const ok = await confirmDialog({
+      title: "Is this order ready?",
+      text: `${order.name ? `${order.name}'s order` : "This order"} moves to Completed and the admin is told it is ready. This can't be undone.`,
+      confirmText: "Yes, it's ready",
+      cancelText: "No, go back",
+    });
+    if (!ok) return;
     setBusy(order.id);
     const res = await kitchenCompleteOrder(order.id);
     setBusy(null);

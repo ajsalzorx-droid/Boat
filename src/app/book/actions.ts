@@ -6,12 +6,13 @@ import { sendBookingReceived } from '@/lib/whatsapp-api'
 import { giveBackFreshCode, hasFreshCode, spendFreshCode, VERIFY_FIRST } from '@/lib/phone-verify'
 import { bestOffer, offerStatus, unitPrice, type Offer } from '@/lib/offers'
 import { getBusinessInfo } from '@/lib/seo-data'
-import { getTables } from '@/lib/tables-data'
+import { getTables, tablesTaken } from '@/lib/tables-data'
+import { withTablesLocked } from '@/lib/table-locks'
 import { clientIp, hit, looksLikeBot, type FormGuard } from '@/lib/rate-limit'
 import { choiceKey, cleanChoices } from '@/lib/dish-options'
 import { freshCatchLines } from '@/lib/fresh-catch-data'
 import type { CatchChoice, FreshCatchInfo } from '@/lib/fresh-catch'
-import { ANY_TABLE, checkBooking, clashes, joinTables, tableIds, TABLE_HOLDING_STATUSES, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
+import { ANY_TABLE, checkBooking, joinTables, tableIds, MAX_PREORDER_QTY, receivedMessage, tableLabel, whatsappDigits, type BookingInput, type PreorderItem } from '@/lib/bookings'
 
 // verify: the number isn't proved on this device yet: the form asks for the WhatsApp code
 export type CreateBookingResult = { ok: true } | { ok: false; error: string; verify?: true }
@@ -19,27 +20,19 @@ export type CreateBookingResult = { ok: true } | { ok: false; error: string; ver
 const GENERIC_ERROR = 'Could not send your booking. Please try again or call us.'
 
 // Limits, counted in the database so they hold on every server: per visitor, and for the whole
-// site (so a bot that fakes its IP still can't flood Admin -> Bookings)
+// site (so a bot that fakes its IP still can't flood Admin -> Bookings). The whole-site one counts only
+// bookings with a proved WhatsApp number: a bot without one can't use it up for everyone else
 const WINDOW_MS = 10 * 60_000
 const MAX_BOOKINGS_PER_IP = 5
 const MAX_BOOKINGS_SITE = 40
+const TOO_MANY = 'Too many bookings right now. Please wait a few minutes or call us.'
 
-// Tables already booked near this time on this date (new or confirmed bookings, within
-// TABLE_HOLD_MIN): the form leaves them out, and createBooking refuses them
-async function tablesTaken(date: string, time: string) {
-  const db = await getDb()
-  const same = await db
-    .collection<{ _id: string; table?: string | null; time: string }>('bookings')
-    .find({ type: 'table', date, status: { $in: TABLE_HOLDING_STATUSES }, table: { $nin: [null, ANY_TABLE] } }, { projection: { table: 1, time: 1 } })
-    .toArray()
-  // A booking with several tables ("in-3,in-4") takes each of them
-  return [...new Set(same.filter((b) => b.table && clashes(b.time, time)).flatMap((b) => tableIds(b.table)))]
-}
-
+// The tables already booked near this time on this date (src/lib/tables-data.ts): the booking forms
+// leave them out, and createBooking refuses them
 export async function takenTables(date: string, time: string): Promise<string[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !/^\d{2}:\d{2}$/.test(String(time))) return []
   try {
-    return await tablesTaken(date, time)
+    return await tablesTaken(await getDb(), date, time)
   } catch (e) {
     console.error('takenTables failed:', e)
     return []
@@ -52,12 +45,7 @@ export async function takenTables(date: string, time: string): Promise<string[]>
 export async function createBooking(input: BookingInput, guard?: FormGuard, catchChoice?: CatchChoice): Promise<CreateBookingResult> {
   // Bots: a hidden field was filled, or the form was sent instantly
   if (looksLikeBot(guard)) return { ok: false, error: GENERIC_ERROR }
-  if (
-    (await hit(`booking-ip:${await clientIp()}`, MAX_BOOKINGS_PER_IP, WINDOW_MS)) ||
-    (await hit('booking-site', MAX_BOOKINGS_SITE, WINDOW_MS))
-  ) {
-    return { ok: false, error: 'Too many bookings right now. Please wait a few minutes or call us.' }
-  }
+  if (await hit(`booking-ip:${await clientIp()}`, MAX_BOOKINGS_PER_IP, WINDOW_MS)) return { ok: false, error: TOO_MANY }
 
   // Opening hours come from the SEO Studio (business info), the same ones the form shows
   // The tables (and their status) from Admin -> Tables
@@ -68,18 +56,23 @@ export async function createBooking(input: BookingInput, guard?: FormGuard, catc
   // the WhatsApp messages about the booking can only ever reach the person who booked
   const phoneDigits = whatsappDigits(input.phone.trim())
   if (!(await hasFreshCode(phoneDigits).catch(() => false))) return { ok: false, error: VERIFY_FIRST, verify: true }
+  if (await hit('booking-site', MAX_BOOKINGS_SITE, WINDOW_MS)) return { ok: false, error: TOO_MANY }
 
   const fish = input.type === 'fish'
   const table = fish ? null : joinTables(tableIds(input.table))
   let codeUsed = false // the code was used up, but the booking is not saved yet
   try {
     const db = await getDb()
-    if (table && table !== ANY_TABLE) {
-      const taken = await tablesTaken(input.date, input.time)
-      const gone = tableIds(table).filter((id) => taken.includes(id))
-      if (gone.length)
-        return { ok: false, error: `${tableLabel(joinTables(gone))} ${gone.length > 1 ? 'have' : 'has'} just been booked for that time. Please choose another table.` }
+    const wanted = table && table !== ANY_TABLE ? tableIds(table) : []
+    // A message when a chosen table is already booked near this time, or null
+    const tableGone = async () => {
+      if (!wanted.length) return null
+      const taken = await tablesTaken(db, input.date, input.time)
+      const gone = wanted.filter((id) => taken.includes(id))
+      return gone.length ? `${tableLabel(joinTables(gone))} ${gone.length > 1 ? 'have' : 'has'} just been booked for that time. Please choose another table.` : null
     }
+    const goneNow = await tableGone()
+    if (goneNow) return { ok: false, error: goneNow }
 
     // Pre-ordered dishes: names and prices come from the database (offers running now applied),
     // never from the browser. Same line merged; dishes no longer on the menu are refused.
@@ -130,31 +123,40 @@ export async function createBooking(input: BookingInput, guard?: FormGuard, catc
     }
     const itemsTotal = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100
 
-    // Every check passed: the code is used up now, so a failed check above doesn't cost a new one
-    if (!(await spendFreshCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
-    codeUsed = true
     const id = newId()
-    await db.collection<IdDoc>('bookings').insertOne({
-      _id: id,
-      type: input.type,
-      name: input.name.trim(),
-      phone: input.phone.trim(),
-      email: input.email.trim() || null,
-      date: input.date,
-      time: input.time,
-      guests: Number(input.guests),
-      table,
-      fish_type: fish ? input.fish_type.trim() : null,
-      fish_weight: fish && input.fish_weight.trim() ? Number(input.fish_weight) : null,
-      style: fish ? input.style.trim() : null,
-      notes: input.notes.trim() || null,
-      items: items.length ? items : null,
-      items_total: items.length ? itemsTotal : null,
-      ...(freshCatch && { fresh_catch: freshCatch }),
-      status: 'new',
-      created_at: new Date(),
+    // One booking at a time for these tables on this date (src/lib/table-locks.ts): looked at once
+    // more now, so two people booking the same table at the same moment can't both get it
+    const refused = await withTablesLocked(db, input.date, wanted, async (): Promise<CreateBookingResult | null> => {
+      const goneSince = await tableGone()
+      if (goneSince) return { ok: false, error: goneSince }
+
+      // Every check passed: the code is used up now, so a failed check above doesn't cost a new one
+      if (!(await spendFreshCode(phoneDigits))) return { ok: false, error: VERIFY_FIRST, verify: true }
+      codeUsed = true
+      await db.collection<IdDoc>('bookings').insertOne({
+        _id: id,
+        type: input.type,
+        name: input.name.trim(),
+        phone: input.phone.trim(),
+        email: input.email.trim() || null,
+        date: input.date,
+        time: input.time,
+        guests: Number(input.guests),
+        table,
+        fish_type: fish ? input.fish_type.trim() : null,
+        fish_weight: fish && input.fish_weight.trim() ? Number(input.fish_weight) : null,
+        style: fish ? input.style.trim() : null,
+        notes: input.notes.trim() || null,
+        items: items.length ? items : null,
+        items_total: items.length ? itemsTotal : null,
+        ...(freshCatch && { fresh_catch: freshCatch }),
+        status: 'new',
+        created_at: new Date(),
+      })
+      codeUsed = false
+      return null
     })
-    codeUsed = false
+    if (refused) return refused
     // The booking holds its tables for its own date and time only: nothing lasting is written on
     // the table itself, so the same table is free to book at another time that day (tablesTaken).
     // Only a status the restaurant sets by hand in Admin -> Tables takes a table out of use.

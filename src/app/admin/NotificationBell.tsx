@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarDays, ChefHat, CheckCircle2, Gift, ShoppingBag, Truck, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, ChefHat, CheckCircle2, Gift, Scale, ShoppingBag, Truck, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import type { AdminEvent, AdminEventKind } from "./actions";
 import { dubaiClock } from "@/lib/deliveries";
 
 // The admin's notifications: everything new in the last day (a table booking, a delivery, a menu
-// order, a chef starting or completing an order), newest first, from the regular check in
+// order, a fresh catch weighed, a chef starting or completing an order), newest first, from the regular check in
 // layout.tsx. The red count is what came in since the bell was last opened (kept on this device);
 // opening it marks them read. A click on one goes to where it is handled.
 
@@ -26,6 +26,7 @@ const LOOK: Record<AdminEventKind, { icon: LucideIcon; tone: string }> = {
   delivery: { icon: Truck, tone: "bg-emerald-100 text-emerald-700" },
   takeaway: { icon: ShoppingBag, tone: "bg-sky-100 text-sky-700" },
   order: { icon: UtensilsCrossed, tone: "bg-ocean/20 text-navy" },
+  weighed: { icon: Scale, tone: "bg-violet-100 text-violet-700" },
   started: { icon: ChefHat, tone: "bg-orange-100 text-orange-700" },
   done: { icon: CheckCircle2, tone: "bg-green-100 text-green-700" },
   claim: { icon: Gift, tone: "bg-[#C49A3C]/20 text-[#8a6a22]" },
@@ -45,6 +46,8 @@ export function eventText(e: AdminEvent) {
       return `🛍️ New ${e.detail === "Take away" ? "take away order" : "Fresh Catch take away"}${from}`;
     case "order":
       return `🍽️ New order${from} (${e.detail})`;
+    case "weighed":
+      return `⚖️ ${whose(e.name).replace(/^./, (c) => c.toUpperCase())} is weighed and in the kitchen. Open Confirmed to message the customer.`;
     case "started":
       return `👨‍🍳 ${e.chef || "A chef"} started cooking ${whose(e.name)}`;
     case "done":

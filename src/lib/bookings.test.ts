@@ -8,7 +8,7 @@
 // എങ്ങനെ run ചെയ്യാം: npm test
 
 import { describe, expect, it } from "vitest";
-import { ANY_TABLE, canOrderAtTable, clashes, shownTableStatus, SLOT_MINUTES, TABLE_HOLD_MIN, MAX_TABLES_PER_BOOKING, TABLE_HOLDING_STATUSES, extraTable, joinTables, minGuests, seatsOf, tableChoiceProblem, tableIds, tableLabel, tablesFor, tooBigFor, type Table } from "./bookings";
+import { ANY_TABLE, bookingSeated, canOrderAtTable, checkBooking, tablesOn, timeSlots, visitAt, clashes, shownTableStatus, SLOT_MINUTES, TABLE_HOLD_MIN, MAX_TABLES_PER_BOOKING, TABLE_HOLDING_STATUSES, extraTable, joinTables, minGuests, seatsOf, tableChoiceProblem, tableIds, tableLabel, tablesFor, tooBigFor, type Table } from "./bookings";
 
 // Test-നുള്ള ഒരു table ഉണ്ടാക്കുന്ന helper (default: available, 4 seats)
 const table = (id: string, extra: Partial<Table> = {}): Table => ({
@@ -305,5 +305,81 @@ describe("shownTableStatus", () => {
     expect(shownTableStatus("occupied", "in-3", [])).toBe("occupied");
     // booking ഉണ്ടെങ്കിലും admin-ന്റെ status ആണ് കാണിക്കുക
     expect(shownTableStatus("unavailable", "in-3", ["in-3"])).toBe("unavailable");
+  });
+});
+
+// രാത്രി 12 കഴിഞ്ഞുള്ള booking വൈകുന്നേരത്തെ date-ൽ "24:30", "25:00" എന്നാണ് save ചെയ്യുന്നത്.
+// പണ്ട് ഇത് "Invalid time value" error ഉണ്ടാക്കി weight taker-ന്റെ list മുഴുവൻ നിർത്തുമായിരുന്നു.
+describe("visitAt (അർദ്ധരാത്രി കഴിഞ്ഞുള്ള സമയവും)", () => {
+  it("സാധാരണ സമയം: 6 PM Dubai = 14:00 UTC", () => {
+    expect(visitAt("2026-12-23", "18:00").toISOString()).toBe("2026-12-23T14:00:00.000Z");
+  });
+
+  it("24:00, 24:30, 25:00 = അടുത്ത ദിവസം 12:00, 12:30, 1:00 AM Dubai", () => {
+    expect(visitAt("2026-12-23", "24:00").toISOString()).toBe("2026-12-23T20:00:00.000Z");
+    expect(visitAt("2026-12-23", "24:30").toISOString()).toBe("2026-12-23T20:30:00.000Z");
+    expect(visitAt("2026-12-23", "25:00").toISOString()).toBe("2026-12-23T21:00:00.000Z");
+  });
+
+  it("Form-ൽ കാണിക്കുന്ന എല്ലാ സമയത്തിനും error ഇല്ലാതെ കിട്ടുന്നു", () => {
+    for (const t of timeSlots("11:00", "01:00", "2099-01-01")) expect(() => visitAt("2099-01-01", t).toISOString()).not.toThrow();
+  });
+});
+
+// Table-ൽ ഇരിക്കുന്ന guest-ന്റെ order ഏത് booking-ന്റെ കീഴിൽ പോകണം എന്ന് bookingSeated തീരുമാനിക്കുന്നു.
+describe("canOrderAtTable, bookingSeated (visit നീണ്ടാലും)", () => {
+  const dubai = (date: string, hhmm: string) => visitAt(date, hhmm).getTime();
+  const D = "2026-12-23";
+  const b = (time: string, phone = "") => ({ type: "table", status: "confirmed", table: "in-3", date: D, time, phone });
+
+  it("5 PM booking: 6:05-നും 8:30-നും order ചെയ്യാം, 9 PM മുതൽ പറ്റില്ല", () => {
+    expect(canOrderAtTable(b("17:00"), dubai(D, "18:05"))).toBe("in-3");
+    expect(canOrderAtTable(b("17:00"), dubai(D, "20:30"))).toBe("in-3");
+    expect(canOrderAtTable(b("17:00"), dubai(D, "21:00"))).toBeNull();
+  });
+
+  it("അർദ്ധരാത്രി കഴിഞ്ഞാലും order ചെയ്യാം", () => {
+    expect(canOrderAtTable(b("23:30"), dubai(D, "24:05"))).toBe("in-3");
+    expect(canOrderAtTable(b("24:30"), dubai(D, "24:35"))).toBe("in-3");
+  });
+
+  it("5-നും 6-നും booking ഉണ്ടെങ്കിൽ 5:30-ന്റെ order 5 മണിക്കാരന്, 6:10-ന്റേത് 6 മണിക്കാരന്", () => {
+    const five = b("17:00", "0501111111"), six = b("18:00", "0502222222");
+    expect(bookingSeated([six, five], "in-3", dubai(D, "17:30"))).toBe(five);
+    expect(bookingSeated([five, six], "in-3", dubai(D, "18:10"))).toBe(six);
+  });
+
+  it("Guest-ന്റെ phone അറിയാമെങ്കിൽ order സ്വന്തം booking-ലേക്ക് തന്നെ", () => {
+    const five = b("17:00", "0501111111"), six = b("18:00", "0502222222");
+    expect(bookingSeated([five, six], "in-3", dubai(D, "18:10"), "971501111111")).toBe(five);
+    expect(bookingSeated([five, six], "in-3", dubai(D, "17:30"), "971502222222")).toBe(six);
+  });
+
+  it("വേറെ table-നോ ഒരു booking-ഉം ഇല്ലാത്ത സമയത്തോ ഒന്നും തരുന്നില്ല", () => {
+    expect(bookingSeated([b("17:00")], "in-4", dubai(D, "17:30"))).toBeNull();
+    expect(bookingSeated([b("17:00")], "in-3", dubai(D, "12:00"))).toBeNull();
+  });
+});
+
+// Admin കൈകൊണ്ട് Reserved / Occupied ആക്കിയാൽ അത് ഇന്നത്തേക്ക് മാത്രം. "Not available" എല്ലാ ദിവസത്തേക്കും.
+describe("tablesOn", () => {
+  const now = visitAt("2026-12-23", "12:00").getTime();
+  const list = (["reserved", "occupied", "unavailable", "available"] as const).map((status, i) => ({ id: `in-${i + 1}`, area: "inside" as const, number: i + 1, status }));
+  const statuses = (date: string) => tablesOn(list, date, now).map((t) => t.status);
+
+  it("ഇന്ന്: വെച്ചത് അതേപടി", () => {
+    expect(statuses("2026-12-23")).toEqual(["reserved", "occupied", "unavailable", "available"]);
+  });
+
+  it("നാളെ: reserved, occupied free ആകുന്നു; unavailable അടഞ്ഞുതന്നെ", () => {
+    expect(statuses("2026-12-24")).toEqual(["available", "available", "unavailable", "available"]);
+  });
+
+  it("Booking check-ഉം ഇതേ നിയമം ഉപയോഗിക്കുന്നു", () => {
+    const booking = (date: string, table: string) => ({ type: "table" as const, name: "Sam", phone: "+971501234567", email: "", date, time: "19:00", guests: 2, table, fish_type: "", fish_weight: "", style: "", notes: "", items: [] });
+    const hours = { opens: "11:00", closes: "01:00" };
+    expect(checkBooking(booking("2026-12-23", "in-2"), hours, list, now)).toMatch(/occupied/);
+    expect(checkBooking(booking("2026-12-24", "in-2"), hours, list, now)).toBeNull();
+    expect(checkBooking(booking("2026-12-24", "in-3"), hours, list, now)).toMatch(/not available/);
   });
 });

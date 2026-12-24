@@ -1,6 +1,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { weighedLine } from '@/lib/deliveries'
+import { SIGN_OFF } from '@/lib/message-sign-off'
 
 // Sends WhatsApp messages from the restaurant's own number through Wati (no tap needed):
 // booking confirmations (templates) and the assistant's replies (sendText, src/lib/chatbot.ts).
@@ -103,9 +104,6 @@ async function sendTemplate(to: string, template: string, params: Record<string,
 
 // A plain reply inside the 24 hours after the customer's last message (no template needed).
 // target = international digits, or a Wati conversation id. Accepted is not yet delivered.
-// The close of every message the restaurant sends
-export const SIGN_OFF = 'Warm regards,\nTeam Boat Seafood Restaurant'
-
 export async function sendText(target: string, text: string): Promise<SendResult> {
   if (!whatsappChatReady()) return { ok: false, error: 'WhatsApp API is not set up.' }
   const host = process.env.WATI_API_HOST!.replace(/\/+$/, '')

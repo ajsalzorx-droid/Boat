@@ -3,16 +3,18 @@
 import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCatchTag";
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
+import Link from "next/link";
 import { notifyBookingComplete, notifyBookingCooking, notifyBookingInKitchen, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
 import SearchBox from "../SearchBox";
+import OpenConfirmedFromLink from "../OpenConfirmedFromLink";
 import { useAbortableFetch, useDebouncedSearch } from "../use-admin-list";
-import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, CookingPot, Send, Heart } from "lucide-react";
+import { CalendarDays, Fish, Users, Phone, Mail, MessageCircle, Check, X, Trash2, RefreshCw, Clock, StickyNote, UtensilsCrossed, ChefHat, CookingPot, Send, Heart, Armchair } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import { formatPrice } from "@/lib/offers";
-import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitDate, type BookingStatus } from "@/lib/bookings";
+import { formatDate, FISH_PREP_ENABLED, formatTime, tableLabel, visitAt, visitDate, type BookingStatus } from "@/lib/bookings";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { SkeletonCards } from "../Skeleton";
 import { useDeskArea } from "../desk-role";
@@ -32,10 +34,10 @@ const TYPES: { value: BookingTypeFilter; label: string }[] = [
 
 const STATUSES: { value: BookingStatusFilter; label: string }[] = [
   { value: "new", label: "New" },
+  { value: "all", label: "All" },
   { value: "confirmed", label: "Confirmed" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
-  { value: "all", label: "All" },
 ];
 
 const STATUS_STYLE: Record<BookingStatus, string> = {
@@ -63,7 +65,8 @@ type Data = { bookings: BookingRow[]; total: number; counts: Record<BookingStatu
 
 export default function AdminBookingsPage() {
   // The reception desk (/reception/bookings) uses this page too, without Delete
-  const isAdmin = useDeskArea().role === "admin";
+  const { role, base } = useDeskArea();
+  const isAdmin = role === "admin";
   const [view, setView] = useState<View>({ type: "all", status: "new", page: 0 });
   // Search on the server (name, phone, email, table, fish, notes, dish): debounced, and an older
   // request is aborted when a newer one starts (src/app/admin/use-admin-list.ts). A new search starts on page 1.
@@ -90,6 +93,10 @@ export default function AdminBookingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const show = (next: View) => setView(next);
+  const openConfirmed = () => {
+    s.clearSearch();
+    show({ type: "all", status: "confirmed", page: 0 });
+  };
 
   // The booking's messages, step by step like a delivery's: "cooking started" (once a chef started
   // the pre-order: when it is ready and a short note) and "table ready" (a short note)
@@ -171,12 +178,22 @@ export default function AdminBookingsPage() {
   };
 
   // Finish the visit without sending anything: the table has to free up even when WhatsApp can not
-  // reach the guest (a message we start only goes within 24 hours of their last one)
+  // reach the guest (a message we start only goes within 24 hours of their last one).
+  // It can't be undone here, so the popup says whose visit it is and warns when it looks like a slip:
+  // before the booking's time, or with the pre-order still in the kitchen
   const markCompleted = async (b: BookingRow) => {
+    const early = visitAt(b.date, b.time).getTime() > Date.now();
+    const cooking = !!b.items?.length && b.kitchen?.status !== "done";
     const ok = await confirmDialog({
-      title: `Mark this visit complete?`,
-      text: `No message is sent. The booking for ${b.name} moves to Completed, and ${tableLabel(b.table)} is free for the next booking.`,
-      confirmText: "Mark completed",
+      title: early ? "This visit has not started yet. Complete it?" : "Have the guests left?",
+      text: [
+        `${b.name} · ${tableLabel(b.table)} · ${formatDate(visitDate(b.date, b.time))}, ${formatTime(b.time)}`,
+        ...(cooking ? ["The kitchen has not finished their pre-order yet."] : []),
+        "The booking moves to Completed and the table is free for the next guest. This can't be undone. No message is sent.",
+      ].join("\n\n"),
+      confirmText: "Yes, complete",
+      cancelText: "No, go back",
+      danger: early || cooking,
     });
     if (!ok) return;
     const res = await busy.run(`${b.id}:completed`, () => setBookingStatus(b.id, "completed"));
@@ -246,6 +263,7 @@ export default function AdminBookingsPage() {
 
   return (
     <div className="space-y-6">
+      <OpenConfirmedFromLink onOpen={openConfirmed} />
       <div className="flex flex-col items-start md:flex-row md:justify-between md:items-center gap-3">
         <div className="min-w-0 w-full md:w-auto">
           <h1 className="text-2xl md:text-3xl font-playfair font-bold text-navy mb-1 md:mb-2 leading-tight md:leading-normal">Table Booking</h1>
@@ -301,6 +319,10 @@ export default function AdminBookingsPage() {
               <span className={`min-w-5 px-1.5 rounded-full text-[10px] ${view.status === s.value ? "bg-white/20" : "bg-gray-100"}`}>{counts[s.value]}</span>
             </button>
           ))}
+          {/* Which tables are free and which are booked, at any date and time */}
+          <Link href={`${base}/table-view`} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider border border-ocean bg-ocean/10 text-navy hover:bg-ocean/25 transition-all">
+            <Armchair size={14} aria-hidden /> View tables
+          </Link>
         </div>
       </div>
 
@@ -504,8 +526,9 @@ export default function AdminBookingsPage() {
                     </button>
                   )
                 )}
-                {/* The visit is over but WhatsApp can not reach them: finish it anyway, so the table frees */}
-                {b.status === "confirmed" && b.ready_notified_at && (
+                {/* The visit is over: finish it without a message, whether or not the table-ready message
+                    went (WhatsApp may have refused it), so the table frees. Asks first */}
+                {b.status === "confirmed" && (
                   <button
                     type="button"
                     onClick={() => markCompleted(b)}

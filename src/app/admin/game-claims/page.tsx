@@ -22,8 +22,8 @@ const POLL_MS = 30_000;
 
 const FILTERS: { value: GameClaimFilter; label: string }[] = [
   { value: "ready", label: "Ready to use" },
-  { value: "used", label: "Used" },
   { value: "all", label: "All" },
+  { value: "used", label: "Used" },
 ];
 
 const STATUS_STYLE: Record<GameClaimRow["status"], string> = {

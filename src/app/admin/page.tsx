@@ -36,8 +36,8 @@ const MENU_ORDERS_FEED = true;
 type Tab = OrderFilter | "bookings";
 // short: the label on phones, where the tabs are a 2-column grid
 const FILTERS: { value: Tab; label: string; short?: string }[] = [
-  { value: "all", label: "All" },
   { value: "pending", label: "Pending" },
+  { value: "all", label: "All" },
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
@@ -130,8 +130,15 @@ export default function AdminDashboard() {
 
   // Complete and Cancel: a spinner on the button while the server works
   const busy = useBusy();
-  const completeOrder = async (id: string) => {
-    const res = await busy.run(`${id}:complete`, () => completeOrderAction(id));
+  const completeOrder = async (order: Order) => {
+    const ok = await confirmDialog({
+      title: "Complete this order?",
+      text: `${order.name ? `${order.name}'s order` : "This order"} moves to Completed and counts in the revenue. This can't be undone.`,
+      confirmText: "Yes, complete",
+      cancelText: "No, go back",
+    });
+    if (!ok) return;
+    const res = await busy.run(`${order.id}:complete`, () => completeOrderAction(order.id));
     if (!res || actionFailed(res)) return;
     toast("Order marked as completed");
     loadData();
@@ -517,7 +524,7 @@ export default function AdminDashboard() {
                           busy={sending === order.id || busy.anyFor(order.id)}
                           doing={sending === order.id ? "move" : busy.is(`${order.id}:complete`) ? "complete" : busy.is(`${order.id}:cancel`) ? "cancel" : null}
                           onMove={() => sendToKitchen(order)}
-                          onComplete={() => completeOrder(order.id)}
+                          onComplete={() => completeOrder(order)}
                           onCancel={() => cancelOrder(order)}
                           onDelete={isAdmin ? () => deleteOrder(order) : undefined}
                         />
