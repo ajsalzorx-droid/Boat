@@ -8,7 +8,7 @@ import { whatsappDigits, type BookingStatus, type BookingType } from '@/lib/book
 import { isTakeaway, type DeliveryStatus } from '@/lib/deliveries'
 import { needsWeighing } from '@/lib/fresh-catch'
 import type { KitchenStatus } from '@/lib/kitchen'
-import type { OrderKind } from '@/lib/my-orders'
+import { customerDeliveryStatus, type OrderKind } from '@/lib/my-orders'
 import { dishImages, kitchenTickets, withImages } from '@/lib/kitchen-data'
 
 // My Orders (/my-orders): a customer's own table bookings and deliveries, found by their WhatsApp
@@ -41,7 +41,7 @@ export type MyDelivery = {
   items_total: number | null // null while a fresh catch order waits for weighing
   location: string
   takeaway: boolean // the customer collects it
-  status: DeliveryStatus
+  status: DeliveryStatus | 'completed' // completed: delivered or collected
   cooking_minutes: number | null
   ready_at: string | null
   kitchen: KitchenStatus | null
@@ -110,7 +110,7 @@ export async function myOrders(): Promise<MyOrders> {
       items_total: needsWeighing(d.fresh_catch) ? null : d.items_total,
       location: d.location,
       takeaway: isTakeaway(d),
-      status: d.status,
+      status: customerDeliveryStatus(d),
       cooking_minutes: d.cooking_minutes ?? null,
       ready_at: iso(d.ready_at),
       kitchen: kitchenOf.get(`delivery-${d._id}`) ?? null,
@@ -128,12 +128,12 @@ export async function removeMyOrder(kind: 'booking' | 'delivery', id: string): P
   if (!phone) return { ok: false, error: 'Please verify your number again.' }
   if (kind !== 'booking' && kind !== 'delivery') return { ok: false, error: 'Invalid order.' }
   const db = await getDb()
-  const col = db.collection<{ _id: string; phone?: string; status?: string }>(kind === 'booking' ? 'bookings' : 'deliveries')
-  const doc = await col.findOne({ _id: String(id) }, { projection: { phone: 1, status: 1 } })
+  const col = db.collection<{ _id: string; phone?: string; status?: string; complete_notified_at?: Date | null }>(kind === 'booking' ? 'bookings' : 'deliveries')
+  const doc = await col.findOne({ _id: String(id) }, { projection: { phone: 1, status: 1, complete_notified_at: 1 } })
   if (!doc || whatsappDigits(String(doc.phone ?? '')) !== phone) return { ok: false, error: 'This order was not found. Please refresh.' }
   const ticket = await kitchenTickets(db).findOne({ _id: `${kind}-${doc._id}` }, { projection: { status: 1 } })
   // The same rule as the button (MyOrdersClient.tsx): cancelled, the visit is over, or the food is ready
-  if (doc.status !== 'cancelled' && doc.status !== 'completed' && ticket?.status !== 'done') return { ok: false, error: 'Only finished or cancelled orders can be removed.' }
+  if (doc.status !== 'cancelled' && doc.status !== 'completed' && !doc.complete_notified_at && ticket?.status !== 'done') return { ok: false, error: 'Only finished or cancelled orders can be removed.' }
   await col.updateOne({ _id: doc._id }, { $set: { hidden_by_customer_at: new Date() } })
   return { ok: true }
 }
@@ -153,7 +153,7 @@ export async function myOrderStatuses(): Promise<{ statuses: OrderStatusRow[] } 
   if (!phone) return null
   const db = await getDb()
   const pattern = { $regex: numberPattern(phone) }
-  const projection = { phone: 1, status: 1, takeaway: 1, fresh_catch: 1 }
+  const projection = { phone: 1, status: 1, takeaway: 1, fresh_catch: 1, complete_notified_at: 1 }
   const [bookingDocs, deliveryDocs] = await Promise.all([
     db.collection('bookings').find({ phone: pattern, hidden_by_customer_at: { $exists: false } }, { projection }).sort({ created_at: -1, _id: 1 }).limit(LIMIT).toArray(),
     db.collection('deliveries').find({ phone: pattern, hidden_by_customer_at: { $exists: false } }, { projection }).sort({ created_at: -1, _id: 1 }).limit(LIMIT).toArray(),
@@ -168,7 +168,7 @@ export async function myOrderStatuses(): Promise<{ statuses: OrderStatusRow[] } 
   return {
     statuses: [
       ...bookings.map((b) => ({ key: `booking:${b._id}`, kind: 'booking' as const, status: String(b.status), kitchen: kitchenOf.get(`booking-${b._id}`) ?? null })),
-      ...deliveries.map((d) => ({ key: `delivery:${d._id}`, kind: isTakeaway(d) ? ('takeaway' as const) : ('delivery' as const), status: String(d.status), kitchen: kitchenOf.get(`delivery-${d._id}`) ?? null })),
+      ...deliveries.map((d) => ({ key: `delivery:${d._id}`, kind: isTakeaway(d) ? ('takeaway' as const) : ('delivery' as const), status: String(customerDeliveryStatus(d)), kitchen: kitchenOf.get(`delivery-${d._id}`) ?? null })),
     ],
   }
 }

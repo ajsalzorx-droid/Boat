@@ -2,7 +2,8 @@
 
 import { after } from 'next/server'
 import { getDb, newId, type IdDoc } from '@/lib/mongodb'
-import { whatsappDigits } from '@/lib/bookings'
+import { formatTime, isOpenNow, realTable, whatsappDigits } from '@/lib/bookings'
+import { getBusinessInfo } from '@/lib/seo-data'
 import { countryNumberProblem } from '@/lib/phone-countries'
 import { deliveryMessageParams } from '@/lib/deliveries'
 import { sendDeliveryReceived } from '@/lib/whatsapp-api'
@@ -12,7 +13,7 @@ import { savedChoices } from '@/lib/dish-options'
 // Pricing lives in one place, shared with the desk's own table orders (src/lib/order-pricing.ts)
 import { priceLines, type OrderLine, type Priced } from '@/lib/order-pricing'
 import { freshCatchLines } from '@/lib/fresh-catch-data'
-import { bookingAtTable } from '@/lib/tables-data'
+import { bookingAtTable, getTables } from '@/lib/tables-data'
 import type { CatchChoice } from '@/lib/fresh-catch'
 
 // Who ordered: shown on the Admin and Kitchen order cards
@@ -36,7 +37,7 @@ const GENERIC_ERROR = 'Could not send your order. Please try again or ask a wait
 
 // Limits, counted in the database so they hold on every server: per visitor, and for the whole
 // site (so a bot that fakes its IP still can't flood the kitchen screen)
-const MAX_ORDERS_PER_IP = 3 // delivery and take away, per minute
+const MAX_ORDERS_PER_IP = 10 // delivery and take away, per minute (one order is sent twice: once to be asked for the WhatsApp code, and homes and offices share an IP)
 // Every guest on the restaurant's Wi-Fi shares one IP, so table orders get a higher limit: several
 // tables can order in the same minute (each table and phone still has its own limit below)
 const MAX_TABLE_ORDERS_PER_IP = 20 // per minute
@@ -59,9 +60,17 @@ async function orderRefused(guard: FormGuard | undefined, atTable: boolean): Pro
   return null
 }
 
+// Delivery and take away are cooked right away, so they are taken only while the restaurant is open
+// (the hours in the SEO Studio, as for bookings); null = open
+async function closedNow(): Promise<string | null> {
+  const { opens, closes } = await getBusinessInfo()
+  if (isOpenNow(opens, closes)) return null
+  return `Sorry, we are closed right now. You can order from ${formatTime(opens)} to ${formatTime(closes)}.`
+}
+
 export async function placeOrder(table: string | null, lines: OrderLine[], guard?: FormGuard, customer?: OrderCustomer): Promise<PlaceOrderResult> {
   // Table comes from the QR code (?table=), or is typed in the order form; none = takeaway
-  const tableName = table?.trim() || 'Takeaway'
+  let tableName = table?.trim() || 'Takeaway'
   const refused = await orderRefused(guard, tableName !== 'Takeaway')
   if (refused) return { ok: false, error: refused }
 
@@ -70,6 +79,14 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
 
   if (!/^[A-Za-z0-9 -]{1,10}$/.test(tableName)) {
     return { ok: false, error: 'Invalid table number.' }
+  }
+  if (tableName === 'Takeaway') {
+    const closed = await closedNow()
+    if (closed) return { ok: false, error: closed }
+  } else {
+    const known = realTable(tableName, await getTables())
+    if (!known) return { ok: false, error: 'We could not find that table. Please scan the QR code on your table again, or ask a waiter.' }
+    tableName = known
   }
 
   const phoneDigits = whatsappDigits(customer!.phone)
@@ -103,6 +120,8 @@ export async function placeDeliveryOrder(lines: OrderLine[], guard: FormGuard | 
 
   const problem = customerProblem(details)
   if (problem) return { ok: false, error: problem }
+  const closed = await closedNow()
+  if (closed) return { ok: false, error: closed }
   const takeaway = details?.takeaway === true || !!catchChoice // a fresh catch order here is always collected
   const location = takeaway ? TAKEAWAY_LOCATION : String(details?.location ?? '').trim().replace(/\s+/g, ' ')
   if (location.length < 5) return { ok: false, error: 'Please enter the delivery location (area, building, flat).' }

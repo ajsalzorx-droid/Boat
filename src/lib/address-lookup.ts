@@ -2,8 +2,9 @@
 
 export type LatLng = { lat: number; lng: number };
 
-// Where the map starts when the phone's location isn't shared: the restaurant (Waterfront Market, Deira)
-export const RESTAURANT_PIN: LatLng = { lat: 25.2826, lng: 55.3129 };
+// Where the map starts when the phone's location isn't shared: the restaurant (Waterfront Market, Deira),
+// as on its Google Maps page
+export const RESTAURANT_PIN: LatLng = { lat: 25.2921173, lng: 55.3226528 };
 
 // The street address at a map pin, for the location field: "Building, Street, Area, City".
 // OpenStreetMap's free address lookup (Nominatim), asked from the customer's browser while they

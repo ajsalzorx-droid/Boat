@@ -32,7 +32,7 @@ const KITCHEN_TEXT: Record<KitchenStatus, string> = {
 function statusOf(status: string, kitchen: KitchenStatus | null, kind: Tab, takeaway = false) {
   if (status === "cancelled") return { text: "Cancelled", tone: "bg-gray-100 text-gray-600", icon: null };
   // The visit is over (the restaurant finished it): no longer "Confirmed"
-  if (status === "completed") return { text: kind === "bookings" ? "Visit complete" : "Completed", tone: "bg-gray-100 text-gray-600", icon: Check };
+  if (status === "completed") return { text: kind === "bookings" ? "Visit complete" : takeaway ? "Collected" : "Delivered", tone: "bg-gray-100 text-gray-600", icon: Check };
   if (status === "new") return { text: kind === "bookings" ? "Waiting for confirmation" : "Received · waiting for confirmation", tone: "bg-amber-50 text-amber-800", icon: Clock };
   if (kitchen && kitchen !== "cancelled") {
     if (kitchen === "done") return { text: takeaway ? "Ready to collect" : kind === "deliveries" ? "Ready · on its way soon" : "Your food is ready", tone: "bg-green-50 text-green-800", icon: Check };
@@ -328,7 +328,7 @@ function DeliveryCard({ d, updated, onRemoved }: { d: MyDelivery; updated: boole
       </div>
       {d.note && <RestaurantNote text={d.note} />}
       <Dishes items={d.items} total={null} />
-      <CardFooter text={`Ordered ${when(d.created_at)}`} kind="delivery" id={d.id} removable={d.status === "cancelled" || d.kitchen === "done"} onRemoved={onRemoved} />
+      <CardFooter text={`Ordered ${when(d.created_at)}`} kind="delivery" id={d.id} removable={d.status === "cancelled" || d.status === "completed" || d.kitchen === "done"} onRemoved={onRemoved} />
     </li>
   );
 }

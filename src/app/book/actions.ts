@@ -23,19 +23,22 @@ const GENERIC_ERROR = 'Could not send your booking. Please try again or call us.
 // site (so a bot that fakes its IP still can't flood Admin -> Bookings). The whole-site one counts only
 // bookings with a proved WhatsApp number: a bot without one can't use it up for everyone else
 const WINDOW_MS = 10 * 60_000
-const MAX_BOOKINGS_PER_IP = 5
+// Every guest on the restaurant's Wi-Fi shares one IP, and a booking is sent twice (once to be asked for
+// the WhatsApp code). Each booking needs its own code, so this only stops a flood
+const MAX_BOOKINGS_PER_IP = 20
 const MAX_BOOKINGS_SITE = 40
 const TOO_MANY = 'Too many bookings right now. Please wait a few minutes or call us.'
 
 // The tables already booked near this time on this date (src/lib/tables-data.ts): the booking forms
 // leave them out, and createBooking refuses them
-export async function takenTables(date: string, time: string): Promise<string[]> {
+// null = could not be read just now: the page says so and asks again, never "all free"
+export async function takenTables(date: string, time: string): Promise<string[] | null> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !/^\d{2}:\d{2}$/.test(String(time))) return []
   try {
     return await tablesTaken(await getDb(), date, time)
   } catch (e) {
     console.error('takenTables failed:', e)
-    return []
+    return null
   }
 }
 
@@ -52,6 +55,9 @@ export async function createBooking(input: BookingInput, guard?: FormGuard, catc
   const [business, tables] = await Promise.all([getBusinessInfo(), getTables()])
   const problem = checkBooking(input, { opens: business.opens, closes: business.closes }, tables)
   if (problem) return { ok: false, error: problem }
+  // checkBooking reads them without the spaces around them: saved and compared the same way, or a date
+  // sent as " 2026-12-24" would not count as the same day
+  input = { ...input, date: input.date.trim(), time: input.time.trim() }
   // Only with a new WhatsApp code for this number, one code per booking (src/lib/phone-verify.ts):
   // the WhatsApp messages about the booking can only ever reach the person who booked
   const phoneDigits = whatsappDigits(input.phone.trim())

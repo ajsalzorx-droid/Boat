@@ -39,7 +39,8 @@ import {
   type BookingType,
   type Table,
 } from "@/lib/bookings";
-import { createBooking, takenTables } from "./actions";
+import { createBooking } from "./actions";
+import { useTakenTables } from "@/lib/use-taken-tables";
 import PreorderPicker, { type PreorderDish } from "./PreorderPicker";
 import Spinner from "@/components/Spinner";
 import TablePicker from "./TablePicker";
@@ -128,19 +129,25 @@ export default function BookingForm({
   // The cart is read from this device after the page loads: its dishes become the pre-order once
   // (as listed here: a dish whose name is listed twice in the menu shows under its first id)
   const cartTaken = useRef(false);
+  const [goneDishes, setGoneDishes] = useState<string[]>([]); // in the cart, no longer on the menu: said on the form
   useEffect(() => {
     if (!fromCart || cartTaken.current || !cart.length) return;
     cartTaken.current = true;
     const lines: BookingInput["items"] = [];
+    const gone: string[] = [];
     for (const c of cart) {
       const dish = dishes.find((d) => d.name.trim().toLowerCase() === c.item.name.trim().toLowerCase());
-      if (!dish) continue;
+      if (!dish) {
+        gone.push(c.item.name);
+        continue;
+      }
       // One line per dish and choices (spice, ingredients left out), as in the cart
       const same = lines.find((l) => l.id === dish.id && choiceKey(l) === choiceKey(c.choices));
       if (same) same.quantity = Math.min(MAX_PREORDER_QTY, same.quantity + c.quantity);
       else lines.push({ id: dish.id, quantity: Math.min(MAX_PREORDER_QTY, c.quantity), ...savedChoices(c.choices) });
     }
     setForm((f) => ({ ...f, items: lines }));
+    setGoneDishes(gone);
   }, [fromCart, cart, dishes]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
@@ -166,23 +173,11 @@ export default function BookingForm({
 
   // Tables already booked near the chosen date and time (asked of the server when they change).
   // A chosen table that is taken, or too small for the group, stops counting as chosen
-  const [taken, setTaken] = useState<{ key: string; ids: string[] } | null>(null);
   const takenKey = form.date && form.time ? `${form.date} ${form.time}` : "";
-  useEffect(() => {
-    if (!takenKey) return;
-    let stale = false;
-    const [date, time] = takenKey.split(" ");
-    takenTables(date, time)
-      .then((ids) => !stale && setTaken({ key: takenKey, ids }))
-      .catch(() => !stale && setTaken({ key: takenKey, ids: [] }));
-    return () => {
-      stale = true;
-    };
-  }, [takenKey]);
-  const tablesKnown = !!takenKey && taken?.key === takenKey;
+  const { ids: takenIds, known: tablesKnown, failed: tablesFailed } = useTakenTables(takenKey);
   // Free now: available (Admin -> Tables) and not booked near this time. Several can be chosen
   // (a big group): the ones chosen that are no longer free stop counting as chosen
-  const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !taken!.ids.includes(t.id)) : [];
+  const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !takenIds.includes(t.id)) : [];
   // The free ones this group can take: a table they would fill less than half of is for a bigger
   // group (src/lib/bookings.ts, tooBigFor). Chosen, then too big (fewer guests): no longer chosen
   const groupTables = freeTables.filter((t) => !tooBigFor(t, form.guests));
@@ -397,11 +392,11 @@ export default function BookingForm({
                         {!takenKey ? (
                           <p className="text-[12px] text-navy/50">Pick a date and time first to see the free tables.</p>
                         ) : !tablesKnown ? (
-                          <p className="text-[12px] text-navy/50">Checking free tables…</p>
+                          <p className="text-[12px] text-navy/50">{tablesFailed ? "Could not check the free tables. Trying again…" : "Checking free tables…"}</p>
                         ) : (
                           <>
                             <div role="group" aria-label="Table" className="flex flex-col gap-3">
-                              <TablePicker tables={tables} takenIds={taken!.ids} chosen={chosenTable} time={form.time} guests={form.guests} onToggle={toggleTable} />
+                              <TablePicker tables={tables} takenIds={takenIds} chosen={chosenTable} time={form.time} guests={form.guests} onToggle={toggleTable} />
                               {chosenIds.length > 0 && (
                                 <p className="text-[12px] text-navy/70">
                                   Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b>
@@ -458,6 +453,11 @@ export default function BookingForm({
                       </div>
                     )}
 
+                    {goneDishes.length > 0 && (
+                      <p role="status" className="mb-3 rounded-lg bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                        No longer on the menu, so not in this booking: <b>{goneDishes.join(", ")}</b>. Please choose something else.
+                      </p>
+                    )}
                     <QuietPreorderPicker dishes={dishes} value={form.items} onChange={setItems} />
 
                     {error && (

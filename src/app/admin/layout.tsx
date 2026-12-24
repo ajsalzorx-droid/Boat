@@ -38,6 +38,8 @@ const NAV_GROUPS: NavGroup[] = [
     icon: UtensilsCrossed,
     items: [
       { name: "Table Booking", href: "/admin/bookings", icon: CalendarDays },
+      // The desk takes an order for guests already at a table
+      { name: "Table Order", href: "/admin/table-order", icon: UtensilsCrossed },
       { name: "Add Table", href: "/admin/tables", icon: Armchair },
     ],
   },
@@ -86,8 +88,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: ShoppingBag,
     items: [
       { name: "Take Away Orders", href: "/admin/take-away", icon: ShoppingBag },
-      // The desk takes an order for guests already at a table
-      { name: "Table Order", href: "/admin/table-order", icon: UtensilsCrossed },
     ],
   },
   {
@@ -165,8 +165,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (onLogin) return;
     let stopped = false;
+    // In another tab too: the chime is what calls the staff back to this one
     const check = async () => {
-      if (document.hidden) return;
       const res = await newOrderCounts().catch(() => null);
       if (stopped || !res?.ok || !res.data) return;
       const d = res.data;

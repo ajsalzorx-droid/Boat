@@ -51,6 +51,7 @@ import {
   kgLabel,
   MAX_CATCH_FISH,
   processingFor,
+  processingMinimum,
   processingPerKg,
   styleChargesFor,
   type CatchChoice,
@@ -59,7 +60,8 @@ import {
   type CatchStyle,
   type StyleCharges,
 } from "@/lib/fresh-catch";
-import { createBooking, takenTables } from "@/app/book/actions";
+import { createBooking } from "@/app/book/actions";
+import { useTakenTables } from "@/lib/use-taken-tables";
 import { placeDeliveryOrder } from "@/app/menu/actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
 import TablePicker from "@/app/book/TablePicker";
@@ -68,7 +70,7 @@ import Spinner from "@/components/Spinner";
 // cleaningCharge: added when "Unclean"
 // (null = none); processingCharge: its own per kg, instead of the cooking style's (null = the style's, 0 = none).
 // The fish itself is not charged; the final total comes on WhatsApp once it is weighed
-export type CatchFish = { id: string; name: string; origin: string; cleaningCharge: number | null; processingCharge: number | null; image_url: string; ingredients: string[] };
+export type CatchFish = { id: string; name: string; origin: string; cleaningCharge: number | null; processingCharge: number | null; processingMin: number | null; image_url: string; ingredients: string[] };
 
 // One fish on the form (key: for React only)
 // kgText: the weight as typed; kg is its number (0 = not a number yet)
@@ -102,7 +104,7 @@ export default function FreshCatchForm({
   initialFish: string;
   // The cooking style booked from (Admin -> Cooking Styles): its processing charge per kg of
   // fish is added (null = none), and its separate charge for each style picked (Indian, Arabic)
-  cookingStyle: { name: string; charge: number | null; styleCharges: StyleCharges } | null;
+  cookingStyle: { name: string; charge: number | null; chargeMin: number | null; styleCharges: StyleCharges } | null;
   initialStyle: string; // Indian or Arabic, from the cooking style booked from ("" = choose)
   tables: Table[];
   hours: { opens: string; closes: string };
@@ -158,21 +160,9 @@ export default function FreshCatchForm({
   const slots = now === null || !date ? [] : timeSlots(hours.opens, hours.closes, date, now);
 
   // Tables booked near the chosen date and time (as on /book)
-  const [taken, setTaken] = useState<{ key: string; ids: string[] } | null>(null);
   const takenKey = date && time ? `${date} ${time}` : "";
-  useEffect(() => {
-    if (!takenKey) return;
-    let stale = false;
-    const [d, t] = takenKey.split(" ");
-    takenTables(d, t)
-      .then((ids) => !stale && setTaken({ key: takenKey, ids }))
-      .catch(() => !stale && setTaken({ key: takenKey, ids: [] }));
-    return () => {
-      stale = true;
-    };
-  }, [takenKey]);
-  const tablesKnown = !!takenKey && taken?.key === takenKey;
-  const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !taken!.ids.includes(t.id)) : [];
+  const { ids: takenIds, known: tablesKnown, failed: tablesFailed } = useTakenTables(takenKey);
+  const freeTables = tablesKnown ? tables.filter((t) => t.status === "available" && !takenIds.includes(t.id)) : [];
   // The free ones this group can take (a table they would fill less than half of is for a bigger
   // group, as on /book); chosen, then too big (fewer guests): no longer chosen
   const groupTables = freeTables.filter((t) => !tooBigFor(t, guests));
@@ -217,9 +207,10 @@ export default function FreshCatchForm({
   const chargeLines: { key: string; label: string; detail?: string; amount: number | null }[] = [
     ...picks.flatMap(({ line, fish: f }) => {
       const perKg = f ? processingPerKg(f.processingCharge, cookingStyle?.charge) : null;
+      const minimum = f ? processingMinimum(f.processingCharge, f.processingMin, cookingStyle?.chargeMin) : null;
       const weighs = isCatchWeight(line.kg);
       return [
-        ...(perKg ? [{ key: `processing-${line.key}`, label: `${f!.name} processing`, detail: `(${weighs ? `${kgLabel(line.kg)} × ` : ""}AED ${formatPrice(perKg)}/kg)`, amount: weighs ? processingFor(perKg, line.kg) : null }] : []),
+        ...(perKg ? [{ key: `processing-${line.key}`, label: `${f!.name} processing`, detail: `(${weighs ? `${kgLabel(line.kg)} × ` : ""}AED ${formatPrice(perKg)}/kg${minimum ? `, minimum AED ${formatPrice(minimum)}` : ""})`, amount: weighs ? processingFor(perKg, line.kg, minimum) : null }] : []),
         { key: `cleaning-${line.key}`, label: `${f?.name} cleaning charge`, amount: line.cleaning === "unclean" ? f?.cleaningCharge ?? 0 : 0 },
       ];
     }),
@@ -433,10 +424,10 @@ export default function FreshCatchForm({
                         {!takenKey ? (
                           <p className="text-[12px] text-navy/50">Pick a date and time first to see the free tables.</p>
                         ) : !tablesKnown ? (
-                          <p className="text-[12px] text-navy/50">Checking free tables…</p>
+                          <p className="text-[12px] text-navy/50">{tablesFailed ? "Could not check the free tables. Trying again…" : "Checking free tables…"}</p>
                         ) : (
                           <div role="group" aria-label="Table" className="flex flex-col gap-3">
-                            <TablePicker tables={tables} takenIds={taken!.ids} chosen={chosenTable} time={time} guests={guests} onToggle={toggleTable} />
+                            <TablePicker tables={tables} takenIds={takenIds} chosen={chosenTable} time={time} guests={guests} onToggle={toggleTable} />
                             {chosenIds.length > 0 && (
                               <p className="text-[12px] text-navy/70">
                                 Chosen: <b className="text-navy">{tableLabel(chosenTable)}</b>

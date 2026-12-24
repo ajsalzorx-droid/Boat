@@ -10,6 +10,7 @@ import { cdn } from "@/lib/cdn";
 import { Gamepad2 } from "lucide-react";
 import { REWARDS_HREF } from "@/lib/play-game";
 import { DEFAULT_BUSINESS } from "@/lib/seo";
+import { CONTACT_PHONE, LANDLINE } from "@/lib/message-sign-off";
 
 export default function LinksPage() {
   const [particles, setParticles] = useState<any[]>([]);
@@ -47,8 +48,9 @@ export default function LinksPage() {
   }, []);
 
   const saveContact = () => {
+    const tel = (n: string) => n.replace(/\s/g, "");
     const vcard =
-      "BEGIN:VCARD\nVERSION:3.0\nFN:Boat Seafood Restaurant\nORG:Boat Seafood Restaurant\nADR;TYPE=WORK:;;Waterfront Market;Dubai;;;UAE\nEND:VCARD";
+      `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Boat Seafood Restaurant\r\nORG:Boat Seafood Restaurant\r\nTEL;TYPE=CELL:${tel(CONTACT_PHONE)}\r\nTEL;TYPE=WORK,VOICE:${tel(LANDLINE)}\r\nURL:https://boatseafood.com\r\nADR;TYPE=WORK:;;Waterfront Market;Dubai;;;UAE\r\nEND:VCARD\r\n`;
     const blob = new Blob([vcard], { type: "text/vcard" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

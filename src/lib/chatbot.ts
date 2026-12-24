@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { Db } from 'mongodb'
 import { askAi, type BotAnswer } from '@/lib/ai'
 import { restaurantKnowledge } from '@/lib/chatbot-knowledge'
+import { CONTACT_PHONE } from '@/lib/message-sign-off'
 import { getDb } from '@/lib/mongodb'
 import { hit } from '@/lib/rate-limit'
 import { botTestNumbers, sendText, sendTyping, whatsappChatReady } from '@/lib/whatsapp-api'
@@ -118,16 +119,16 @@ const FIXED = {
     hi: 'माफ़ कीजिए, मैं सिर्फ़ Boat Seafood से जुड़ी जानकारी दे सकता हूँ: मेनू, कीमत, ऑफ़र, बुकिंग, समय और लोकेशन।',
   },
   handoff: {
-    en: 'Our team will reply to you here shortly.',
-    ar: 'سيرد عليك فريقنا هنا قريباً.',
-    ml: 'ഞങ്ങളുടെ team ഉടൻ ഇവിടെ മറുപടി നൽകും.',
-    hi: 'हमारी टीम जल्द ही यहीं जवाब देगी।',
+    en: `Our team reads the messages here when they can. For a quick answer please call ${CONTACT_PHONE}.`,
+    ar: `يقرأ فريقنا الرسائل هنا عندما يتسنى له ذلك. للرد السريع يرجى الاتصال على ${CONTACT_PHONE}.`,
+    ml: `ഞങ്ങളുടെ team സമയം കിട്ടുമ്പോൾ ഇവിടത്തെ messages നോക്കും. പെട്ടെന്ന് മറുപടി വേണമെങ്കിൽ ${CONTACT_PHONE}-ൽ വിളിക്കുക.`,
+    hi: `हमारी टीम समय मिलने पर यहाँ के संदेश देखती है। जल्दी जवाब के लिए ${CONTACT_PHONE} पर कॉल करें।`,
   },
   trouble: {
-    en: 'Sorry, I could not answer that right now. Our team will reply to you here shortly.',
-    ar: 'عذراً، لم أتمكن من الإجابة الآن. سيرد عليك فريقنا هنا قريباً.',
-    ml: 'ക്ഷമിക്കണം, ഇപ്പോൾ മറുപടി നൽകാൻ കഴിഞ്ഞില്ല. ഞങ്ങളുടെ team ഉടൻ ഇവിടെ മറുപടി നൽകും.',
-    hi: 'माफ़ कीजिए, अभी जवाब नहीं दे सका। हमारी टीम जल्द ही यहीं जवाब देगी।',
+    en: `Sorry, I could not answer that right now. Please call us on ${CONTACT_PHONE}.`,
+    ar: `عذراً، لم أتمكن من الإجابة الآن. يرجى الاتصال بنا على ${CONTACT_PHONE}.`,
+    ml: `ക്ഷമിക്കണം, ഇപ്പോൾ മറുപടി നൽകാൻ കഴിഞ്ഞില്ല. ദയവായി ${CONTACT_PHONE}-ൽ വിളിക്കുക.`,
+    hi: `माफ़ कीजिए, अभी जवाब नहीं दे सका। कृपया ${CONTACT_PHONE} पर कॉल करें।`,
   },
   askConsent: {
     en: 'Would you like to get offers and promotions from Boat Seafood Restaurant on WhatsApp? Reply YES to agree. You can reply STOP at any time.',

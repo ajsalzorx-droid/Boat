@@ -9,15 +9,18 @@ import { releaseTables } from '@/lib/tables-data'
 
 // The delivery was handed over, or the guests' visit is over: the food the kitchen finished has been
 // served, so its orders are completed and count as revenue (src/lib/revenue.ts), without anyone having
-// to press Complete Order as well. Food the kitchen has not finished is left pending, for staff to
-// look at: it may never have been served.
+// to press Complete Order as well. The same for an order that never went on the kitchen screen (a table's
+// order nobody moved there: the kitchen was told by hand). Food the kitchen has on its screen and has not
+// finished is left pending, for staff to look at: it may never have been served.
 export async function completeServedOrders(db: Db, of: { booking_id: string } | { delivery_id: string }) {
   const orders = db.collection<IdDoc>('orders')
   const pending = await orders.find({ ...of, status: 'pending' }, { projection: { _id: 1 } }).toArray()
   if (!pending.length) return
-  const cooked = await kitchenTickets(db).find({ _id: { $in: pending.map((o) => o._id) }, status: 'done' }, { projection: { _id: 1 } }).toArray()
-  if (!cooked.length) return
-  await orders.updateMany({ _id: { $in: cooked.map((t) => t._id) }, status: 'pending' }, { $set: { status: 'completed', completed_at: new Date() } })
+  const unfinished = await kitchenTickets(db).find({ _id: { $in: pending.map((o) => o._id) }, status: { $ne: 'done' } }, { projection: { _id: 1 } }).toArray()
+  const open = new Set(unfinished.map((t) => t._id))
+  const served = pending.map((o) => o._id).filter((id) => !open.has(id))
+  if (!served.length) return
+  await orders.updateMany({ _id: { $in: served }, status: 'pending' }, { $set: { status: 'completed', completed_at: new Date() } })
 }
 
 export type CancelledOrder =

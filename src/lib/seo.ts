@@ -146,8 +146,8 @@ export const DEFAULT_BUSINESS: BusinessInfo = {
   region: 'Dubai',
   postal_code: '',
   country: 'AE',
-  latitude: '25.2759',
-  longitude: '55.3202',
+  latitude: '25.2921173',
+  longitude: '55.3226528',
   opens: '11:00',
   closes: '01:00', // after midnight: the next day (bookings and Google read it that way)
   price_range: '$$',

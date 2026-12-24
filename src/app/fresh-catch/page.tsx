@@ -40,6 +40,7 @@ export default async function FreshCatchPage({ searchParams }: { searchParams: P
     origin: "",
     cleaningCharge: chargeAmount(c.cleaning_charge),
     processingCharge: fishProcessing(c.processing_charge),
+    processingMin: chargeAmount(c.processing_min),
     image_url: c.image_url || "",
     ingredients: [] as string[],
   }));
@@ -50,7 +51,7 @@ export default async function FreshCatchPage({ searchParams }: { searchParams: P
   // shown) and its separate charges for Indian and Arabic
   const wantedStyle = typeof cooking === "string" ? cooking.trim().toLowerCase() : "";
   const style = wantedStyle ? cookingStyles.find((c) => c.name.trim().toLowerCase() === wantedStyle) : undefined;
-  const cookingStyle = style ? { name: style.name, charge: chargeAmount(style.charge), styleCharges: style.style_charges ?? {} } : null;
+  const cookingStyle = style ? { name: style.name, charge: chargeAmount(style.charge), chargeMin: chargeAmount(style.charge_min), styleCharges: style.style_charges ?? {} } : null;
   // ?style=Indian or Arabic (the cooking style's cuisine): the Style dropdown starts with it
   const initialStyle = isCatchStyle(cuisine) ? cuisine : isCatchStyle(style?.cuisine) ? style.cuisine : "";
   return (

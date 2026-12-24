@@ -218,13 +218,15 @@ export default function AdminDashboard() {
   const clearAll = async () => {
     const ok = await confirmDialog({
       title: "Clear all pending orders?",
-      text: "Every pending order will be removed from the list.",
+      text: "Pending table orders will be removed from the list. Orders of deliveries, take aways and bookings stay: cancel those one by one, so the customer is told.",
       confirmText: "Yes, clear all",
       danger: true,
     });
     if (ok) {
-      if (actionFailed(await clearPendingOrders())) return;
-      toast("Pending orders cleared");
+      const res = await clearPendingOrders();
+      if (actionFailed(res)) return;
+      const kept = res.ok ? res.data?.kept ?? 0 : 0;
+      toast(kept ? `Pending table orders cleared. ${kept} delivery or booking ${kept === 1 ? "order" : "orders"} left: cancel them one by one` : "Pending orders cleared");
       show(view.filter, 0);
     }
   };
@@ -417,7 +419,7 @@ export default function AdminDashboard() {
                           <CalendarDays size={11} aria-hidden /> Booking {order.booking_date}{order.booking_time ? `, ${order.booking_time}` : ""}
                         </span>
                       )}
-                      {delivery && (
+                      {delivery && order.table !== "Takeaway" && (
                         <span className={`${chip} bg-emerald-600 text-white`}>
                           <Truck size={11} aria-hidden /> Delivery
                         </span>
@@ -427,7 +429,7 @@ export default function AdminDashboard() {
                           <Utensils size={11} aria-hidden /> {tableLabel(order.table)}
                         </span>
                       )}
-                      {order.table === "Takeaway" && !delivery && <span className={`${chip} border border-gray-200 text-gray-600`}>Takeaway</span>}
+                      {order.table === "Takeaway" && <span className={`${chip} border border-gray-200 text-gray-600`}>Take away</span>}
                       {o?.fresh_catch && <FreshCatchTag />}
                       {o?.guests ? (
                         <span className={`${chip} border border-gray-200 text-gray-600`}>

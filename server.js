@@ -15,8 +15,9 @@ const logger = pino({ level: process.env.LOG_LEVEL || "info" });
 // Framework files and images would flood the log without saying anything useful
 const NOT_LOGGED = /^\/(_next\/|favicon\.ico)|\.(?:webp|png|jpe?g|gif|svg|ico|mp4|mp3|woff2?|css|js|map)(?:\?|$)/;
 
-// The Wati webhook's address carries its secret, so that part never reaches the log
-const safeUrl = (url) => url.replace(/^(\/api\/wati\/webhook)\?.*/, "$1");
+// The Wati webhook's address carries its secret, and a search in Admin the customer's name or number
+// typed (?q=), so those parts never reach the log
+const safeUrl = (url) => url.replace(/^(\/api\/(?:wati\/webhook|admin\/[^?]*))\?.*/, "$1");
 
 const httpLogger = pinoHttp({
   logger,

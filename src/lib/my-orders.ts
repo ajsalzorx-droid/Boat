@@ -2,6 +2,7 @@
 // notifications when it changes (the navbar's My Orders icon, src/components/MyOrdersBell.tsx).
 // Safe in client components.
 
+import type { DeliveryStatus } from '@/lib/deliveries'
 import type { KitchenStatus } from '@/lib/kitchen'
 
 export type OrderKind = 'booking' | 'delivery' | 'takeaway' // takeaway: collected at the restaurant
@@ -9,6 +10,8 @@ export type OrderKind = 'booking' | 'delivery' | 'takeaway' // takeaway: collect
 // One status line: confirmed by the restaurant, then what the kitchen is doing
 export function orderStatusText(status: string, kitchen: KitchenStatus | null, kind: OrderKind) {
   if (status === 'cancelled') return 'Cancelled'
+  // Over: the visit is done, or the food was handed over (customerDeliveryStatus)
+  if (status === 'completed') return kind === 'booking' ? 'Visit complete' : kind === 'takeaway' ? 'Collected' : 'Delivered'
   if (status === 'new') return kind === 'booking' ? 'Waiting for confirmation' : 'Received · waiting for confirmation'
   if (kitchen === 'done' && kind === 'takeaway') return 'Ready to collect'
   if (kitchen === 'done') return kind === 'delivery' ? 'Ready · on its way soon' : 'Your food is ready'
@@ -16,6 +19,11 @@ export function orderStatusText(status: string, kitchen: KitchenStatus | null, k
   if (kitchen === 'waiting') return 'Confirmed · in the kitchen'
   return 'Confirmed'
 }
+
+// A delivery or take away as its customer sees it: "completed" once the desk sent "delivered" /
+// "collected" (complete_notified_at). In Admin its status stays "confirmed"
+export const customerDeliveryStatus = (d: Record<string, unknown>) =>
+  d.status === 'confirmed' && d.complete_notified_at ? 'completed' : (d.status as DeliveryStatus)
 
 // What a notification says when the status changes
 export function orderUpdateText(kind: OrderKind, text: string) {
