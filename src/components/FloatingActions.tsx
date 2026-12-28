@@ -163,12 +163,11 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
           title="Watch us on YouTube"
           className="group block"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- a small local picture, its own size */}
-          <img
+          <Image
             src={YOUTUBE_CATBO}
             alt=""
-            width={421}
-            height={560}
+            width={90}
+            height={120}
             className="h-[60px] md:h-20 w-auto drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)] transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105"
           />
         </a>
@@ -177,6 +176,7 @@ export default function FloatingActions({ youtubeUrl }: { youtubeUrl?: string })
       {/* Catbo Racing: the Play & Win page (what the game gives, and its Play button) */}
       <Link
         href={REWARDS_HREF}
+        prefetch={false} // fetching that page ahead also downloads its big Catbo picture, on every page
         aria-label="Play & Win: Catbo Racing"
         title="Play & Win"
         className="group relative w-11 h-11 md:w-14 md:h-14 flex flex-col items-center justify-center rounded-full bg-[#C49A3C] text-navy shadow-2xl border border-[#C49A3C]/30 hover:bg-white transition-all duration-300"

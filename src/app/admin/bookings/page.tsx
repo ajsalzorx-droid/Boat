@@ -4,7 +4,7 @@ import { FreshCatchDetails, FreshCatchTag, WaitingForWeighing } from "../FreshCa
 import { needsWeighing } from "@/lib/fresh-catch";
 import { useState } from "react";
 import Link from "next/link";
-import { notifyBookingComplete, notifyBookingCooking, notifyBookingInKitchen, notifyBookingReady, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
+import { notifyBookingComplete, notifyBookingCooking, notifyBookingInKitchen, notifyBookingReady, notifyCookingStarted, notifySentToKitchen, resendBookingConfirmation, setBookingStatus, deleteBooking, type BookingRow, type BookingTableOrder, type BookingStatusFilter, type BookingTypeFilter } from "../actions";
 import { actionFailed, confirmDialog, confirmWithCookingTime, cancelWithReason, saved } from "../client-helpers";
 import { toast } from "../Toaster";
 import Pagination from "../Pagination";
@@ -54,7 +54,9 @@ type View = { type: BookingTypeFilter; status: BookingStatusFilter; page: number
 function statusOf(b: BookingRow) {
   if (b.status !== "confirmed")
     return { label: b.status === "new" ? "New" : b.status === "completed" ? "Completed" : "Cancelled", style: STATUS_STYLE[b.status] };
-  const k = b.kitchen && b.kitchen.status !== "cancelled" ? b.kitchen.status : null;
+  // The pre-order and the food ordered at the table together: what is still to be done shows first
+  const all = [b.kitchen, ...(b.table_orders ?? []).map((o) => o.kitchen)].map((x) => x?.status);
+  const k = (["cooking", "waiting", "done"] as const).find((s) => all.includes(s));
   if (k === "waiting") return { label: "In kitchen", style: "bg-amber-100 text-amber-800" };
   if (k === "cooking") return { label: "Cooking", style: "bg-orange-100 text-orange-800" };
   if (k === "done") return { label: "Food ready", style: "bg-emerald-600 text-white" };
@@ -105,18 +107,19 @@ export default function AdminBookingsPage() {
   // "Send: in the kitchen" (the pre-order reached the kitchen, before a chef presses Start): the
   // guest hears that it moved on. This is the step right after the weight taker confirms a weighed
   // fresh catch; "Send: cooking started" is the next message.
-  const tellInKitchen = async (b: BookingRow) => {
+  // order: food ordered at the table; without it, the booking's pre-order
+  const tellInKitchen = async (b: BookingRow, order?: BookingTableOrder) => {
     const picked = await confirmWithCookingTime({
       title: `Tell ${b.name} the order is in the kitchen?`,
-      text: `${b.name} (${b.phone}) gets a WhatsApp message that the booking is confirmed and the pre-ordered dishes have gone to our kitchen, and that we will tell them when the cooking starts.`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message that the booking is confirmed and the ${order ? "dishes they ordered" : "pre-ordered dishes"} have gone to our kitchen, and that we will tell them when the cooking starts.`,
       confirmText: "Send WhatsApp",
       withNote: true,
       withTime: false,
       confirmColor: "#25D366",
     });
     if (!picked) return;
-    setTelling(b.id);
-    const res = await notifyBookingInKitchen(b.id, picked.note);
+    setTelling(order?.id ?? b.id);
+    const res = await (order ? notifySentToKitchen(order.id, picked.note) : notifyBookingInKitchen(b.id, picked.note));
     setTelling(null);
     if (actionFailed(res)) return;
     toast(`WhatsApp sent to ${b.name}: the order is in the kitchen`);
@@ -124,18 +127,18 @@ export default function AdminBookingsPage() {
   };
   // Confirm, Cancel and Send WhatsApp: a spinner on the button while the server works
   const busy = useBusy();
-  const tellCooking = async (b: BookingRow) => {
+  const tellCooking = async (b: BookingRow, order?: BookingTableOrder) => {
     const picked = await confirmWithCookingTime({
       title: `Tell ${b.name} their dishes are being prepared?`,
-      text: `${b.name} (${b.phone}) gets a WhatsApp message that our chef has started their pre-ordered dishes for the visit, with the time below.`,
+      text: `${b.name} (${b.phone}) gets a WhatsApp message that our chef has started ${order ? "the dishes they ordered" : "their pre-ordered dishes for the visit"}, with the time below.`,
       confirmText: "Send WhatsApp",
       timeLabel: "Ready in",
       withNote: true,
       confirmColor: "#25D366",
     });
     if (!picked) return;
-    setTelling(b.id);
-    const res = await notifyBookingCooking(b.id, picked.minutes, picked.note);
+    setTelling(order?.id ?? b.id);
+    const res = await (order ? notifyCookingStarted(order.id, picked.minutes, picked.note) : notifyBookingCooking(b.id, picked.minutes, picked.note));
     setTelling(null);
     if (actionFailed(res)) return;
     toast(`WhatsApp sent to ${b.name}: ready in ${cookingLabel(picked.minutes)}`);
@@ -183,12 +186,12 @@ export default function AdminBookingsPage() {
   // before the booking's time, or with the pre-order still in the kitchen
   const markCompleted = async (b: BookingRow) => {
     const early = visitAt(b.date, b.time).getTime() > Date.now();
-    const cooking = !!b.items?.length && b.kitchen?.status !== "done";
+    const cooking = (!!b.items?.length && b.kitchen?.status !== "done") || !!b.table_orders?.some((o) => o.kitchen?.status === "waiting" || o.kitchen?.status === "cooking");
     const ok = await confirmDialog({
       title: early ? "This visit has not started yet. Complete it?" : "Have the guests left?",
       text: [
         `${b.name} · ${tableLabel(b.table)} · ${formatDate(visitDate(b.date, b.time))}, ${formatTime(b.time)}`,
-        ...(cooking ? ["The kitchen has not finished their pre-order yet."] : []),
+        ...(cooking ? ["The kitchen has not finished their food yet."] : []),
         "The booking moves to Completed and the table is free for the next guest. This can't be undone. No message is sent.",
       ].join("\n\n"),
       confirmText: "Yes, complete",
@@ -428,6 +431,44 @@ export default function AdminBookingsPage() {
                     </p>
                   </div>
                 )}
+                {b.table_orders?.map((o) => (
+                  <div key={o.id} className="mt-1 rounded-lg border border-gray-100 overflow-hidden">
+                    <p className="flex items-center gap-2 px-3 py-2 bg-gray-50 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      <UtensilsCrossed size={13} className="shrink-0" /> Table order · {dubaiClock(o.timestamp)}
+                      <span className="ml-auto text-navy">{o.kitchen?.status === "waiting" ? "In kitchen" : o.kitchen?.status === "cooking" ? "Cooking" : o.kitchen?.status === "done" ? "Ready" : "Not in kitchen"}</span>
+                    </p>
+                    <ul className="divide-y divide-gray-50">
+                      {o.items.map((item, i) => (
+                        <li key={i} className="flex items-center gap-2.5 px-3 py-2">
+                          <span className="bg-navy text-white min-w-[22px] h-[22px] rounded flex items-center justify-center text-[11px] font-bold shrink-0">{item.quantity}</span>
+                          <span className="flex-1 min-w-0"><span className="block text-navy/80">{item.name}</span><DishChoiceNote item={item} className="mt-1" /></span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="flex justify-between px-3 py-2 bg-gray-50 font-bold text-navy">
+                      <span>Total</span>
+                      <span>AED {formatPrice(o.total)}</span>
+                    </p>
+                    {/* The same two messages as a pre-order, for this order */}
+                    {b.status === "confirmed" && (o.kitchen?.status === "waiting" || o.kitchen?.status === "cooking") && (() => {
+                      const waiting = o.kitchen.status === "waiting";
+                      const sentAt = waiting ? o.kitchen.in_kitchen_notified_at : o.kitchen.customer_notified_at;
+                      const tell = () => (waiting ? tellInKitchen(b, o) : tellCooking(b, o));
+                      return sentAt ? (
+                        <p className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-[#128C7E]">
+                          <Check size={14} /> {waiting ? "In-the-kitchen" : "Cooking"} message sent · {dubaiClock(sentAt)}
+                          <button type="button" onClick={tell} disabled={telling === o.id} className="ml-1 underline hover:text-navy disabled:opacity-50">Send again</button>
+                        </p>
+                      ) : (
+                        <div className="p-2">
+                          <button type="button" onClick={tell} disabled={telling === o.id} className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] text-white hover:bg-[#1ebe5b] py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-60">
+                            {telling === o.id ? <><Spinner size={14} /> Sending...</> : waiting ? <><CookingPot size={14} /> Send: in the kitchen</> : <><Send size={14} /> Send: cooking started</>}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ))}
                 {b.status === "confirmed" && b.cooking_minutes ? (
                   <p className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-green-800 font-semibold">
                     <ChefHat size={15} className="shrink-0" /> Cooking time {cookingLabel(b.cooking_minutes)}

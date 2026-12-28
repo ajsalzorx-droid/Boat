@@ -126,9 +126,11 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
           <div className="relative z-10 w-full px-8 md:px-20 lg:px-14 xl:px-20 pt-40 pb-28">
             {/* Below lg: the whole photo, full width, above the text — the fishmonger and his
                 catch both in frame, which no crop of a tall slot can manage */}
+            {/* The photo, heading and intro are visible from the first paint (they only slide up), as on
+                the homepage: hidden until JavaScript ran, they showed seconds later on a phone */}
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 16 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.8 }}
               className="lg:hidden -mx-8 md:-mx-20 -mt-20 mb-11 overflow-hidden"
             >
@@ -159,7 +161,7 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
               </motion.div>
 
               {/* Headline */}
-              <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.85, delay: 0.1 }}>
+              <motion.div initial={{ y: 24 }} animate={{ y: 0 }} transition={{ duration: 0.85, delay: 0.1 }}>
                 <StyledHeading
                   as="h1"
                   choice={heroSection.fields.title_style}
@@ -171,8 +173,8 @@ export default function YourFishClient({ cookingStyles }: { cookingStyles: Cooki
 
               {/* Body */}
               <motion.p
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: 18 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.75, delay: 0.25 }}
                 className="font-jost text-[15px] text-[#0E2A47]/65 leading-[1.8] font-light mb-10 max-w-[480px]"
               >

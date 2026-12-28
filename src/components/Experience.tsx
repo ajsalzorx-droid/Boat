@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import { ArrowRight, Anchor, Fish, Users, ChefHat } from "lucide-react";
 import { useSection } from "@/context/ContentContext";
 import { Heading, StyledHeading } from "./ContentText";
@@ -23,13 +24,13 @@ export default function Experience() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.1fr]">
         <div className="relative min-h-[500px] lg:min-h-[700px] overflow-hidden">
           {/* Fallback Image */}
-          <img src={c.fields.image} alt={c.fields.image_alt} loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+          <img src={photoSrc(c.fields.image, 1200)} srcSet={photoSrcSet(c.fields.image)} sizes="(min-width: 768px) 75vw, 130vw" alt={c.fields.image_alt} loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
 
           <div className="absolute inset-0 bg-gradient-to-r from-navy/40 via-navy/60 to-navy lg:to-navy"></div>
 
           <div className="absolute bottom-12 -right-6 grid grid-rows-2 gap-1.5 w-[190px] hidden md:grid">
-            <img src={c.fields.image2} alt={c.fields.image2_alt} loading="lazy" className="w-full h-[126px] object-cover border-[1.5px] border-ocean-light/20 transition-all group-hover:scale-105" />
-            <img src={c.fields.image3} alt={c.fields.image3_alt} loading="lazy" className="w-full h-[126px] object-cover border-[1.5px] border-ocean-light/20 transition-all group-hover:scale-105" />
+            <img src={photoSrc(c.fields.image2, 480)} alt={c.fields.image2_alt} loading="lazy" className="w-full h-[126px] object-cover border-[1.5px] border-ocean-light/20 transition-all group-hover:scale-105" />
+            <img src={photoSrc(c.fields.image3, 480)} alt={c.fields.image3_alt} loading="lazy" className="w-full h-[126px] object-cover border-[1.5px] border-ocean-light/20 transition-all group-hover:scale-105" />
           </div>
         </div>
 

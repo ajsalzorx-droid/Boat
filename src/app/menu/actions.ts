@@ -14,6 +14,7 @@ import { savedChoices } from '@/lib/dish-options'
 import { priceLines, type OrderLine, type Priced } from '@/lib/order-pricing'
 import { freshCatchLines } from '@/lib/fresh-catch-data'
 import { bookingAtTable, getTables } from '@/lib/tables-data'
+import { addPreorder, bookingForFood } from '@/lib/preorder'
 import type { CatchChoice } from '@/lib/fresh-catch'
 
 // Who ordered: shown on the Admin and Kitchen order cards
@@ -102,6 +103,31 @@ export async function placeOrder(table: string | null, lines: OrderLine[], guard
   }
 
   return saveOrder(lines, { table: tableName, name: customer!.name.trim(), phone: customer!.phone.trim() })
+}
+
+// Food for a customer's own table booking (My Orders, a booking without food): on their visit it is an
+// order at that table, filed under the booking; before it, the food becomes the booking's pre-order.
+// Only for the number proved on this device, so the name, number and table come from the booking.
+export async function placeBookingOrder(bookingId: string, table: string, lines: OrderLine[], guard?: FormGuard): Promise<PlaceOrderResult> {
+  const refused = await orderRefused(guard, true)
+  if (refused) return { ok: false, error: refused }
+  try {
+    const db = await getDb()
+    const found = await bookingForFood(db, String(bookingId), await verifiedPhone(), String(table))
+    if (!found) return { ok: false, error: 'Food can not be added to this booking now. Please open My Orders again, or call us.' }
+    const { booking: b, when } = found
+    if (when === 'now') return saveOrder(lines, { table: found.table, name: b.name, phone: b.phone, booking_id: b.id })
+
+    const priced = await priceLines(db, lines)
+    if (!priced.ok) return priced
+    // Confirmed already: it is on the dashboard now, for the desk to move to the kitchen like any order
+    // from the menu
+    if (!(await addPreorder(db, b, priced.items, priced.total, true))) return { ok: false, error: 'Your booking has just changed. Please open My Orders and look again.' }
+  } catch (e) {
+    console.error('placeBookingOrder failed:', e)
+    return { ok: false, error: GENERIC_ERROR }
+  }
+  return { ok: true }
 }
 
 // Delivery: where to bring the food. location = the address as typed; map = a pin from the
@@ -203,7 +229,7 @@ async function saveOrder(lines: OrderLine[], fields: Record<string, unknown>): P
     // Ordered from a table a booking is sitting at: the order is filed under that booking too, so
     // the visit and what the guests spent belong together (the desk's own table order does the same)
     const tableNow = String(fields.table ?? '')
-    const booking = tableNow && tableNow !== 'Takeaway' ? await bookingAtTable(db, tableNow, whatsappDigits(String(fields.phone ?? ''))) : null
+    const booking = !fields.booking_id && tableNow && tableNow !== 'Takeaway' ? await bookingAtTable(db, tableNow, whatsappDigits(String(fields.phone ?? ''))) : null
     await db.collection<IdDoc>('orders').insertOne({
       _id: newId(),
       ...fields,

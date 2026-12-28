@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { MenuItem } from "@/data/menu";
@@ -49,7 +50,10 @@ export default function MenuShowcase({ items }: { items: MenuItem[] }) {
             `}
           >
             <img
-              src={item.image}
+              src={photoSrc(item.image, 1200)}
+              srcSet={photoSrcSet(item.image)}
+              // Cropped to the tile: a tall tile needs a photo wider than itself
+              sizes={item.tall ? "(min-width: 768px) 75vw, 100vw" : "(min-width: 768px) 45vw, 100vw"}
               alt={item.name}
               loading="lazy"
               className="w-full h-full object-cover transition-all duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.09]"

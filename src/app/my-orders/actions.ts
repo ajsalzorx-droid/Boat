@@ -27,6 +27,7 @@ export type MyBooking = {
   fish_type: string | null
   status: BookingStatus
   items: Item[]
+  ordered: boolean // food was ordered at the table during the visit
   items_total: number | null // null also while a fresh catch order waits for weighing
   table_charge: number | null // added by the weight taker, included in items_total
   cooking_minutes: number | null
@@ -77,10 +78,12 @@ export async function myOrders(): Promise<MyOrders> {
   // What the kitchen is doing with the food, and the dish photos
   const ticketIds = [...bookings.map((b) => `booking-${b._id}`), ...deliveries.map((d) => `delivery-${d._id}`)]
   const allItems = [...bookings, ...deliveries].flatMap((d) => ((d.items ?? []) as Item[]).map((i) => i.name))
-  const [tickets, images] = await Promise.all([
+  const [tickets, images, tableOrders] = await Promise.all([
     kitchenTickets(db).find({ _id: { $in: ticketIds } }, { projection: { status: 1 } }).toArray(),
     dishImages(db, allItems),
+    db.collection('orders').find({ booking_id: { $in: bookings.map((b) => String(b._id)) }, status: { $ne: 'cancelled' } }, { projection: { booking_id: 1 } }).toArray(),
   ])
+  const orderedFor = new Set(tableOrders.map((o) => String(o.booking_id)))
   const kitchenOf = new Map(tickets.map((t) => [t._id, t.status]))
   const items = (list: unknown) => withImages(((list ?? []) as Item[]).map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })), images)
 
@@ -96,6 +99,7 @@ export async function myOrders(): Promise<MyOrders> {
       fish_type: b.fish_type ?? null,
       status: b.status,
       items: items(b.items),
+      ordered: orderedFor.has(String(b._id)),
       items_total: needsWeighing(b.fresh_catch) ? null : (b.items_total ?? null),
       table_charge: b.fresh_catch?.table_charge ?? null,
       cooking_minutes: b.cooking_minutes ?? null,

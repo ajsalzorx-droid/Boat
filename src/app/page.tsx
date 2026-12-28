@@ -8,6 +8,7 @@ import Testimonials from "@/components/Testimonials";
 import Gallery from "@/components/Gallery";
 import Location from "@/components/Location";
 import Footer from "@/components/Footer";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import { whatsapp } from "@/lib/whatsapp";
 import { getBusinessInfo, pageMetadata } from "@/lib/seo-data";
 import { restaurantJsonLd } from "@/lib/seo";
@@ -55,7 +56,9 @@ export default async function Home() {
           {/* Left: full-color image, no overlay */}
           <div className="relative overflow-hidden min-h-[420px]">
             <img
-              src={manifesto.fields.image}
+              src={photoSrc(manifesto.fields.image, 1200)}
+              srcSet={photoSrcSet(manifesto.fields.image)}
+              sizes="(min-width: 768px) 75vw, 130vw"
               alt={manifesto.fields.image_alt}
               loading="lazy"
               className="absolute inset-0 w-full h-full object-cover scale-[1.04] hover:scale-100 transition-transform duration-[2s] ease-out"
@@ -88,7 +91,9 @@ export default async function Home() {
         <section className="relative min-h-[92vh] overflow-hidden flex items-center justify-center group">
           {/* Background photo — full color */}
           <img
-            src={visit.fields.image}
+            src={photoSrc(visit.fields.image, 1600)}
+            srcSet={photoSrcSet(visit.fields.image)}
+            sizes="(min-width: 768px) 100vw, 200vw" // on a phone the section is tall: the crop needs a wider photo
             alt={visit.fields.image_alt}
             loading="lazy"
             className="absolute inset-0 w-full h-full object-cover scale-[1.04] transition-transform duration-[16s] ease-linear group-hover:scale-[1.08]"

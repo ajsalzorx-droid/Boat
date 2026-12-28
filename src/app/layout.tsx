@@ -26,6 +26,7 @@ const cormorant = localFont({
     { path: "./fonts/cormorant-italic.woff2", weight: "300 400", style: "italic" },
   ],
   variable: "--font-cormorant-garamond",
+  preload: false, // only a few quotes further down: downloaded when a page shows one
   adjustFontFallback: "Times New Roman",
 });
 
@@ -34,6 +35,7 @@ const outfit = localFont({
   weight: "300 600",
   style: "normal",
   variable: "--font-outfit",
+  preload: false, // only on /links
 });
 
 import SmoothScroll from "@/components/SmoothScroll";

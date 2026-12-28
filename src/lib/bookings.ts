@@ -483,6 +483,20 @@ export function canOrderAtTable(
   return ids[0] // one table to order against; a booking of several is ordered under its first
 }
 
+// Can this booking's customer add food to it from My Orders?
+//   'now'    = the visit is on: an order at their table (canOrderAtTable above)
+//   'before' = the visit is still to come and no food was chosen yet: it becomes the booking's pre-order
+//   null     = no (over, cancelled, no table chosen yet, or the pre-order is already made)
+export function bookingFood(
+  b: { type: string; status: string; table: string | null; date: string; time: string; items?: unknown[] | null },
+  now = Date.now(),
+): 'now' | 'before' | null {
+  if (canOrderAtTable(b, now)) return 'now'
+  if (b.type !== 'table' || (b.status !== 'new' && b.status !== 'confirmed')) return null
+  if (!tableIds(b.table).length || b.table === ANY_TABLE || b.items?.length) return null
+  return visitAt(b.date, b.time).getTime() > now ? 'before' : null
+}
+
 // What a table is at one chosen date and time, for Our Tables (/tables).
 // A status the restaurant set by hand in Admin -> Tables (reserved, occupied, not available) takes
 // the table out of use at every time of the dates it counts for (tablesOn), so it wins. Otherwise the table is booked only if a booking

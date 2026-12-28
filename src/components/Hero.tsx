@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useSection } from "@/context/ContentContext";
-import { cdnVideo } from "@/lib/cdn";
+import { cdnVideo, photoSrc } from "@/lib/cdn";
 import { Heading, StyledHeading } from "./ContentText";
 
 // The YouTube link (Catbo on the play button) is a floating button now (src/components/FloatingActions.tsx)
@@ -19,13 +19,13 @@ export default function Hero() {
         muted
         loop
         playsInline
-        poster={c.fields.image}
+        poster={photoSrc(c.fields.image, 800)} // only shown until the video plays
         className="absolute inset-0 w-full h-full object-cover"
       >
         <source src={cdnVideo("/hero.mp4")} type="video/mp4" />
         {/* Fallback image if video fails */}
         <img
-          src={c.fields.image}
+          src={photoSrc(c.fields.image, 800)}
           alt={c.fields.image_alt}
           className="absolute inset-0 w-full h-full object-cover"
         />

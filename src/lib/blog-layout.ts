@@ -93,7 +93,5 @@ export function blogPieces(blocks: BlogBlock[]): BlogPiece[] {
 export const blogContents = (pieces: BlogPiece[]) =>
   pieces.flatMap((p) => (p.type === 'heading' && (p.level === 'h1' || p.level === 'h2') ? [{ id: p.id, text: p.text }] : []))
 
-// A photo on Cloudinary in the size (and format) the screen needs; other addresses are unchanged
-const CLOUDINARY = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(?=v\d|boat\/|images\/)/
-export const blogSrc = (src: string, width: number) => src.replace(CLOUDINARY, `$1f_auto,q_auto,c_limit,w_${width}/`)
-export const blogSrcSet = (src: string) => (CLOUDINARY.test(src) ? [480, 800, 1200, 1600].map((w) => `${blogSrc(src, w)} ${w}w`).join(', ') : undefined)
+// Blog photos in the size the screen needs (src/lib/cdn.ts)
+export { photoSrc as blogSrc, photoSrcSet as blogSrcSet } from './cdn'

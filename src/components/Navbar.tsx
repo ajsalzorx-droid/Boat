@@ -372,6 +372,7 @@ export default function Navbar() {
             <li>
               <Link
                 href={REWARDS_HREF}
+                prefetch={false} // see FloatingActions: that page's big picture would load on every page
                 title={nav.nav_game || "Play & Win"}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#C49A3C]/60 p-1.5 min-[1440px]:px-3 min-[1440px]:py-1 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy text-[11px] min-[1280px]:text-[13px] min-[1600px]:text-[14px] font-medium tracking-[0.5px] min-[1280px]:tracking-[1.2px] min-[1600px]:tracking-[1.5px] uppercase transition-colors whitespace-nowrap"
               >
@@ -446,6 +447,7 @@ export default function Navbar() {
           {/* Play & Win: the rewards page (My Orders is in the menu; its updates show on the menu button) */}
           <Link
             href={REWARDS_HREF}
+            prefetch={false} // see FloatingActions: that page's big picture would load on every page
             title={nav.nav_game || "Play & Win"}
             aria-label={nav.nav_game || "Play & Win"}
             className="flex items-center justify-center rounded-full border border-[#C49A3C]/60 p-1.5 text-[#C49A3C] hover:bg-[#C49A3C] hover:text-navy transition-colors"
