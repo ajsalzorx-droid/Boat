@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import { ArrowRight } from "lucide-react";
 import { useSection } from "@/context/ContentContext";
 import { Heading, StyledHeading } from "./ContentText";
@@ -10,7 +11,7 @@ export default function Origin() {
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 min-h-[90vh]">
       <div className="relative overflow-hidden bg-ink min-h-[400px]">
-        <img src={c.fields.image} alt={c.fields.image_alt} loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+        <img src={photoSrc(c.fields.image, 1200)} srcSet={photoSrcSet(c.fields.image)} sizes="(min-width: 768px) 75vw, 130vw" alt={c.fields.image_alt} loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-br from-navy/30 to-transparent"></div>
       </div>
 

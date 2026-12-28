@@ -20,7 +20,7 @@ import { FISH_TAG, MENU_TAG, STYLES_TAG, getActiveMenuItems, getLiveOffers, read
 import { dubaiDay, MAX_OFFER_PERCENT, unitPrice, type Offer, type OfferScope } from '@/lib/offers'
 import { markPlayed } from '@/lib/game-played'
 import { isGameTablet, setGameTablet } from '@/lib/game-tablet'
-import { addDays, joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, confirmationMessage, clockOn, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
+import { addDays, joinTables, MAX_TABLE_NUMBER, MAX_TABLE_SEATS, tableId, tableIds, type TableArea, type TableStatus, ANY_TABLE, bookingFood, confirmationMessage, clockOn, currentSlot, daySlots, dubaiNow, shownTableStatus, tablesOn, formatDate, formatTime, tableLabel, tableStatusLabel, TABLE_AREAS, TABLE_HOLDING_STATUSES, visitAt, visitDate, whatsappDigits, type BookingStatus, type BookingType, type PreorderItem } from '@/lib/bookings'
 import { broadcastOffer, offerBroadcastReady, subscriberCount } from '@/lib/offer-broadcast'
 import { deliveryWhatsappReady, sendConfirmation, sendDeliveryConfirmation, sendGameClaimed, sendText, whatsappApiReady, whatsappChatReady } from '@/lib/whatsapp-api'
 import { CHEF_NAME_MAX, type Chef, type KitchenInfo, type KitchenItem } from '@/lib/kitchen'
@@ -43,7 +43,7 @@ import {
   type StyleCharges,
 } from '@/lib/fresh-catch'
 import { cancelKitchen, dishImages, kitchenChefs, kitchenTickets, withImages } from '@/lib/kitchen-data'
-import { bookingAtTable, getPublicTables, getTables, guestsAtTables, releaseTables, tableHolders, tablesCollection, tablesTaken } from '@/lib/tables-data'
+import { bookingAtTable, bookingsByTable, getPublicTables, getTables, guestsAtTables, releaseTables, tableHolders, tablesCollection, tablesTaken } from '@/lib/tables-data'
 import { getBusinessInfo } from '@/lib/seo-data'
 import { withTablesLocked } from '@/lib/table-locks'
 import { SIGN_OFF } from '@/lib/message-sign-off'
@@ -53,6 +53,7 @@ import { formatPrice } from '@/lib/offers'
 import type { ClaimDoc } from '@/components/catbo-race/claims'
 import { dishWithChoices, savedChoices, type DishChoices } from '@/lib/dish-options'
 import { priceLines, type OrderLine } from '@/lib/order-pricing'
+import { addPreorder, sendPreorderToKitchen, type PreorderBooking } from '@/lib/preorder'
 import { orderTotals } from '@/lib/revenue'
 import { cancelOrderAndParent, completeServedOrders } from '@/lib/order-links'
 import { weighedEvent, type WeighedDoc } from '@/lib/desk-events'
@@ -779,6 +780,16 @@ async function queueInKitchen(db: Db, id: string): Promise<'queued' | 'already' 
   return 'queued'
 }
 
+// Where a message about an order goes: the number on the order, or for one the desk took at a table
+// (which has none) the number of the booking it is filed under
+async function orderPhone(db: Db, order: IdDoc | null) {
+  if (order && !order.phone && order.booking_id) {
+    const b = await db.collection<IdDoc>('bookings').findOne({ _id: String(order.booking_id) }, { projection: { phone: 1 } })
+    return whatsappDigits(String(b?.phone ?? ''))
+  }
+  return whatsappDigits(String(order?.phone ?? ''))
+}
+
 // "Tell the customer": a WhatsApp message that the chef has started on their order. Only once a
 // chef has pressed Start (the button is off until then), and once.
 // minutes: how long until it is ready (the admin picks it from the list); note: a short note for the
@@ -790,8 +801,8 @@ export async function notifyCookingStarted(id: string, minutes?: number, note?: 
     const ticket = await kitchenTickets(db).findOne({ _id: String(id) })
     if (!ticket || (ticket.status !== 'cooking' && ticket.status !== 'done')) fail('The kitchen has not started this order yet.')
     // Sent before: it can go again (e.g. it did not arrive)
-    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1, delivery_id: 1 } })
-    const phone = whatsappDigits(String(order?.phone ?? ''))
+    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1, delivery_id: 1, booking_id: 1 } })
+    const phone = await orderPhone(db, order)
     if (phone.length < 8) fail('This order has no WhatsApp number.')
     if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
     const from = order?.source === 'delivery' ? await db.collection<IdDoc>('deliveries').findOne({ _id: String(order.delivery_id) }, { projection: { takeaway: 1, fresh_catch: 1 } }) : null
@@ -902,8 +913,8 @@ export async function notifySentToKitchen(id: string, note?: string) {
     const extraNote = customerNoteText(note)
     const ticket = await kitchenTickets(db).findOne({ _id: String(id) })
     if (!ticket || ticket.status === 'cancelled') fail('This order has not gone to the kitchen yet.')
-    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1 } })
-    const phone = whatsappDigits(String(order?.phone ?? ''))
+    const order = await db.collection<IdDoc>('orders').findOne({ _id: String(id) }, { projection: { name: 1, phone: 1, source: 1, booking_id: 1 } })
+    const phone = await orderPhone(db, order)
     if (phone.length < 8) fail('This order has no WhatsApp number.')
     if (!whatsappChatReady()) fail("Sending from Boat's WhatsApp number isn't set up yet.")
     const dishes = ticket.items.map((i) => `${i.quantity} x ${dishWithChoices(i)}`).join(', ')
@@ -1446,6 +1457,8 @@ export type OrderSourceInfo = {
 
 // ---------- Bookings (table reservations + fish preparation, from /book) ----------
 
+export type BookingTableOrder = { id: string; items: KitchenItem[]; total: number; timestamp: string; kitchen: KitchenInfo | null }
+
 export type BookingRow = Plain<{
   type: BookingType
   name: string
@@ -1465,6 +1478,7 @@ export type BookingRow = Plain<{
   cooking_minutes?: number | null // the pre-order's cooking time, set when confirmed
   customer_note?: string | null // the admin's note to the customer, typed when confirming
   kitchen?: KitchenInfo | null // the pre-order on the kitchen screen: waiting, cooking (by whom), done
+  table_orders?: BookingTableOrder[] // food ordered at the table (by the desk or the guests), besides the pre-order
   ready_notified_at?: string | null // "table ready" sent on WhatsApp
   complete_notified_at?: string | null // "visit complete" (thank you) sent on WhatsApp
   whatsapp_sent_at?: string | null // confirmation sent through the WhatsApp API
@@ -1509,23 +1523,32 @@ export async function listBookings(page: number, pageSize: number, type: Booking
     }
     // whatsappApi: Confirm sends the message itself (else the admin page opens WhatsApp to tap Send)
     // The pre-ordered dishes with their photos (the cards show them), and what the kitchen is doing
-    // with them (its record is "booking-<id>")
+    // with them (its record is "booking-<id>"); and the food ordered at the table, filed under the booking
+    const tableOrders = await db
+      .collection<IdDoc>('orders')
+      .find({ booking_id: { $in: docs.map((d) => String(d._id)) }, source: { $nin: ['booking'] }, status: { $ne: 'cancelled' } }, { projection: { booking_id: 1, items: 1, total: 1, timestamp: 1 } })
+      .sort({ timestamp: 1 })
+      .toArray()
     const [images, tickets] = await Promise.all([
-      dishImages(db, docs.flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
-      kitchenTickets(db).find({ _id: { $in: docs.map((d) => `booking-${d._id}`) } }).toArray(),
+      dishImages(db, [...docs, ...tableOrders].flatMap((d) => ((d.items ?? []) as { name: string }[]).map((i) => i.name))),
+      kitchenTickets(db).find({ _id: { $in: [...docs.map((d) => `booking-${d._id}`), ...tableOrders.map((o) => o._id)] } }).toArray(),
     ])
     const ticketOf = new Map(tickets.map((t) => [t._id, t]))
     const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null)
     return {
       bookings: docs.map((d) => {
         const row = toPlain(d) as unknown as BookingRow
-        const t = ticketOf.get(`booking-${row.id}`)
+        const kitchenOf = (id: string): KitchenInfo | null => {
+          const t = ticketOf.get(id)
+          return t ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), in_kitchen_notified_at: iso(t.in_kitchen_notified_at) } : null
+        }
         return {
           ...row,
           ...(row.items && { items: withImages(row.items, images) }),
-          kitchen: t
-            ? { status: t.status, chef: t.chef, sent_at: iso(t.sent_at)!, started_at: iso(t.started_at), completed_at: iso(t.completed_at), customer_notified_at: iso(t.customer_notified_at), in_kitchen_notified_at: iso(t.in_kitchen_notified_at) }
-            : null,
+          kitchen: kitchenOf(`booking-${row.id}`),
+          table_orders: tableOrders
+            .filter((o) => o.booking_id === row.id)
+            .map((o) => ({ id: o._id, items: withImages((o.items ?? []) as KitchenItem[], images), total: Number(o.total) || 0, timestamp: iso(o.timestamp as Date)!, kitchen: kitchenOf(o._id) })),
         }
       }),
       total,
@@ -1635,48 +1658,6 @@ export async function setBookingStatus(id: string, status: BookingStatus, cookin
     if (status !== 'confirmed' || before.status === 'confirmed') return { whatsapp: 'off' }
     return sendBookingConfirmation(db, row)
   })
-}
-
-// The pre-order's cooking time, and when the kitchen starts it: that long before the guests come
-// (the visit is a Dubai date and time; a visit after midnight is on the next day, see visitDate)
-function preorderTiming(b: BookingRow) {
-  if (!b.cooking_minutes) return { cooking_minutes: null, cook_at: null }
-  const visit = visitAt(b.date, b.time)
-  return { cooking_minutes: b.cooking_minutes, cook_at: new Date(visit.getTime() - b.cooking_minutes * 60_000) }
-}
-
-// A confirmed booking's pre-order as a kitchen order (source 'booking', with when the guests come).
-// Keyed by the booking, so confirming again never adds it twice; a cancelled one comes back, a
-// completed one (already cooked) stays done.
-async function sendPreorderToKitchen(db: Db, b: BookingRow) {
-  const items = b.items ?? []
-  const orders = db.collection<IdDoc>('orders')
-  const id = `booking-${b.id}`
-  const existing = await orders.findOne({ _id: id }, { projection: { status: 1 } })
-  if (existing) {
-    if (existing.status === 'cancelled') await orders.updateOne({ _id: id }, { $set: { status: 'pending', timestamp: new Date(), ...preorderTiming(b) } })
-    return
-  }
-  await orders.updateOne(
-    { _id: id },
-    {
-      $set: { status: 'pending' },
-      $setOnInsert: {
-        booking_id: b.id,
-        source: 'booking',
-        table: b.table && b.table !== ANY_TABLE ? tableLabel(b.table) : 'Booking',
-        name: b.name,
-        phone: b.phone,
-        items: items.map((i) => ({ name: i.name, quantity: i.quantity, ...savedChoices(i) })),
-        total: b.items_total ?? Math.round(items.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100,
-        booking_date: formatDate(visitDate(b.date, b.time)),
-        booking_time: formatTime(b.time),
-        ...preorderTiming(b),
-        timestamp: new Date(),
-      },
-    },
-    { upsert: true }
-  )
 }
 
 const NOT_SET_UP = "Sending from Boat's WhatsApp number isn't set up yet (an approved Wati template is needed)."
@@ -2632,8 +2613,9 @@ export async function newOrderCounts() {
       db.collection('deliveries').countDocuments({ status: 'new', ...KIND_QUERY.takeaway }),
       db.collection('bookings').find({ created_at: { $gte: since } }, { projection: { name: 1, date: 1, time: 1, created_at: 1, type: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
       db.collection('deliveries').find({ created_at: { $gte: since } }, { projection: { name: 1, created_at: 1, items_total: 1, fresh_catch: 1, takeaway: 1 } }).sort({ created_at: -1 }).limit(EVENTS_MAX).toArray(),
-      // Menu orders only (a delivery's or booking's kitchen order is told as the delivery / booking)
-      db.collection('orders').find({ timestamp: { $gte: since }, source: { $in: [null] } }, { projection: { name: 1, table: 1, timestamp: 1 } }).sort({ timestamp: -1 }).limit(EVENTS_MAX).toArray(),
+      // Menu orders only (a delivery's or booking's kitchen order is told as the delivery / booking),
+      // and food a customer added to their booking after it was confirmed
+      db.collection('orders').find({ timestamp: { $gte: since }, $or: [{ source: { $in: [null] } }, { added_later: true }] }, { projection: { name: 1, table: 1, timestamp: 1, source: 1 } }).sort({ timestamp: -1 }).limit(EVENTS_MAX).toArray(),
       kitchenTickets(db)
         .find({ status: { $ne: 'cancelled' }, $or: [{ started_at: { $gte: since } }, { completed_at: { $gte: since } }] }, { projection: { name: 1, chef: 1, started_at: 1, completed_at: 1, source: 1, table: 1 } })
         .sort({ started_at: -1 })
@@ -2691,7 +2673,7 @@ export async function newOrderCounts() {
         detail: `Bill ${c.redeem_bill_no ?? ''} · ${formatPercent(c.percent)}% off · code ${c.code}`,
         href: `/admin/game-claims?code=${c.code}`, // that customer's card, the bill number in it
       })),
-      ...newOrders.map((o) => ({ key: `order:${o._id}`, kind: 'order' as const, at: iso(o.timestamp), name: String(o.name ?? ''), chef: '', detail: where(null, o.table), href: '/admin' })),
+      ...newOrders.map((o) => ({ key: `order:${o._id}`, kind: 'order' as const, at: iso(o.timestamp), name: String(o.name ?? ''), chef: '', detail: where(o.source, o.table), href: '/admin' })),
       ...weighedBookings.flatMap((b) => weighedEvent(b as WeighedDoc, 'booking') ?? []),
       ...weighedDeliveries.flatMap((d) => weighedEvent(d as WeighedDoc, 'delivery') ?? []),
       ...tickets.flatMap((t) => {
@@ -2808,7 +2790,9 @@ export async function removeStaffAccount(usernameTyped: string) {
 
 export type TableOrderResult = { total: number; table: string; name: string }
 
-export async function placeTableOrder(table: string, lines: OrderLine[]): Promise<ActionResult<TableOrderResult>> {
+// bookingId: whose food it is, as the desk picked: a booking of this table (now or later today), or null =
+// guests without a booking. Left out: the booking sitting there now, if any.
+export async function placeTableOrder(table: string, lines: OrderLine[], bookingId?: string | null): Promise<ActionResult<TableOrderResult>> {
   return withDesk(async (db) => {
     const id = String(table ?? '').trim()
     // The same shape a QR code at the table sends (src/app/menu/actions.ts), so both kinds of order
@@ -2820,7 +2804,21 @@ export async function placeTableOrder(table: string, lines: OrderLine[]): Promis
     const priced = await priceLines(db, lines)
     if (!priced.ok) fail(priced.error)
 
-    const booking = await bookingAtTable(db, id)
+    let booking: { id: string; name: string } | null = null
+    if (bookingId === undefined) booking = await bookingAtTable(db, id)
+    else if (bookingId !== null) {
+      booking = (await bookingsByTable(db))[id]?.find((b) => b.id === String(bookingId)) ?? null
+      const doc = booking && (await db.collection<IdDoc>('bookings').findOne({ _id: booking.id }))
+      if (!booking || !doc || doc.status !== 'confirmed') fail('That booking has changed. Please choose the table again.')
+      // Before the visit, and no food on the booking yet: it is the booking's pre-order. The kitchen sees
+      // when the guests come, and the booking has its message buttons
+      const b = { ...doc, id: doc._id } as unknown as PreorderBooking & { type: string; status: BookingStatus; table: string | null }
+      if (bookingFood(b) === 'before') {
+        if (!(await addPreorder(db, b, priced.items, priced.total))) fail('That booking has just changed. Please choose the table again.')
+        await queueInKitchen(db, `booking-${b.id}`)
+        return { total: priced.total, table: tableLabel(id), name: b.name }
+      }
+    }
     const name = booking?.name ? String(booking.name) : tableLabel(id)
     const orderId = newId()
     await db.collection<IdDoc>('orders').insertOne({
@@ -2865,7 +2863,8 @@ export async function tableOrderSetup() {
         spice_choice: d.spice_choice,
       }))
     // Which tables have guests from a booking right now: the desk sees whose table it is
-    const guestOf = await guestsAtTables(db)
-    return { tables, dishes, guestOf }
+    // and the bookings of each table still to come today, to pick whose order it is
+    const [guestOf, bookingsOf] = await Promise.all([guestsAtTables(db), bookingsByTable(db)])
+    return { tables, dishes, guestOf, bookingsOf }
   })
 }

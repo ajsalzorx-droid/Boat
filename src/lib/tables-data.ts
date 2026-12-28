@@ -1,7 +1,7 @@
 import 'server-only'
 import type { Db } from 'mongodb'
 import { getDb } from '@/lib/mongodb'
-import { addDays, ANY_TABLE, bookingSeated, DEFAULT_TABLES, dubaiNow, guestsAreIn, holdsTableAt, TABLE_AREAS, TABLE_HOLDING_STATUSES, tableIds, type Table, type TableArea, type TableStatus } from '@/lib/bookings'
+import { addDays, ANY_TABLE, bookingSeated, canOrderAtTable, DEFAULT_TABLES, dubaiNow, guestsAreIn, holdsTableAt, TABLE_AREAS, TABLE_HOLDING_STATUSES, tableIds, visitAt, type Table, type TableArea, type TableStatus } from '@/lib/bookings'
 
 // The restaurant's tables in the database (Admin -> Tables). The first read copies in the tables the
 // restaurant started with (Inside 1-10, Outside 1-36), so the booking form never starts empty.
@@ -118,6 +118,22 @@ async function bookingsNow(db: Db) {
 export async function bookingAtTable(db: Db, table: string, phone?: string): Promise<{ id: string; name: string } | null> {
   const found = bookingSeated(await bookingsNow(db), table, Date.now(), phone)
   return found ? { id: String(found._id), name: String(found.name ?? '') } : null
+}
+
+// The confirmed bookings of each table that are on now or still to come today, soonest first, for the
+// desk's Table Order: it picks whose food it is. seated: the guests an order goes to by itself
+export type TableBooking = { id: string; name: string; time: string; seated: boolean }
+export async function bookingsByTable(db: Db, now = Date.now()): Promise<Record<string, TableBooking[]>> {
+  const rows = (await bookingsNow(db)).filter((b) => canOrderAtTable({ ...b, type: 'table', status: 'confirmed' }, now) || visitAt(b.date, b.time).getTime() > now)
+  const byTable: Record<string, TableBooking[]> = {}
+  for (const t of new Set(rows.flatMap((b) => tableIds(b.table)))) {
+    const seated = bookingSeated(rows, t, now)
+    byTable[t] = rows
+      .filter((b) => tableIds(b.table).includes(t))
+      .sort((x, y) => visitAt(x.date, x.time).getTime() - visitAt(y.date, y.time).getTime())
+      .map((b) => ({ id: String(b._id), name: String(b.name ?? ''), time: b.time, seated: b === seated }))
+  }
+  return byTable
 }
 
 // Every table with a booking sitting at it right now, as { "in-3": "Sam" }

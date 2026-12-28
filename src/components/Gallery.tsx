@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import { useSection } from "@/context/ContentContext";
 
 export default function Gallery() {
@@ -25,7 +26,9 @@ export default function Gallery() {
           {mobileImages.map((photo, i) => (
             <div key={i} aria-hidden={i >= images.length || undefined} className="relative w-1/3 shrink-0 aspect-[3/5] overflow-hidden">
               <img
-                src={photo.image}
+                src={photoSrc(photo.image, 800)}
+                srcSet={photoSrcSet(photo.image)}
+                sizes="80vw" // a third of the screen, but tall: the crop needs a wider photo
                 alt={i >= images.length ? "" : photo.alt}
                 loading="lazy"
                 className="w-full h-full object-cover"
@@ -41,7 +44,9 @@ export default function Gallery() {
         {images.map((photo, i) => (
           <div key={i} className="relative overflow-hidden group">
             <img
-              src={photo.image}
+              src={photoSrc(photo.image, 800)}
+              srcSet={photoSrcSet(photo.image)}
+              sizes="40vw"
               alt={photo.alt}
               loading="lazy"
               className="w-full h-full object-cover transition-all duration-[800ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"

@@ -19,8 +19,9 @@ const PAW = [
 // The clip's right edge cuts through the cat, so the cat is sized to fit between the button and
 // the screen edge: at most this many px of it go past the edge
 const EDGE_OVERFLOW = 8;
-const LOAD_MS = 1000; // start downloading the clip once the page has settled
-const FIRST_RUN_MS = 3000;
+// Counted from when the page has fully loaded, so the cat never slows the page itself down
+const LOAD_MS = 2500; // start downloading the clip
+const FIRST_RUN_MS = 5000;
 const REPEAT_MS = 7000; // pause after the cat has left before it comes again
 const FISH_AWAY_MS = 3000;
 const STUCK_MS = 6000; // the clip has not moved on for this long (slow network, paused by the phone): give up, try again later
@@ -232,15 +233,20 @@ export default function CatFishGrab({
       next();
     };
 
-    timeouts.push(
-      window.setTimeout(() => {
-        video.src = CLIP;
-        video.load();
-      }, LOAD_MS),
-      window.setTimeout(run, FIRST_RUN_MS),
-    );
+    const begin = () => {
+      timeouts.push(
+        window.setTimeout(() => {
+          video.src = CLIP;
+          video.load();
+        }, LOAD_MS),
+        window.setTimeout(run, FIRST_RUN_MS),
+      );
+    };
+    if (document.readyState === "complete") begin();
+    else window.addEventListener("load", begin, { once: true });
 
     return () => {
+      window.removeEventListener("load", begin);
       timeouts.forEach(clearTimeout);
       stopWaiting();
       stop();

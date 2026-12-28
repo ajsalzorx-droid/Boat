@@ -72,9 +72,16 @@ const nextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           // Features the site never uses are switched off
           // Location: this site only (the discount game checks the player is at the restaurant).
+          // Camera: this site only (My Orders scans the QR code on the table; the browser still asks first).
           // Microphone: this site only (Catbo's "talk to me" voice input; the browser still asks first)
-          { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(self), payment=(), usb=()" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()" },
         ],
+      },
+      // Pictures, clips and sounds in public/: kept by the browser and the CDN for a week (the default
+      // asks the server again on every visit). Changed one? Give it a new file name to show it at once
+      {
+        source: "/:folder(images|video|sounds)/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }],
       },
     ];
   },

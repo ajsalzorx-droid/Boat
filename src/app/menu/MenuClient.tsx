@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ShoppingBag, Plus, Minus, X, Check, Utensils, Truck, Tag, ChevronLeft, ChevronRight } from "lucide-react";
 import { TABLE_AREAS, tableLabel, type Table } from "@/lib/bookings";
+import { photoSrc, photoSrcSet } from "@/lib/cdn";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FlipBookPopup from "@/components/FlipBookPopup";
@@ -12,10 +13,11 @@ import TabScroller from "@/components/TabScroller";
 import { scrollPageTo } from "@/components/SmoothScroll";
 import { MENU_CATEGORIES, type MenuItem } from "@/data/menu";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useSection } from "@/context/ContentContext";
 import { StyledHeading } from "@/components/ContentText";
-import { placeOrder, type PlaceOrderResult } from "./actions";
+import { placeBookingOrder, placeOrder, type PlaceOrderResult } from "./actions";
 import { formatPrice, unitPrice } from "@/lib/offers";
 import { flyToCart } from "@/lib/fly-to-cart";
 import PhoneVerify from "@/components/PhoneVerify";
@@ -30,8 +32,11 @@ const MENU_PAGE_SIZE = 9;
 
 // Dishes come from the server (page.tsx), so they are in the HTML Google reads.
 // tableNumber = ?table= from the QR code on the restaurant table. openOffers = ?offers (from the
-// homepage offers popup): start on the Offers tab.
-export default function MenuClient({ initialItems, menuCategories = MENU_CATEGORIES, subcategories = {}, tableNumber, openOffers = false, openDish = null, tables = [] }: { initialItems: MenuItem[]; menuCategories?: string[]; subcategories?: Record<string, string[]>; tableNumber: string | null; openOffers?: boolean; openDish?: string | null; tables?: Table[] }) {
+// homepage offers popup): start on the Offers tab. forBooking = the customer's own table booking, from
+// My Orders: the food is for it (now = the visit is on; otherwise it is their pre-order).
+export default function MenuClient({ initialItems, menuCategories = MENU_CATEGORIES, subcategories = {}, tableNumber, forBooking = null, openOffers = false, openDish = null, tables = [] }: { initialItems: MenuItem[]; menuCategories?: string[]; subcategories?: Record<string, string[]>; tableNumber: string | null; forBooking?: { id: string; now: boolean; visit: string } | null; openOffers?: boolean; openDish?: string | null; tables?: Table[] }) {
+  const router = useRouter();
+  const preorder = !!forBooking && !forBooking.now;
   const { cart, addToCart, updateQuantity, clearCart, cartTotal, cartCount, isCartOpen, setIsCartOpen, setAtTable } = useCart();
   // At a table its order bar shows at the bottom (the floating buttons move up for it)
   useEffect(() => {
@@ -138,8 +143,9 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
   };
 
   const submitOrder = async () => {
-    if (customer.name.trim().length < 2) return setOrderError("Please enter your name.");
-    if (customer.phone.replace(/\D/g, "").length < 7) return setOrderError("Please enter your phone number.");
+    // A booking has its name and number already
+    if (!forBooking && customer.name.trim().length < 2) return setOrderError("Please enter your name.");
+    if (!forBooking && customer.phone.replace(/\D/g, "").length < 7) return setOrderError("Please enter your phone number.");
     setOrderError(null);
     setOrderStatus('submitting');
 
@@ -147,7 +153,11 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
     // browser can't choose the total or insert into orders directly.
     let result: PlaceOrderResult;
     try {
-      result = await placeOrder(tableNumber || typedTable.trim() || null, cart.map(c => ({ id: c.item.id, quantity: c.quantity, ...c.choices })), { hp: "", ms: Date.now() - openedAt.current }, customer);
+      const lines = cart.map(c => ({ id: c.item.id, quantity: c.quantity, ...c.choices }));
+      const guard = { hp: "", ms: Date.now() - openedAt.current };
+      result = forBooking && tableNumber
+        ? await placeBookingOrder(forBooking.id, tableNumber, lines, guard)
+        : await placeOrder(tableNumber || typedTable.trim() || null, lines, guard, customer);
     } catch (e) {
       console.error("Unexpected error saving order:", e);
       result = { ok: false, error: "Could not send your order. Please try again or ask a waiter." };
@@ -163,7 +173,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
     setVerifying(false);
 
     // Order sent: the form starts empty again (name, number, table) and the cart is emptied
-    try {
+    if (!forBooking) try {
       localStorage.removeItem("order-customer");
     } catch {}
     setOrderStatus('complete');
@@ -174,6 +184,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
       setIsConfirming(false);
       setOrderStatus('idle');
       setIsCartOpen(false);
+      if (forBooking) router.push("/my-orders"); // the card there shows the food now
     }, 2000);
   };
 
@@ -187,15 +198,16 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
         {/* Hero Section */}
         <section className="relative pt-44 pb-24 px-8 md:px-20 bg-navy text-white overflow-hidden">
           <div className="absolute inset-0">
-            <img src={hero.image} alt={hero.image_alt} className="w-full h-full object-cover" loading="eager" />
+            <img src={photoSrc(hero.image, 1200)} srcSet={photoSrcSet(hero.image)} sizes="100vw" alt={hero.image_alt} className="w-full h-full object-cover" loading="eager" fetchPriority="high" />
           </div>
           <div className="absolute inset-0 bg-gradient-to-t from-navy/80 via-navy/20 to-transparent"></div>
           <div className="absolute inset-0 bg-navy/20"></div>
 
           <div className="relative z-10 max-w-4xl">
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              // Visible from the first paint (only slides up): it must not wait for JavaScript
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.8 }}
             >
               <div className="flex flex-wrap items-center gap-6 mb-8">
@@ -204,7 +216,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 </Link>
                 {tableNumber && (
                   <div className="flex items-center gap-2 bg-ocean text-navy px-4 py-1.5 rounded-full text-[10px] font-bold tracking-[2px] uppercase">
-                    <Utensils size={12} /> {tableLabel(tableNumber)}
+                    <Utensils size={12} /> {tableLabel(tableNumber)}{preorder && ` · ${forBooking.visit}`}
                   </div>
                 )}
               </div>
@@ -212,7 +224,9 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 {hero.title}
               </StyledHeading>
               <p className="text-[15px] text-white/60 max-w-xl leading-relaxed font-light">
-                {tableNumber
+                {preorder
+                  ? "Choose your dishes: we add them to your table booking and have them ready for your visit."
+                  : tableNumber
                   ? hero.body_table
                   : hero.body}
               </p>
@@ -273,7 +287,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
         <section className="px-8 md:px-20 py-20 min-h-[50vh]" aria-labelledby="menu-dishes-title">
           <h2 id="menu-dishes-title" className="sr-only">{activeCategory === "All" ? "All dishes" : sub ? `${activeCategory}: ${sub}` : activeCategory}</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12">
-            <AnimatePresence mode="popLayout">
+            <AnimatePresence mode="popLayout" initial={false}>
             {filteredItems.map((item, i) => {
               const onPage = Math.floor(i / MENU_PAGE_SIZE) === currentPage;
               return (
@@ -292,7 +306,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                   {/* The page's first row loads right away; the rest only when scrolled near (lazy:
                       a hidden page's pictures don't load until it is shown) */}
                   {item.image ? (
-                    <img src={item.image} alt={item.name} loading={onPage && i % MENU_PAGE_SIZE < 3 ? "eager" : "lazy"} decoding="async" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                    <img src={photoSrc(item.image, 800)} srcSet={photoSrcSet(item.image)} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" alt={item.name} loading={onPage && i % MENU_PAGE_SIZE < 3 ? "eager" : "lazy"} decoding="async" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                   ) : (
                     // A dish saved without a photo: a plain tile instead of an empty src
                     <div role="img" aria-label={item.name} className="w-full h-full bg-cream flex items-center justify-center text-navy/25">
@@ -466,8 +480,8 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
               >
                 <div className="p-8 flex items-center justify-between border-b border-navy/10">
                   <div className="flex flex-col">
-                    <h2 className="font-playfair text-3xl font-bold">{tableNumber ? "Dine-in Order" : "Order"}</h2>
-                    {tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1">{tableLabel(tableNumber)}</span>}
+                    <h2 className="font-playfair text-3xl font-bold">{preorder ? "Pre-order" : tableNumber ? "Dine-in Order" : "Order"}</h2>
+                    {tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1">{tableLabel(tableNumber)}{preorder && ` · ${forBooking.visit}`}</span>}
                     {!tableNumber && <span className="text-[9px] tracking-[2px] uppercase text-ocean font-bold mt-1 flex items-center gap-1"><Truck size={10} /> Express Delivery</span>}
                   </div>
                   <button onClick={() => setIsCartOpen(false)} className="text-navy/50 hover:text-navy transition-colors">
@@ -486,7 +500,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                       <div key={line.uid} className="flex gap-4">
                         <div className="w-20 h-20 shrink-0 rounded-sm overflow-hidden">
                           {item.image ? (
-                            <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                            <img src={photoSrc(item.image, 480)} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full bg-cream flex items-center justify-center text-navy/25"><Utensils size={24} strokeWidth={1.25} /></div>
                           )}
@@ -521,7 +535,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                       onClick={handlePlaceOrder}
                       className="w-full bg-ocean text-navy rounded-lg py-5 font-jost text-[10px] font-bold tracking-[3px] uppercase transition-all hover:bg-white"
                     >
-                      {tableNumber ? "Send to Kitchen" : "Place Order Now"}
+                      {preorder ? "Add to my booking" : tableNumber ? "Send to Kitchen" : "Place Order Now"}
                     </button>
                   </div>
                 )}
@@ -562,12 +576,15 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                     </div>
                     <h2 className="font-playfair text-3xl font-bold mb-4">Confirm Your Order</h2>
                     <p className="text-navy/70 font-light mb-6 leading-relaxed">
-                      {tableNumber
+                      {preorder
+                        ? `These dishes will be added to your booking: ${tableLabel(tableNumber)}, ${forBooking.visit}. Please confirm to proceed.`
+                        : tableNumber
                         ? `Your order will be sent directly to the kitchen for ${tableLabel(tableNumber)}. Please confirm to proceed.`
                         : "Are you sure you want to place this order? This action cannot be undone."}
                     </p>
 
                     <div className="flex flex-col gap-3 mb-6 text-left">
+                      {!forBooking && (<>
                       <div>
                         <label htmlFor="o-name" className="block text-[9px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5">Your Name *</label>
                         <input id="o-name" type="text" autoComplete="name" maxLength={60} value={customer.name} onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))} placeholder="Enter your name" className="w-full border border-navy/20 rounded-lg px-3.5 py-2.5 text-[16px] text-navy bg-white placeholder:text-navy/30 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none" />
@@ -576,6 +593,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                         <label htmlFor="o-phone" className="block text-[9px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5">Phone Number *</label>
                         <input id="o-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={customer.phone} onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))} placeholder="Enter your phone number" className="w-full border border-navy/20 rounded-lg px-3.5 py-2.5 text-[16px] text-navy bg-white placeholder:text-navy/30 focus:border-navy focus:ring-2 focus:ring-ocean/40 outline-none" />
                       </div>
+                      </>)}
                       {!tableNumber && (
                         <div>
                           <label htmlFor="o-table" className="block text-[9px] tracking-[2px] uppercase font-bold text-navy/70 mb-1.5">
@@ -615,7 +633,7 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                 ) : orderStatus === 'submitting' ? (
                   <div className="py-12">
                     <div className="w-16 h-16 border-4 border-ocean border-t-transparent rounded-full animate-spin mx-auto mb-8"></div>
-                    <h3 className="text-[10px] tracking-[4px] uppercase font-bold text-navy">Sending to Kitchen...</h3>
+                    <h3 className="text-[10px] tracking-[4px] uppercase font-bold text-navy">{preorder ? "Adding to your booking..." : "Sending to Kitchen..."}</h3>
                   </div>
                 ) : (
                   <div className="py-12">
@@ -626,8 +644,8 @@ export default function MenuClient({ initialItems, menuCategories = MENU_CATEGOR
                     >
                       <Check size={40} />
                     </motion.div>
-                    <h3 className="font-playfair text-3xl font-bold mb-2 text-green-600">Order Sent!</h3>
-                    <p className="text-navy/70 font-light">Chef is preparing your meal.</p>
+                    <h3 className="font-playfair text-3xl font-bold mb-2 text-green-600">{preorder ? "Added to your booking!" : "Order Sent!"}</h3>
+                    <p className="text-navy/70 font-light">{preorder ? `We will have it ready for ${forBooking.visit}.` : "Chef is preparing your meal."}</p>
                   </div>
                 )}
               </motion.div>

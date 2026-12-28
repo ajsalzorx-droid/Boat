@@ -1,19 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Bell, CalendarDays, Check, MessageSquareText, ChefHat, ChevronDown, Clock, Fish, MapPin, Package, RefreshCw, ShoppingBag, Trash2, Truck, Users, UtensilsCrossed } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Bell, CalendarDays, Check, MessageSquareText, ChefHat, ChevronDown, Clock, Fish, MapPin, Package, RefreshCw, ScanLine, ShoppingBag, Trash2, Truck, Users, UtensilsCrossed } from "lucide-react";
 import DishChoiceNote from "@/components/DishChoiceNote";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import PhoneVerify from "@/components/PhoneVerify";
 import { COUNTRIES, countryNumberProblem, fullNumber } from "@/lib/phone-countries";
-import { canOrderAtTable, formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
+import { bookingFood, canOrderAtTable, formatDate, formatTime, tableLabel, visitDate } from "@/lib/bookings";
 import { cookingLabel, dubaiClock, dubaiDateTime } from "@/lib/deliveries";
 import { formatPrice } from "@/lib/offers";
 import type { KitchenStatus } from "@/lib/kitchen";
 import { readSeen, SEEN_EVENT, statusKey, writeSeen } from "@/lib/my-orders";
 import { forgetMyNumber, myOrders, removeMyOrder, type MyBooking, type MyDelivery, type MyOrders } from "./actions";
+
+// The camera, loaded only when the customer opens it
+const TableScanner = dynamic(() => import("@/components/TableScanner"), { ssr: false });
 
 // My Orders: the customer's table bookings and deliveries, by their WhatsApp number. The number is
 // proved on this device first (the same WhatsApp code as the booking and delivery forms), then the
@@ -255,9 +260,38 @@ function Dishes({ items, total, tableCharge }: { items: MyBooking["items"]; tota
   );
 }
 
+// A table booked without food: scan the QR code on the table, or go to the menu. Both open the menu for
+// this booking (?booking=), so the food is ordered for its table: at once during the visit, as a
+// pre-order before it (placeBookingOrder in src/app/menu/actions.ts).
+function AddFood({ b, when }: { b: MyBooking; when: "now" | "before" }) {
+  const router = useRouter();
+  const [scanning, setScanning] = useState(false);
+  const menu = (table?: string) => `/menu?booking=${encodeURIComponent(b.id)}${table ? `&table=${encodeURIComponent(table)}` : ""}`;
+  const button = "flex flex-1 basis-52 items-center justify-center gap-2 rounded-lg px-5 py-3 font-jost text-[10px] font-bold uppercase tracking-[2px] no-underline transition-colors";
+  return (
+    <div className="rounded-xl border border-ocean/40 bg-ocean/10 p-4">
+      <p className="text-[14px] font-semibold text-navy">No food ordered yet</p>
+      <p className="mb-3 text-[13px] leading-snug text-navy/65">
+        {when === "now" ? `Order now for ${tableLabel(b.table)}.` : `Order now, and we have it ready for your visit at ${tableLabel(b.table)}.`}
+      </p>
+      <div className="flex flex-wrap gap-2.5">
+        <button type="button" onClick={() => setScanning(true)} className={`${button} border border-navy/25 bg-white text-navy hover:border-navy`}>
+          <ScanLine size={15} aria-hidden /> Scan table QR
+        </button>
+        <Link href={menu()} prefetch={false} className={`${button} bg-navy text-cream hover:bg-ocean hover:text-navy`}>
+          <UtensilsCrossed size={14} aria-hidden /> Go to the menu
+        </Link>
+      </div>
+      {scanning && b.table && <TableScanner table={b.table} onTable={(t) => router.push(menu(t))} onMenu={() => router.push(menu())} onClose={() => setScanning(false)} />}
+    </div>
+  );
+}
+
 function BookingCard({ b, updated, onRemoved }: { b: MyBooking; updated: boolean; onRemoved: () => void }) {
   // The table to order against while the guests are there, or null (src/lib/bookings.ts)
   const orderTable = canOrderAtTable(b);
+  // No food at all yet: the two ways to order it
+  const addFood = b.items.length || b.ordered ? null : bookingFood(b);
   return (
     <li className={`rounded-2xl bg-white p-5 shadow-sm flex flex-col gap-3 ${b.status === "cancelled" ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -285,7 +319,8 @@ function BookingCard({ b, updated, onRemoved }: { b: MyBooking; updated: boolean
       </div>
       {b.note && <RestaurantNote text={b.note} />}
       <Dishes items={b.items} total={b.items_total} tableCharge={b.table_charge} />
-      {orderTable && (
+      {addFood && <AddFood b={b} when={addFood} />}
+      {orderTable && !addFood && (
         // The guests are at their table now: they can order more food themselves, under this table.
         // The menu opens in table mode, exactly as the QR code on the table opens it.
         <Link

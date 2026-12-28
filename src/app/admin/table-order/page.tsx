@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Banknote, Check, UtensilsCrossed, Users } from "lucide-react";
 import { placeTableOrder, tableOrderSetup } from "../actions";
 import PreorderPicker, { type PreorderDish } from "@/app/book/PreorderPicker";
-import { tableLabel, type Table, type PreorderLine } from "@/lib/bookings";
+import { formatTime, tableLabel, type Table, type PreorderLine } from "@/lib/bookings";
 import { formatPrice } from "@/lib/offers";
 import { actionFailed, confirmDialog } from "../client-helpers";
 import { toast } from "../Toaster";
@@ -17,10 +17,14 @@ import { useBusy } from "../use-busy";
 // guest's own order from the QR code at the table (src/app/admin/actions.ts -> placeTableOrder),
 // so it goes to the kitchen screen and into the day's orders.
 //
-// A table a booking is using right now shows that guest's name, and the order is filed under them.
+// A table with a booking now or later today asks whose food it is: the order is filed under that booking,
+// so Table Booking shows it with its WhatsApp messages. The guests sitting there now are chosen already.
+const WALK_IN = "walk-in";
+
 export default function TableOrderPage() {
-  const [setup, setSetup] = useState<{ tables: Table[]; dishes: PreorderDish[]; guestOf: Record<string, string> } | null>(null);
+  const [setup, setSetup] = useState<{ tables: Table[]; dishes: PreorderDish[]; guestOf: Record<string, string>; bookingsOf: Record<string, { id: string; name: string; time: string; seated: boolean }[]> } | null>(null);
   const [table, setTable] = useState("");
+  const [picked, setPicked] = useState<string | null>(null); // whose order: a booking's id, WALK_IN, null = not chosen by hand
   const [lines, setLines] = useState<PreorderLine[]>([]);
   const busy = useBusy();
 
@@ -46,10 +50,14 @@ export default function TableOrderPage() {
   const dishById = new Map((setup?.dishes ?? []).map((d) => [d.id, d]));
   const total = lines.reduce((sum, l) => sum + (dishById.get(l.id)?.offerPrice ?? 0) * l.quantity, 0);
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
-  const guest = table ? setup?.guestOf[table] : undefined;
+  const bookings = (table && setup?.bookingsOf[table]) || [];
+  const known = picked === WALK_IN || bookings.some((b) => b.id === picked);
+  const whose = known ? picked : (bookings.find((b) => b.seated)?.id ?? null);
+  const guest = bookings.find((b) => b.id === whose)?.name;
 
   const send = async () => {
     if (!table) return toast("Please choose a table first.");
+    if (bookings.length && !whose) return toast("Please choose who this order is for.");
     if (!count) return toast("Please add at least one dish.");
     const ok = await confirmDialog({
       title: `Send this order to the kitchen?`,
@@ -57,10 +65,11 @@ export default function TableOrderPage() {
       confirmText: "Send to kitchen",
     });
     if (!ok) return;
-    const res = await busy.run("send", () => placeTableOrder(table, lines.map((l) => ({ ...l }))));
+    const res = await busy.run("send", () => placeTableOrder(table, lines.map((l) => ({ ...l })), bookings.length ? (whose === WALK_IN ? null : whose) : undefined));
     if (!res || actionFailed(res)) return;
     toast(`Order sent for ${res.ok && res.data ? res.data.table : tableLabel(table)}`);
     setLines([]);
+    setPicked(null);
     load(); // a booking may have started at another table since
   };
 
@@ -91,7 +100,10 @@ export default function TableOrderPage() {
         <select
           id="table-pick"
           value={table}
-          onChange={(e) => setTable(e.target.value)}
+          onChange={(e) => {
+            setTable(e.target.value);
+            setPicked(null);
+          }}
           className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-navy focus:border-ocean focus:outline-none"
         >
           <option value="">Choose a table...</option>
@@ -102,10 +114,26 @@ export default function TableOrderPage() {
             </option>
           ))}
         </select>
-        {guest && (
-          <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-            <Users size={14} aria-hidden /> Booked by {guest}: the order goes under their name
-          </p>
+        {bookings.length > 0 && (
+          <fieldset className="mt-4">
+            <legend className="text-xs font-bold uppercase tracking-wider text-gray-500">Who is this order for?</legend>
+            <div className="mt-2 flex flex-col gap-2">
+              {[...bookings.map((b) => ({ id: b.id, text: b.name, sub: `Booking at ${formatTime(b.time)}${b.seated ? " · at the table now" : ""}` })), { id: WALK_IN, text: "Other guests", sub: "Without a booking" }].map((o) => (
+                <label key={o.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm ${whose === o.id ? "border-navy bg-navy/5" : "border-gray-200 hover:border-gray-300"}`}>
+                  <input type="radio" name="whose" checked={whose === o.id} onChange={() => setPicked(o.id)} className="accent-navy" />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-navy">{o.text}</span>
+                    <span className="block text-xs text-gray-500">{o.sub}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {guest && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                <Users size={14} aria-hidden /> The order goes under {guest}&rsquo;s booking
+              </p>
+            )}
+          </fieldset>
         )}
       </div>
 
