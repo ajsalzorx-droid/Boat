@@ -50,8 +50,10 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.png",
   },
-  // Google Search Console ownership: keep this, removing it ends the verification
-  verification: { google: "TT4gzmD0zShOf8Tj9rJMcY9FAQOP1jhtLiKEBmbR6nE" },
+  // Google Search Console ownership, one tag per verification: keep these, removing one ends it
+  verification: {
+    google: ["TT4gzmD0zShOf8Tj9rJMcY9FAQOP1jhtLiKEBmbR6nE", "ue5AgJJ-Kyxw1gaoVT-CmKhBbK_m0ohkx3Wp6AexzFI"],
+  },
 };
 
 import { draftMode } from "next/headers";
