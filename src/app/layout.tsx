@@ -50,6 +50,8 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.png",
   },
+  // Google Search Console ownership: keep this, removing it ends the verification
+  verification: { google: "TT4gzmD0zShOf8Tj9rJMcY9FAQOP1jhtLiKEBmbR6nE" },
 };
 
 import { draftMode } from "next/headers";
